@@ -148,22 +148,97 @@ export function extractSwaps(history?: SwapHistoryEntry[]): { index: number; lab
   return []
 }
 
+function useSubagentTick(active: boolean) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!active) return
+    const timer = setInterval(() => {
+      setNow(Date.now())
+    }, SUBAGENT_PEEK_POLL_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [active])
+  return now
+}
+
+function SubagentElapsedBadge({
+  latencyMs,
+  startedAt,
+  isRunning,
+}: {
+  latencyMs?: number
+  startedAt?: number
+  isRunning: boolean
+}) {
+  const needsTick = isRunning && latencyMs == null && startedAt != null
+  const now = useSubagentTick(needsTick)
+  const elapsedMs = latencyMs != null
+    ? latencyMs
+    : startedAt != null
+    ? Math.max(0, now - startedAt)
+    : undefined
+  const display = elapsedMs != null ? `${(elapsedMs / 1000).toFixed(1)}s` : '0s'
+  return (
+    <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
+      {display}
+    </span>
+  )
+}
+
+function SubagentIdleBadge({
+  idleSinceLastActivityMs,
+  idleSeconds,
+  startedAt,
+  isRunning,
+  isExpanded,
+}: {
+  idleSinceLastActivityMs?: number
+  idleSeconds?: number
+  startedAt?: number
+  isRunning: boolean
+  isExpanded: boolean
+}) {
+  const needsTick = isRunning && idleSinceLastActivityMs == null && idleSeconds == null && startedAt != null
+  const now = useSubagentTick(needsTick)
+  const effectiveIdleMs = idleSinceLastActivityMs != null
+    ? idleSinceLastActivityMs
+    : idleSeconds != null
+    ? idleSeconds * 1000
+    : isRunning && startedAt
+    ? Math.max(0, now - startedAt)
+    : undefined
+  const showIdleWarning = (effectiveIdleMs ?? 0) >= 15000
+  if (!((isRunning && (effectiveIdleMs ?? 0) >= 3000) || showIdleWarning || isExpanded)) {
+    return null
+  }
+  const idleDisplay = formatIdleDisplay(effectiveIdleMs, idleSeconds)
+  return (
+    <span
+      className="px-1.5 py-0.5 rounded border tabular-nums shrink-0"
+      style={
+        showIdleWarning
+          ? {
+              borderColor: 'color-mix(in srgb, var(--warning) 40%, var(--border))',
+              color: 'var(--warning)',
+              backgroundColor: 'color-mix(in srgb, var(--warning) 10%, transparent)',
+            }
+          : {
+              borderColor: 'var(--border)',
+              color: 'var(--text-muted)',
+              backgroundColor: 'var(--bg-secondary)',
+            }
+      }
+      title="Idle time elapsed since last token"
+    >
+      Idle: {idleDisplay}
+    </span>
+  )
+}
+
 export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
   const [userToggled, setUserToggled] = useState(false)
   const [manualOpen, setManualOpen] = useState(true)
   const [expandedIndex, setExpandedIndex] = useState<number | null>(null)
   const [activeTabs, setActiveTabs] = useState<Record<number, StreamTab>>({})
-  const [now, setNow] = useState(Date.now())
-
-  // T3-P19: 500ms ticker for non-blocking live elapsed and idle inspection
-  useEffect(() => {
-    const hasRunning = items && items.some((x) => x.status === 'running')
-    if (!hasRunning) return
-    const timer = setInterval(() => {
-      setNow(Date.now())
-    }, SUBAGENT_PEEK_POLL_INTERVAL_MS)
-    return () => clearInterval(timer)
-  }, [items])
 
   if (!items || items.length === 0) return null
 
@@ -244,27 +319,10 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
             const swaps = extractSwaps(item.swapHistory)
             const hasSwapped = (item.swapHistory && item.swapHistory.length > 0) || swaps.length > 0
 
-            const effectiveIdleMs = item.idleSinceLastActivityMs != null
-              ? item.idleSinceLastActivityMs
-              : item.idleSeconds != null
-              ? item.idleSeconds * 1000
-              : isRunning && item.startedAt
-              ? Math.max(0, now - item.startedAt)
-              : undefined
-
-            const idleDisplay = formatIdleDisplay(effectiveIdleMs, item.idleSeconds)
-
-            const elapsedMs = item.latencyMs != null
-              ? item.latencyMs
-              : item.startedAt
-              ? Math.max(0, now - item.startedAt)
-              : undefined
-            const elapsedDisplay = elapsedMs != null ? `${(elapsedMs / 1000).toFixed(1)}s` : '0s'
-
             const thinkingContent = item.recentThinkingTail || item.liveThinkingTail || item.thinking || ''
             const outputContent = item.output || item.recentTextTail || item.liveOutputTail || ''
             const streamEvents = Array.isArray(item.streamEvents) ? item.streamEvents : Array.isArray(item.events) ? item.events : []
-            const showIdleWarning = (effectiveIdleMs ?? 0) >= 15000
+            const showIdleHint = (item.idleSinceLastActivityMs ?? (item.idleSeconds != null ? item.idleSeconds * 1000 : 0)) >= 3000 || (isRunning && item.startedAt != null)
 
             return (
               <div
@@ -315,14 +373,16 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                       </button>
                     )}
 
-                    <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">
-                      {elapsedDisplay}
-                    </span>
+                    <SubagentElapsedBadge
+                      latencyMs={item.latencyMs}
+                      startedAt={item.startedAt}
+                      isRunning={isRunning}
+                    />
                   </div>
                 </div>
 
                 {/* Feature 25 Metadata Bar: Provider, baseUrl Category, ModelId, TTFT (when measured), Idle (when non-trivial or expanded), Swaps */}
-                {(providerDisplay || endpointKind || item.modelId || item.ttftMs != null || isExpanded || showIdleWarning || hasSwapped) && (
+                {(providerDisplay || endpointKind || item.modelId || item.ttftMs != null || isExpanded || showIdleHint || hasSwapped) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] font-mono">
                     {providerDisplay && (
                       <span
@@ -360,27 +420,13 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                       </span>
                     )}
 
-                    {((isRunning && (effectiveIdleMs ?? 0) >= 3000) || showIdleWarning || isExpanded) && (
-                      <span
-                        className="px-1.5 py-0.5 rounded border tabular-nums shrink-0"
-                        style={
-                          showIdleWarning
-                            ? {
-                                borderColor: 'color-mix(in srgb, var(--warning) 40%, var(--border))',
-                                color: 'var(--warning)',
-                                backgroundColor: 'color-mix(in srgb, var(--warning) 10%, transparent)',
-                              }
-                            : {
-                                borderColor: 'var(--border)',
-                                color: 'var(--text-muted)',
-                                backgroundColor: 'var(--bg-secondary)',
-                              }
-                        }
-                        title="Idle time elapsed since last token"
-                      >
-                        Idle: {idleDisplay}
-                      </span>
-                    )}
+                    <SubagentIdleBadge
+                      idleSinceLastActivityMs={item.idleSinceLastActivityMs}
+                      idleSeconds={item.idleSeconds}
+                      startedAt={item.startedAt}
+                      isRunning={isRunning}
+                      isExpanded={isExpanded}
+                    />
 
                     {hasSwapped && swaps.length > 0 && swaps.map((sw, sIdx) => (
                       <span

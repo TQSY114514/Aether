@@ -125,7 +125,7 @@ function startStaticServer(distDir) {
     '.woff2': 'font/woff2',
   }
   return new Promise((resolve) => {
-    staticServer = http.createServer((req, res) => {
+    staticServer = http.createServer(async (req, res) => {
       // DNS-rebinding guard (2026-08 audit): only requests explicitly
       // addressed to this server's loopback host:port are served. A remote
       // attacker domain that resolves to 127.0.0.1 arrives with its own
@@ -145,9 +145,14 @@ function startStaticServer(distDir) {
       if (rel.startsWith('..') || path.isAbsolute(rel)) {
         res.writeHead(403); res.end('Forbidden'); return
       }
-      const fp = fs.existsSync(resolved) ? resolved : path.join(distDir, 'index.html')
+      const indexFile = path.join(distDir, 'index.html')
+      let fp = indexFile
       try {
-        const c = fs.readFileSync(fp)
+        const st = await fs.promises.stat(resolved)
+        if (st.isFile()) fp = resolved
+      } catch {}
+      try {
+        const c = await fs.promises.readFile(fp)
         const ext = path.extname(fp)
         res.writeHead(200, { 'Content-Type': mime[ext] || 'application/octet-stream' })
         res.end(c)

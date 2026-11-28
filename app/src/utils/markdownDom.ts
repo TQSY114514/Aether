@@ -1,0 +1,261 @@
+import type React from 'react'
+import { useEffect } from 'react'
+import type { LightboxImage } from '@/components/chat/ImageLightboxModal'
+import { useStore } from '@/store'
+
+/**
+ * Collect all zoomable images rendered inside markdown containers (`.mc img`)
+ * within `root`, returning the list and the index matching `clickedImg`.
+ */
+export function collectMarkdownImages(
+  root: HTMLElement | null,
+  clickedImg: HTMLImageElement,
+  prefixImages: LightboxImage[] = []
+): { images: LightboxImage[]; index: number } {
+  const images: LightboxImage[] = [...prefixImages]
+  let matchIndex = -1
+
+  if (root) {
+    const imgs = root.querySelectorAll('.mc img')
+    imgs.forEach((node) => {
+      const img = node as HTMLImageElement
+      const src = img.currentSrc || img.getAttribute('src') || ''
+      if (!src) return
+      const idx = images.length
+      images.push({
+        name: img.alt || img.dataset.localPath?.split(/[\\/]/).pop() || undefined,
+        preview: src,
+      })
+      if (img === clickedImg) {
+        matchIndex = idx
+      }
+    })
+  }
+
+  if (matchIndex === -1) {
+    const fallbackSrc = clickedImg.currentSrc || clickedImg.getAttribute('src') || ''
+    if (fallbackSrc) {
+      matchIndex = images.length
+      images.push({
+        name: clickedImg.alt || clickedImg.dataset.localPath?.split(/[\\/]/).pop() || undefined,
+        preview: fallbackSrc,
+      })
+    }
+  }
+
+  return { images, index: Math.max(0, matchIndex) }
+}
+
+const JUMPABLE_PATH_RE = /^(?:[a-zA-Z]:[\\/][^\s"'<>|*?]+|~[\\/][^\s"'<>|*?]+|(?:[a-zA-Z0-9._-]+\/)+[a-zA-Z0-9._-]+\.[a-zA-Z0-9]{1,10})(?::\d+(?::\d+)?)?$/
+
+/**
+ * Extract a clean local/relative file path from an inline code token or file:// link,
+ * stripping optional `:line(:col)` suffixes. Returns null for URLs or non-path tokens.
+ */
+export function extractJumpableFilePath(raw: string): string | null {
+  const trimmed = (raw || '').trim()
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return null
+  if (/^file:\/\/\//i.test(trimmed)) {
+    try {
+      return decodeURIComponent(trimmed.replace(/^file:\/\/\/?/i, '')).replace(/[?#].*$/, '')
+    } catch {
+      return trimmed.replace(/^file:\/\/\/?/i, '').replace(/[?#].*$/, '')
+    }
+  }
+  if (!JUMPABLE_PATH_RE.test(trimmed)) return null
+  return trimmed.replace(/:\d+(?::\d+)?$/, '')
+}
+
+function parentDirForJump(filePath: string): string | null {
+  const clean = filePath.replace(/[\\/]+$/, '')
+  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'))
+  if (idx <= 0) return null
+  const parent = clean.slice(0, idx)
+  return /^[a-zA-Z]:$/.test(parent) ? parent + '\\' : parent
+}
+
+// Local image bytes are expensive to fetch (IPC + fs + base64) and streaming
+// replaces the nodes every frame, so cache successes and share in-flight reads.
+const _localImageCache = new Map<string, { url: string; at: number }>()
+const _localImagePending = new Map<string, Promise<string | null>>()
+const LOCAL_IMAGE_CACHE_MAX = 200
+// Short TTL: streaming replaces nodes every frame (want reuse), but a replaced
+// file or a later chat must eventually see the new bytes.
+const LOCAL_IMAGE_CACHE_TTL_MS = 15000
+
+function getLocalImageDataUrl(localPath: string): Promise<string | null> {
+  const cached = _localImageCache.get(localPath)
+  if (cached && Date.now() - cached.at < LOCAL_IMAGE_CACHE_TTL_MS) return Promise.resolve(cached.url)
+  if (cached) _localImageCache.delete(localPath)
+  const pending = _localImagePending.get(localPath)
+  if (pending) return pending
+  const req = (async () => {
+    try {
+      const res = await window.electronAPI?.system?.readLocalImage?.(localPath)
+      if (res?.ok && res.dataUrl) {
+        if (_localImageCache.size >= LOCAL_IMAGE_CACHE_MAX) {
+          const first = _localImageCache.keys().next().value
+          if (first !== undefined) _localImageCache.delete(first)
+        }
+        _localImageCache.set(localPath, { url: res.dataUrl, at: Date.now() })
+        return res.dataUrl
+      }
+    } catch {
+      // Missing file or unauthorized path — leave unresolved until next mount.
+    }
+    return null
+  })().finally(() => { _localImagePending.delete(localPath) })
+  _localImagePending.set(localPath, req)
+  return req
+}
+
+/**
+ * Keyboard equivalent of the image click path: Enter/Space on a focused
+ * zoomable image opens the same lightbox.
+ */
+export function handleMarkdownContainerKeyDown(
+  e: React.KeyboardEvent,
+  root: HTMLElement | null,
+  onOpenImages: (images: LightboxImage[], index: number) => void,
+  prefixImages: LightboxImage[] = []
+): boolean {
+  if (e.key !== 'Enter' && e.key !== ' ') return false
+  const target = e.target as HTMLElement | null
+  const img = target ? (target.closest('.mc img') as HTMLImageElement | null) : null
+  if (!img) return false
+  e.preventDefault()
+  e.stopPropagation()
+  const { images, index } = collectMarkdownImages(root, img, prefixImages)
+  if (images.length > 0) onOpenImages(images, index)
+  return true
+}
+
+/**
+ * Unified click delegation for rendered markdown containers (`.mc`):
+ * handles `.code-fold`, `.code-copy`, `.mc img` lightbox opening, and file-path jumps.
+ */
+export function handleMarkdownContainerClick(
+  e: React.MouseEvent,
+  root: HTMLElement | null,
+  onOpenImages: (images: LightboxImage[], index: number) => void,
+  prefixImages: LightboxImage[] = []
+): boolean {
+  const targetEl = e.target as HTMLElement | null
+  if (!targetEl) return false
+
+  const fold = targetEl.closest('.code-fold') as HTMLElement | null
+  if (fold) {
+    e.stopPropagation()
+    const pre = fold.closest('pre.code-block')
+    if (pre) {
+      const collapsed = pre.classList.toggle('collapsed')
+      const n = fold.getAttribute('data-lines') || ''
+      fold.textContent = collapsed ? '▸' : '▾'
+      fold.setAttribute('data-folded', collapsed ? '1' : '0')
+      if (collapsed) fold.setAttribute('title', `${n} lines — click to expand`)
+    }
+    return true
+  }
+
+  const copyBtn = targetEl.closest('.code-copy') as HTMLElement | null
+  if (copyBtn) {
+    e.stopPropagation()
+    const raw = copyBtn.getAttribute('data-code') || ''
+    // getAttribute() already resolves HTML entities — decoding again here
+    // would corrupt code that literally contains e.g. "&amp;" (double-escape).
+    navigator.clipboard?.writeText(raw)
+    const prev = copyBtn.textContent
+    copyBtn.textContent = 'Copied!'
+    copyBtn.classList.add('copied')
+    setTimeout(() => {
+      copyBtn.textContent = prev
+      copyBtn.classList.remove('copied')
+    }, 1200)
+    return true
+  }
+
+  const img = targetEl.closest('.mc img') as HTMLImageElement | null
+  if (img) {
+    e.stopPropagation()
+    const { images, index } = collectMarkdownImages(root, img, prefixImages)
+    if (images.length > 0) {
+      onOpenImages(images, index)
+    }
+    return true
+  }
+
+  const link = targetEl.closest('.mc a') as HTMLAnchorElement | null
+  if (link) {
+    const href = link.getAttribute('href') || ''
+    if (/^file:\/\//i.test(href)) {
+      const localPath = extractJumpableFilePath(href)
+      if (localPath) {
+        e.preventDefault()
+        e.stopPropagation()
+        window.electronAPI?.system?.openPath?.(localPath, { sessionId: useStore.getState().currentSessionId })
+        return true
+      }
+    }
+  }
+
+  const inlineCode = targetEl.closest('.mc code') as HTMLElement | null
+  if (inlineCode && !inlineCode.closest('pre')) {
+    const filePath = extractJumpableFilePath(inlineCode.textContent || '')
+    if (filePath) {
+      e.stopPropagation()
+      const parent = parentDirForJump(filePath)
+      if (parent && (/^[a-zA-Z]:[\\/]/.test(parent) || parent.startsWith('/'))) {
+        window.dispatchEvent(new CustomEvent('aether:browse-dir', { detail: parent }))
+      }
+      window.electronAPI?.system?.openPath?.(filePath, { sessionId: useStore.getState().currentSessionId })
+      return true
+    }
+  }
+
+  return false
+}
+
+/**
+ * Hydrate local images through IPC. `markdown.ts` renders local files with a
+ * transparent placeholder `src` because DOMPurify strips `file:` URLs; the real
+ * bytes arrive from `system.readLocalImage` and are swapped in here. The error
+ * listener stays as a fallback for legacy `file:///` markup.
+ */
+export function useLocalImageFallback(containerRef: React.RefObject<HTMLElement | null>, depsKey: unknown) {
+  useEffect(() => {
+    const el = containerRef.current
+    if (!el) return
+
+    const hydrate = async () => {
+      const imgs = el.querySelectorAll<HTMLImageElement>('img[data-local-path]:not([data-local-resolved])')
+      for (const img of Array.from(imgs)) {
+        const localPath = img.dataset.localPath
+        if (!localPath || !img.isConnected) continue
+        img.dataset.localResolved = '1'
+        const dataUrl = await getLocalImageDataUrl(localPath)
+        if (dataUrl && img.isConnected) img.src = dataUrl
+      }
+    }
+
+    const onImgError = async (evt: Event) => {
+      const target = evt.target
+      if (!(target instanceof HTMLImageElement)) return
+      const localPath = target.dataset.localPath
+      if (!localPath || target.dataset.localResolved) return
+      target.dataset.localResolved = '1'
+      const dataUrl = await getLocalImageDataUrl(localPath)
+      if (dataUrl && target.isConnected) target.src = dataUrl
+    }
+
+    hydrate()
+    // Streaming inserts markdown via direct DOM writes, so the mount-time scan
+    // misses later images. Watch for new nodes and hydrate them as they appear.
+    const observer = new MutationObserver(() => { void hydrate() })
+    observer.observe(el, { childList: true, subtree: true })
+    el.addEventListener('error', onImgError, true)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('error', onImgError, true)
+    }
+  }, [containerRef, depsKey])
+}

@@ -18,6 +18,7 @@ const { execFileSync } = require('child_process')
 const log = require('../logger')
 
 let gitAvailable = null
+const _ensuredRepos = new Set()
 
 function isAvailable() {
   if (gitAvailable !== null) return gitAvailable
@@ -59,9 +60,13 @@ function ensureShadowRepo(sessionId, workspaceRoot) {
   }
 
   const repoDir = getShadowRepoDir(sessionId, workspaceRoot)
+  if (_ensuredRepos.has(repoDir)) {
+    return { ok: true, repoDir }
+  }
   try {
     const headFile = path.join(repoDir, 'HEAD')
     if (fs.existsSync(headFile)) {
+      _ensuredRepos.add(repoDir)
       return { ok: true, repoDir }
     }
 
@@ -73,10 +78,18 @@ function ensureShadowRepo(sessionId, workspaceRoot) {
       windowsHide: true,
     })
 
-    // Configure local committer identity for the bare repo
-    execFileSync('git', ['--git-dir=' + repoDir, 'config', 'user.name', 'Aether Shadow'], { windowsHide: true })
-    execFileSync('git', ['--git-dir=' + repoDir, 'config', 'user.email', 'aether@local'], { windowsHide: true })
-    execFileSync('git', ['--git-dir=' + repoDir, 'config', 'core.autocrlf', 'false'], { windowsHide: true })
+    // Configure local committer identity directly in bare config instead of 3 git spawns
+    try {
+      const cfgPath = path.join(repoDir, 'config')
+      const existingCfg = fs.existsSync(cfgPath) ? fs.readFileSync(cfgPath, 'utf-8') : ''
+      if (!existingCfg.includes('Aether Shadow')) {
+        fs.appendFileSync(cfgPath, '\n[user]\n\tname = Aether Shadow\n\temail = aether@local\n[core]\n\tautocrlf = false\n', 'utf-8')
+      }
+    } catch {
+      execFileSync('git', ['--git-dir=' + repoDir, 'config', 'user.name', 'Aether Shadow'], { windowsHide: true })
+      execFileSync('git', ['--git-dir=' + repoDir, 'config', 'user.email', 'aether@local'], { windowsHide: true })
+      execFileSync('git', ['--git-dir=' + repoDir, 'config', 'core.autocrlf', 'false'], { windowsHide: true })
+    }
 
     // Create an initial empty baseline commit
     execFileSync(
@@ -92,6 +105,7 @@ function ensureShadowRepo(sessionId, workspaceRoot) {
       { stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true }
     )
 
+    _ensuredRepos.add(repoDir)
     return { ok: true, repoDir }
   } catch (err) {
     log.warn?.('[shadowGit] ensureShadowRepo failed:', err.message)
@@ -119,29 +133,31 @@ function commitCheckpoint(sessionId, workspaceRoot, opts = {}) {
   try {
     const addArgs = ['--git-dir=' + repoDir, '--work-tree=' + workspaceRoot, 'add', '-A']
     if (Array.isArray(opts.affectedPaths) && opts.affectedPaths.length > 0) {
-      const relPaths = opts.affectedPaths
-        .map((p) => {
-          try {
-            const abs = path.resolve(p)
-            const rel = path.relative(workspaceRoot, abs).replace(/\\/g, '/')
-            if (!rel || rel.startsWith('..')) return null
-            if (fs.existsSync(abs)) return rel
-            // Keep deleted files if they are already tracked in the shadow index
-            try {
-              execFileSync('git', ['--git-dir=' + repoDir, 'ls-files', '--error-unmatch', '--', rel], {
-                stdio: ['ignore', 'ignore', 'ignore'],
-                timeout: 2000,
-                windowsHide: true,
-              })
-              return rel
-            } catch {
-              return null
-            }
-          } catch {
-            return null
+      const existingRels = []
+      const missingRels = []
+      for (const p of opts.affectedPaths) {
+        try {
+          const abs = path.resolve(p)
+          const rel = path.relative(workspaceRoot, abs).replace(/\\/g, '/')
+          if (!rel || rel.startsWith('..')) continue
+          if (fs.existsSync(abs)) existingRels.push(rel)
+          else missingRels.push(rel)
+        } catch {}
+      }
+      if (missingRels.length > 0) {
+        try {
+          const trackedOut = execFileSync(
+            'git',
+            ['--git-dir=' + repoDir, 'ls-files', '--', ...missingRels],
+            { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 2000, windowsHide: true }
+          )
+          for (const line of String(trackedOut || '').split(/\r?\n/)) {
+            const trimmed = line.trim()
+            if (trimmed) existingRels.push(trimmed)
           }
-        })
-        .filter(Boolean)
+        } catch {}
+      }
+      const relPaths = existingRels
 
       if (relPaths.length > 0) {
         addArgs.push('--', ...relPaths)
@@ -284,6 +300,7 @@ function deleteShadowRepo(sessionId) {
     for (const name of entries) {
       if (name === `${id}.git` || name.startsWith(`${id}_`)) {
         const dir = path.resolve(root, name)
+        _ensuredRepos.delete(dir)
         if (path.dirname(dir) === root && fs.existsSync(dir)) {
           fs.rmSync(dir, { recursive: true, force: true })
         }

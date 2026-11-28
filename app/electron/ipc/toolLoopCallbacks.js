@@ -428,10 +428,14 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   const streamBatcher = createLeadingBatcher((delta) => {
     safeSend('chat:stream-chunk', { messageId: msgId, sessionId, delta, done: false })
   })
+  const toolStreamBatcher = createLeadingBatcher((text) => {
+    safeSend('chat:tool-stream', { messageId: msgId, sessionId, text, done: false })
+  }, 50)
 
   callbacks.flushStreams = () => {
     thinkingBatcher.flush()
     streamBatcher.flush()
+    toolStreamBatcher.flush()
   }
   if (controller?.signal) {
     controller.signal.addEventListener('abort', () => callbacks.flushStreams(), { once: true })
@@ -495,12 +499,15 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     safeSend('chat:usage', { sessionId, messageId: msgId, inputTokens, outputTokens, costUsd })
   }
 
-  // Stream tool output (run_command stdout, etc.) in real-time.
-  // Always forward, including the done signal (which carries empty text) so
-  // the renderer can stop the live cursor.
+  // Stream tool output (run_command stdout, etc.) in real-time with 50ms leading batching.
+  // Flush buffered chunks before emitting the done signal so no trailing output is lost.
   callbacks.onStream = (chunk) => {
-    if (chunk?.text || chunk?.type === 'done') {
-      safeSend('chat:tool-stream', { messageId: msgId, sessionId, text: chunk.text || '', done: chunk.type === 'done' })
+    if (chunk?.text) {
+      toolStreamBatcher.push(String(chunk.text))
+    }
+    if (chunk?.type === 'done') {
+      toolStreamBatcher.flush()
+      safeSend('chat:tool-stream', { messageId: msgId, sessionId, text: '', done: true })
     }
   }
 

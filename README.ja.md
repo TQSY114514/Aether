@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
-  <img src="./assets/readme-hero.png" width="620" alt="Aether — Local-first Multi-Model AI Workbench" />
-</picture>
+<img src="./assets/readme-mascot.webp" width="240" alt="Aether（エーテル）全身キャラクターアート — System Operator。サイドバー companion（Desktop Pet）は任意。" />
 
 # Aether
 
@@ -12,7 +8,7 @@
 
 モデルの実証評価、プロジェクト作業スペースの文脉、受控されたエージェント実行をシームレスに統合するポストデジタル・ミニマリズム開発ワークベンチ。
 
-プレフィックスキャッシュ安全な二層ツールルーティング · 二元 Plan/Act ゲートと即時スナップショットロールバック · 邪魔にならない不可視メモリ · 高コントラストな白黒インダストリアルデザイン。
+プレフィックスキャッシュ安全な二層ツールルーティング · Plan / Act / YOLO ゲートと Soft-CWD による即時スナップショットロールバック · 邪魔にならない不可視メモリ · 高コントラストな白黒インダストリアルデザイン。
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)
@@ -33,10 +29,20 @@
 市販の多くの AI コーディングツールは単一のモデルを選択して盲信することを求めます。Aether はモデルをプラグイン可能なコンピュートエンジンとして扱い、コントロール権を常にあなたへ提供します:
 
 1. **実際のタスクで実測（Arena 2.0）。** 内蔵の**アリーナ (Arena)** を開き、1つのプロンプトを複数のモデルに並行して送信し、最良の回答に投票。タスク種別（コーディング、推論、翻訳）ごとにローカル ELO レーティングがリアルタイムに更新され、勝者モデルの生成差分（Diff）をワンクリックで実ディスクに反映（`arena:apply-patch`）できます。
-2. **二元 Plan / Act 実行ゲートと書き込み前スナップショット。** 煩雑な 6 軸権限マトリクスを廃止し、`Plan`（読み取り専用の計画探索）と `Act`（作業スペース内の自動実行・中断なし）の 2 モードに集約。ファイル変更前に自動で軽量 Git ツリー/増分スナップショットを作成し、インライン差分カードとワンクリック `[Revert]` 復元を提供。危険な操作（ワークスペース外アクセス、認証情報変更、破壊的コマンド）のみ確認を求めます。
+2. **Plan / Act / YOLO 実行ゲート、Soft-CWD & 書き込み前スナップショット。** 煩雑な 6 軸権限マトリクスを廃止し、`Plan`（読み取り専用の計画探索）、`Act`（Soft-CWD により通常ディレクトリを含め中断なし自動実行し、機密認証ファイルや破壊的コマンドのみ確認）、`YOLO`（確認ポップアップ完全省略・システム破壊保護とプッシュ前ガード維持）の 3 モードに集約。ファイル変更前に軽量 Git ツリー/増分スナップショットを作成し、インライン差分カードとワンクリック `[Revert]` 復元を提供。
 3. **プレフィックスキャッシュ安全な二層ツールルーティング。** 10 個の固定トップレベル Schema により、フェーズ切り替えによる API プロンプトキャッシュの破棄を完全に防止（キャッシュヒット率 ~100%）。サブエージェント専用ツールプールとセカンダリゲートウェイを活用。
 4. **邪魔にならない不可視メモリ（AutoMemory）。** 独立した管理画面を廃止し、アシスタントヘッダーに `[Memory · X hits]` カプセルを表示。注入理由（Why Injected）を確認し、ワンクリックで削除や `AGENTS.md` へのピン留め（シンボリックリンク防御付き）が可能。再利用可能なワークフローはインラインで `SKILL.md` に蒸留。
-5. **洗練された 3 本柱ナビゲーションと合一 HUD。** `Workspace`、`Arena`、`Settings` の 3 つの主要画面に整理。入力欄 HUD は `[Plan/Act]`、`[モデル]`、`[思考深度]`、`[トークン/費用と即時ロールバック]` の 4 コントロールに統一。軽量なターミナル TUI（`aether tui`）とヘッドレス CLI（`aether "task"`）および SDK は npm から提供されます。
+5. **洗練された 3 本柱ナビゲーション、CodeMirror 6 ゴースト補完 & 任意デスクトップ相棒。** `Chat`、`Arena`、`Settings` の 3 つの主要画面に整理。CodeMirror 6 による行内ゴーストテキスト＆Tab 補完、ストリーミング中のリアルタイム・サブエージェント/計画表示、ステータス優先サイドバー並び替え（`needsInput` → `running` → `attention` → `pinned`）、および任意の **Aether ちゃん** サイドバーコンパニオン（`ux.mascotCompanion`）を備えます。入力欄 HUD は `[Plan/Act/YOLO]`、`[モデル]`、`[思考深度]`、`[トークン/費用と即時ロールバック]` に統一。
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
+  <img src="./assets/readme-hero.png" width="930" alt="Aether — Local-first Multi-Model AI Workbench: Arena 2.0, Plan/Act gate, pre-write rollback, AutoMemory" />
+</picture>
+
+</div>
 
 ---
 
@@ -81,17 +87,18 @@ start.bat        # 依存関係をインストールし、フロントエンド�
 
 ## コア機能
 
-- **ワークスペース・ハブ (Workspace Hub)**: プロジェクトの一覧・即時切り替え、お気に入り（⭐）、エクスプローラーで表示、`cd` コマンドコピー、およびプロジェクトスコープによるセッション絞り込み。
-- **マルチモデルアリーナ 2.0 (Arena)**: リアルタイム並行生成、Starter Benchmark スイート、タスク意図（コーディング/推論/翻訳）別の ELO ランキング、勝者コードパッチのワンクリック実ディスク反映（`arena:apply-patch`）。
+- **Soft-CWD & ディレクトリ制限なしのファイルジャンプ (`CwdNavigator.tsx` / `FileTree.tsx`)**: 現在の起点ディレクトリ（お気に入り ⭐、エクスプローラー表示、`cd` コピー）を維持しつつ、ロックのないファイルツリー閲覧とメッセージ内のファイルパスからの即時ジャンプに対応。
+- **CodeMirror 6 ゴースト補完・優先度順サイドバー & 任意マスコット**: IME 対応の行内ゴーストテキスト＋Tab 補完（スラッシュ引数チェーン対応）、`needsInput → running → attention → pinned` の優先並び替えと仮想スクロール、FTS5 全文検索（`Ctrl+K`）、および任意で有効化できるサイドバー相棒 **Aether ちゃん**（`ux.mascotCompanion`）を搭載。
+- **マルチモデルアリーナ 2.0 (Arena)**: リアルタイム並行生成、自動評価ベンチマーク（`objectiveArena.js` / `agentArena.js`）、タスク意図（コーディング/推論/翻訳）別の ELO ランキング、勝者コードパッチのワンクリック実ディスク反映（`arena:apply-patch`）。
 - **プレフィックスキャッシュ安全な二層ツールルーティング**: 10 個の固定トップレベル Schema により、フェーズ切り替えによる API プロンプトキャッシュの破棄を完全に防止（キャッシュヒット率 ~100%）。
-- **二元 Plan / Act 実行ゲートと書き込み前スナップショット**: `Plan`（読み取り専用・計画探索）と `Act`（作業スペース内自動実行・中断なし）の 2 モード。ファイル書き込み前の自動 Git ツリー/増分スナップショットとインライン差分カードによるワンクリック即時ロールバック。
+- **Plan / Act / YOLO 実行ゲート、Soft-CWD & 書き込み前スナップショット**: `Plan`（読み取り専用）、`Act`（Soft-CWD による通常ディレクトリの自動実行・機密ファイルと破壊的コマンドのみ確認）、`YOLO`（全確認スキップ・システム破壊保護維持）の 3 モードとインライン差分 `[Revert]` 即時ロールバック。
 - **5段階の適応型思考予算制御 (Thinking Depth)**: `minimal 1k` から `max 32k tokens` まで、モデルの推论深度を直観的にダイヤル調整（Claude 3.7 / DeepSeek R1 / Gemini 2.5 / OpenAI o-series 対応）。
 - **Hashline ハッシュアンカー編集 (Hashline Edits)**: `patchEngine.js` による行内容ハッシュアンカー編集。複数ファイルや長文コンテキストでの同時編集時の行番号ドリフトとパッチ競合を根絶。
 - **ターミナル TUI & リアルタイムストリーミング実行**: `aether tui`（Ink v5 駆動）によるターミナル対話インターフェース。ツール呼び出しブロック内で標準出力をリアルタイムストリーミング、即時中断に対応。
 - **コンテキスト圧縮 (Compaction)**: ツール呼び出しのペアと重要な技術的決定を完全に保持した履歴の自動要約。
 - **MCP エコシステム拡張**: プレフィックス名前空間衝突防止を備えた任意の Model Context Protocol stdio サーバーをシームレスに接続。
 - **不可視 AutoMemory とスキル蒸留**: アシスタントヘッダーに埋め込まれた `[Memory · X hits]` カプセル、透明な注入理由 Popover、`AGENTS.md` へのピン留め（シンボリックリンク防御付き）、および `SKILL.md` へのインライン自動蒸留。
-- **合一 HUD & 3 本柱ナビゲーション**: 入力欄 HUD（Plan/Act、モデル、思考深度、トークン/費用と即时ロールバック）と 3 つの主要ビュー（Workspace、Arena、Settings）。
+- **合一 HUD & 3 本柱ナビゲーション**: 入力欄 HUD（Plan/Act/YOLO、モデル、思考深度、トークン/費用と即時ロールバック）と 3 つの主要ビュー（Chat、Arena、Settings）。
 - **マルチモーダル原生対応 & SQLite 画像永続化**: 入力欄でのクリップボード画像貼り付け（`Ctrl+V`）やドラッグ＆ドロップに対応。添付画像は外部ストレージに依存せず SQLite `message.attachment` に安全に永続化され、ユーザーメッセージ気泡内でレスポンシブなサムネイルとして復元・表示。
 
 ---
@@ -101,17 +108,17 @@ start.bat        # 依存関係をインストールし、フロントエンド�
 Aether の設計とコードベースは、以下のオープンソースプロジェクトやエンジニアリング実践から具体的な知見を得ています:
 
 ### Agent ランタイムとコーディングハーネス
-- **[Claude Code](https://claude.ai/code) (Anthropic)** — カスケード型 `AGENTS.md` 探索（`projectInstructions.js`）、圧縮後の重要ファイル再水和（`compaction.js`）、検証デバッグループ（`debugAgent.js`）、10 点ライフサイクルフック（`hooks.js`）、6 軸権限ラダー（`trustEngine.js`）、`Ctrl+T` タスクパネル、`ask_user` 構造化プロンプト、およびインライン Diff プレビュー（`toolImpact.js`）。
+- **[Claude Code](https://claude.ai/code) (Anthropic)** — カスケード型 `AGENTS.md` 探索（`projectInstructions.js`）、圧縮後の重要ファイル再水和（`compaction.js`）、検証デバッグループ（`debugAgent.js`）、10 点ライフサイクルフック（`hooks.js`）、段階的権限モデル（`trustEngine.js`）、`Ctrl+T` タスクパネル、`ask_user` 構造化プロンプト、およびインライン Diff プレビュー（`toolImpact.js`）。
 - **[OpenAI Codex CLI](https://github.com/openai/codex)** — テストと Git Diff の証拠に基づく検証ループ（`toolLoop.js`）、カスケード型指示探索、TUI コンパクト実行タイマー、単一キー権限ショートカット（`y/s/a/n`）、およびチェックポイント巻き戻し（`rewind`）UX。
-- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI・通信層分離抽象化（`agentMessage.js`）、統合イベントストリームテレメトリ（`agentEvents.js`）、実行中の動的ステアリング（`steering.js`）、および巨大出力の `$TMPDIR` ディスク退避と末尾プレビュー（`toolResultMiddleware.js`）。
+- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI・通信層分離抽象化、統合イベントストリームテレメトリ（`agentEvents.js`）、実行中の動的ステアリング（`steering.js`）、および巨大出力の `$TMPDIR` ディスク退避と末尾プレビュー（`toolResultMiddleware.js`）。
 - **[OpenCode](https://github.com/sst/opencode)** — ターミナル TUI キーボード状態マシンと Timed Leader Key（`keyHandlers.js`）、ウィンドウ化 `DialogSelect` リスト、コンパイル時プロンプトキャッシュポリシー（`cachePolicy.js`）、およびコンテキストバジェットマネージャー（`contextBudget.js`）。
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [roboomp](https://github.com/roboomp)** — ターミナル AI コーディングハーネス、自動 Triage/PR ワークフロー、ハッシュアンカー編集（`patchEngine.js` の Hashline Edits）、LSP/DAP シンボル認識コードインテリジェンス、およびマルチ Worktree サブエージェントオーケストレーション。
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — ターミナル AI コーディングハーネス、自動 Triage/PR ワークフロー（`robomp`）、`omp-edit` ハッシュアンカー編集（`patchEngine.js` の Hashline Edits）、`tools.commands` プレフィックスキャッシュ Schema 最適化 & `advisor` ターンレビュー（`toolLoop.js`）、`pi-mnemopi` 着想のメモリ運用、LSP/DAP シンボル認識コードインテリジェンス、およびマルチ Worktree サブエージェントオーケストレーション。
 - **[Aider](https://github.com/Aider-AI/aider)** — `<<<<<<< SEARCH ... >>>>>>> REPLACE` 耐障害パッチパーサー（`patchEngine.js`）、Git ワークフロー統合、およびコンテキスト圧縮ハンドオフ設計。
 - **[ZCode](https://github.com/zai-org/ZCode) (Z.ai)** — 8 段階カスケードファジー編集マッチャー（`editMatchers.js`）、書き込み前の読み取りタイムスタンプ鮮度ガード（`sessionContext.js` `readFileState`）、バックグラウンドタスクの `branchGeneration` 分離と通知集約（`backgroundTasks.js`）、組み込みマルチ Agent ロールとワークフローテンプレート（`.aether/agents`、`.aether/workflows`）、および GitHub URL / `owner/repo` スキルインストーラー（`skills.js`）。
 - **[Gemini CLI](https://github.com/google-gemini/gemini-cli) & [aichat](https://github.com/sigoden/aichat)** — トークンバジェット見積もり（`contextBudget.js`）、承認モード切り替え、および 50ms イベントストリームデバウンス集約（`runSession.js`）。
 - **[Cline](https://github.com/cline/cline)、[Roo Code](https://github.com/RooVetGit/Roo-Code) & [Continue](https://github.com/continuedev/continue)** — ツール出力の折りたたみ・トリミング戦略（`compaction.js`）、可視化サブステップ追跡、および宣言的設定スキーマ（`.aether/config.json`）。
 - **[Cursor](https://cursor.com) & [Trae](https://trae.ai)** — クリップボード画像の直接貼り付け（`Ctrl+V`）、複数画像のドラッグ＆ドロップ吸着、およびレスポンシブな吹き出し内メディアプレビューの人間工学（`MessageBubble.tsx`）。
-- **[Google DeepMind Antigravity](https://deepmind.google)** — 原生マルチモーダル画像のダブルクリック拡大 Lightbox モーダル表示とスプリング微アニメーション（`MessageBubble.tsx`）、およびエンドツーエンドの自律エージェントワークフロー制御とコードベース継続進化パートナー。
+- **[Crush](https://github.com/charmbracelet/crush) (Charmbracelet)** — ゼロ設定の LSP セマンティックレーダー（`lsp_definition`、`lsp_references`、`lsp_diagnostics` の ripgrep/正規表現フォールバック）、ゼロ依存の書き込み後インメモリ構文チェック `fastSyntaxCheck`、構造化プロセスクラッシュ抽出（`processTap.js`）、および低ノイズなターミナル出力 UX。
 - **[Search](https://github.com/driceroland/Search) (`driceroland/Search`)** — マルチ粒度ローカルリポジトリ検索とコンテキスト認識コード検索パイプラインの設計着想（`registry.js`、`repoMap.js`）。
 - **[Warp Agent CLI](https://www.warp.dev/agent-cli)** — 宣言的タスク別モデルルーティングルール（`projectConfig.js` の `routingRules`、`chat-send.handler.js`）とカスタム正規表現による機密情報マスキング（`toolResultMiddleware.js` の `redactPatterns`）。
 
@@ -127,7 +134,7 @@ Aether の設計とコードベースは、以下のオープンソースプロ�
 - **[LMSYS Chatbot Arena](https://chat.lmsys.org/) & [SWE-bench](https://www.swebench.com/)** — 組み込みローカルモデルアリーナ（`arena.handler.js`）、ブラインドペア ELO ランキングシステム、およびコーディング能力評価ハーネス。
 - **[Paperclip](https://github.com/paperclipai/paperclip)** — Agent ランタイム制御プレーンガバナンス（`AgentSettings.tsx`）、ロール分離されたマルチ Agent 交差検証（`securityAudit.js` における `Hunter != Verifier`、`agentRoles.js`）、および計画ステップの自動進行（`planning.js`）。
 - **[OpenHands](https://github.com/All-Hands-AI/OpenHands) (All-Hands AI)** — マルチバックエンド実行抽象化（`backend.js`、`dockerBackend.js`、`sshBackend.js`）と永続的なサブエージェントサンドボックスワークフロー。
-- **[Jules](https://jules.google.com)** (Google Labs)、**[Grok Build](https://x.ai)**、**[Amp](https://ampcode.com)** & **[Devin Desktop (Windsurf)](https://windsurf.com)** — 非同期バックグラウンドコーディング Agent、特化型サブ Agent ロール定義（`agentRoles.js`）、長時間実行状態マシン（`longRunningTask.js`）、および実行タイムラインドロワーの設計着想。
+- **[Jules](https://jules.google.com)** (Google Labs)、**[Grok Build](https://x.ai)**、**[Amp](https://ampcode.com)** & **[Devin Desktop (Windsurf)](https://windsurf.com)** — 非同期バックグラウンドコーディング Agent、特化型サブ Agent ロール定義（`agentRoles.js`）、バックグラウンドタスク実行状態マシン（`backgroundTasks.js`）、および実行タイムラインドロワーの設計着想。
 - **[Kiro](https://aws.amazon.com/q/developer/)** — 適応型推論深度制御（`reasoning.js` / `EffortControl.tsx`）およびインラインサブエージェント実行ビジュアル（`SubagentDeck.tsx`）。
 - **[DS4](https://gist.github.com/antirez) (Salvatore Sanfilippo)** & **[Evolver](https://github.com/EvoMap/evolver)** — 実行前の階層的タスク分解（`planning.js`）およびゲノム進化プロトコル (GEP) 戦略内省アーキテクチャ。
 - **[CodeRabbit](https://coderabbit.ai), [Sourcery](https://sourcery.ai) & [Greptile](https://greptile.com)** — 自動 PR 行単位コードレビュー、添付ファイル逆シリアル化の正規化防御（`normalizeLoadedMessages`）、AST 認識の高リスク API 遮断（`.coderabbit.yaml`）、リアルタイムコードリファクタリング提案、およびリポジトリ全体のセマンティックグラフ回帰防御。
@@ -138,7 +145,7 @@ Aether の設計とコードベースは、以下のオープンソースプロ�
 - **テスト・検証基盤**：[Vitest](https://vitest.dev) · [Playwright](https://playwright.dev)。
 - **UI・コンテンツ描画パイプライン**：[Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
 - **コンポーネントとプロトコル設計**：[Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api)。
-- **自律型 Agent パートナー**：[Google DeepMind Antigravity](https://deepmind.google) — エンドツーエンドの自律 Agent ワークフロー制御およびコードベース継続進化パートナー。
+- **自律型 Agent パートナー**：[Google DeepMind Antigravity](https://deepmind.google) — 原生マルチモーダル画像のダブルクリック拡大 Lightbox モーダル表示とスプリング微アニメーション（`MessageBubble.tsx`）、エンドツーエンドの自律 Agent ワークフロー制御、およびコードベース継続進化パートナー。
 
 ---
 

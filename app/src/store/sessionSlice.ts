@@ -15,6 +15,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
   sessionConfigs: {},
   sessionHistory: [],
   sessionHistoryIdx: -1,
+  lastMessagesLoaded: null,
 
   loadSessions: async () => {
     const sessions = await window.electronAPI.session.list()
@@ -70,6 +71,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       sessions: [...s.sessions, result.session],
       sessionConfigs: { ...s.sessionConfigs, [sid]: sessionCfg },
       messages: result.messages || [],
+      lastMessagesLoaded: { sessionId: sid, at: Date.now() },
     }))
     if (sessionCfg.providerId) get().loadModels(sessionCfg.providerId)
     await get().loadWorkspaceSoul(result.session?.cwd || (sessionCfg as any)?.workspace || null)
@@ -130,7 +132,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       }
     }
     let msgs: Message[] = []
-    try { msgs = await window.electronAPI.message.list(id) } catch (e) { log.error("preload", e) }
+    let msgsLoaded = false
+    try {
+      msgs = await window.electronAPI.message.list(id)
+      msgsLoaded = true
+    } catch (e) { log.error("preload", e) }
     const thinkingBlocks: Record<number, string> = {}
     const thinkingDurations: Record<number, number> = {}
     const loadedMemoryHits: Record<number, any> = {}
@@ -167,10 +173,17 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         if (s.thinkingBlocksByMessage[mid]) boundedThinkingBlocks[mid] = s.thinkingBlocksByMessage[mid]
         if (s.thinkingDurationsByMessage[mid] != null) boundedThinkingDurations[mid] = s.thinkingDurationsByMessage[mid]
       }
+      const nextStatus = s.sessionStatusById[id]
+        ? (() => { const copy = { ...s.sessionStatusById }; delete copy[id]; return copy })()
+        : s.sessionStatusById
       return {
         currentSessionId: id,
         messages: msgs,
+        // Only mark the session as loaded on success, so a transient read
+        // failure does not suppress the next attempt in ChatWindow.
+        ...(msgsLoaded ? { lastMessagesLoaded: { sessionId: id, at: Date.now() } } : {}),
         arenaResults: [],
+        sessionStatusById: nextStatus,
         thinkingBlocksByMessage: boundedThinkingBlocks,
         thinkingDurationsByMessage: boundedThinkingDurations,
         memoryHitsByMessage: { ...s.memoryHitsByMessage, ...loadedMemoryHits },
@@ -224,6 +237,8 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       delete nextStream[id]
       const nextConfigs = { ...s.sessionConfigs }
       delete nextConfigs[id]
+      const nextStatus = { ...s.sessionStatusById }
+      delete nextStatus[id]
       const msgIds = new Set(s.messages.filter(m => m.session_id === id).map(m => m.id))
       const cleanMap = <T>(obj: Record<number, T>) => {
         const n = { ...obj }
@@ -233,6 +248,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       return {
         streamingBySession: nextStream,
         sessionConfigs: nextConfigs,
+        sessionStatusById: nextStatus,
         queuedMessages: s.queuedMessages.filter(m => m.sessionId !== id),
         toolCallsByMessage: cleanMap(s.toolCallsByMessage),
         planStepsByMessage: cleanMap(s.planStepsByMessage),
@@ -275,9 +291,13 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       await get().selectSession(newId)
     } catch (e) {
       log.warn('forkSession post-action failed:', e)
+      return null
     } finally {
       _isForking = false
     }
+    // A failed switch leaves the original session selected; callers must not
+    // keep editing in it as if the fork succeeded.
+    if (get().currentSessionId !== newId) return null
     return newId
   },
 

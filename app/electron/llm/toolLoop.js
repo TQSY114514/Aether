@@ -85,12 +85,12 @@ const hooks = require('./hooks')
 const { stream: eventStream } = require('./agentEvents')
 const skillSelfCreate = require('./skillSelfCreate')
 const steering = require('./steering')
-const trajectory = require('./trajectory')
 const planControl = require('./planControl')
 
 const checkpoints = require('./checkpoints')
 const lintTestRepair = require('./lintTestRepair')
 const toolCallRepair = require('./toolCallRepair')
+const compaction = require('./compaction')
 
 const { createTurnFileTracker } = require('./toolLoopTracker')
 
@@ -387,7 +387,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
     const firstContent = firstSysIdx >= 0 ? String(convo[firstSysIdx].content || '') : ''
     const firstIsAuxiliary =
       firstSysIdx === -1 ||
-      /^(?:当前时间：|<available_skills|<available_providers_and_models|Relevant memories|## Relevant|\[Memory)/i.test(
+      /^(?:当前时间：|<available_skills|<available_providers_and_models|Relevant memories|## Relevant|\[Memory|\[Workspace Context:|Consolidated memory digest:|Project knowledge \(|<untrusted_memory>|<relevant_memories>|## Experience replay|## Execution Plan|# Repo Map \()/i.test(
         firstContent.trim()
       )
     if (firstIsAuxiliary) {
@@ -409,12 +409,25 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
 
   // Inject static project & protocol instructions right after the core system
   // prompt so the immutable prefix maximizes provider KV/Prompt Cache hits.
-  pushStaticSystem(buildProjectContextMessage(sessionId))
+  // If sessionContext already injected `[Workspace Context: AGENTS.md]`, replace
+  // it in-place with the full cascading project context (or leave it if none)
+  // so AGENTS.md is never injected twice.
+  const projectCtxMsg = buildProjectContextMessage(workspaceRoot || sessionId)
+  const existingAgentsIdx = convo.findIndex(
+    (m) => m?.role === 'system' && typeof m.content === 'string' && m.content.startsWith('[Workspace Context: AGENTS.md]')
+  )
+  if (existingAgentsIdx >= 0) {
+    if (projectCtxMsg) {
+      convo[existingAgentsIdx] = { ...projectCtxMsg, cacheHint: 'stable' }
+    }
+  } else if (projectCtxMsg) {
+    pushStaticSystem({ ...projectCtxMsg, cacheHint: 'stable' })
+  }
 
   // P1-10: 注入仓库级配置规则 (.aether/config.json / .aether.json)
   try {
     const { getProjectRules } = require('../config/projectConfig')
-    const ws = getWorkspaceRoot(sessionId)
+    const ws = workspaceRoot || getWorkspaceRoot(sessionId)
     const rules = getProjectRules(ws)
     if (rules && rules.length > 0) {
       pushStaticSystem({
@@ -453,7 +466,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
       maxTokens: isPoorMode ? 512 : 1024,
     })
     if (repoMapMsg) {
-      convo.splice(getLeadingSystemEnd(), 0, repoMapMsg)
+      convo.splice(getLeadingSystemEnd(), 0, { ...repoMapMsg, cacheHint: 'dynamic' })
     }
   } catch {}
 
@@ -462,7 +475,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
       const replay = require('./replay')
       const replayCtx = replay.buildReplayContext(db, userText)
       if (replayCtx) {
-        convo.splice(getLeadingSystemEnd(), 0, { role: 'system', content: replayCtx })
+        convo.splice(getLeadingSystemEnd(), 0, { role: 'system', content: replayCtx, cacheHint: 'dynamic' })
       }
     }
   } catch {}
@@ -650,10 +663,10 @@ Reply in this format:
     }
   }
 
-  // Inject plan into system context (whether freshly generated or resumed)
+  // Inject plan into dynamic system suffix (after static prefix, preserving KV cache)
   if (planningMode && plan && plan.tasks.length > 1) {
     const planBlock = planning.planSystemBlock(plan)
-    convo.unshift({ role: 'system', content: `\n\n${planBlock}` })
+    convo.splice(getLeadingSystemEnd(), 0, { role: 'system', content: `\n\n${planBlock}`, cacheHint: 'dynamic' })
     // Full plan snapshot for the renderer's sticky deck (steps + statuses).
     try {
       onPlanSnapshot?.(plan)
@@ -877,6 +890,34 @@ Reply in this format:
           opts.max_tokens || opts.maxTokens,
         ))
       } catch {}
+    }
+
+    // Per-round context budget guard: long tool runs can outgrow the window
+    // between the initial chat-send compaction and the next request.
+    try {
+      const cw = Number(activeModel?.context_window) || 0
+      if (cw > 0) {
+        const estimated = compaction.estimateMessagesTokens(convo, activeProvider, activeModel)
+        if (estimated > Math.floor(cw * 0.9)) {
+          const compacted = await compaction.maybeCompact({
+            provider: activeProvider,
+            model: activeModel,
+            messages: convo,
+            budget: cw,
+            signal,
+            sessionId,
+            db,
+            wsRoot,
+          })
+          if (Array.isArray(compacted) && compacted.length > 0 && compacted !== convo) {
+            const before = convo.length
+            convo.splice(0, convo.length, ...compacted)
+            try { onStatus?.({ kind: 'compaction', text: `🗜 压缩上下文 ${before} → ${convo.length} 条消息` }) } catch {}
+          }
+        }
+      }
+    } catch (err) {
+      try { log.warn('[toolLoop] per-round compaction failed:', err && err.message) } catch {}
     }
 
     let msg
@@ -1208,13 +1249,27 @@ ${diffText.slice(0, 3000) || JSON.stringify(args).slice(0, 1000)}
 
 Reply ONLY with JSON:
 {"approved": boolean, "issue": "brief explanation if not approved, or empty string if approved"}`
-                      const reviewRes = await completeChatMessage({
-                        provider: ruProvider,
-                        model: { model_name: runnerUp.model_name, id: runnerUp.model_id },
-                        messages: [{ role: 'user', content: reviewPrompt }],
-                        signal,
-                        options: { temperature: 0.1, max_tokens: 256 },
-                      })
+                      const reviewCtrl = new AbortController()
+                      const reviewTimer = setTimeout(() => { try { reviewCtrl.abort() } catch {} }, 8000)
+                      if (typeof reviewTimer.unref === 'function') reviewTimer.unref()
+                      const onOuterAbort = () => { try { reviewCtrl.abort() } catch {} }
+                      if (signal) {
+                        if (signal.aborted) reviewCtrl.abort()
+                        else signal.addEventListener('abort', onOuterAbort, { once: true })
+                      }
+                      let reviewRes = null
+                      try {
+                        reviewRes = await completeChatMessage({
+                          provider: ruProvider,
+                          model: { model_name: runnerUp.model_name, id: runnerUp.model_id },
+                          messages: [{ role: 'user', content: reviewPrompt }],
+                          signal: reviewCtrl.signal,
+                          options: { temperature: 0.1, max_tokens: 256 },
+                        })
+                      } finally {
+                        clearTimeout(reviewTimer)
+                        if (signal) signal.removeEventListener('abort', onOuterAbort)
+                      }
                       const cleaned = (reviewRes?.content || '').replace(/```json|```/g, '').trim()
                       try {
                         const parsed = JSON.parse(cleaned)
@@ -1234,7 +1289,7 @@ Reply ONLY with JSON:
 
           let userDecision = null
           const promptReason = highRiskReason || runnerUpObjection || null
-          const shouldPromptForPermission = Boolean(
+          const shouldPromptForPermission = effectiveMode !== 'yolo' && Boolean(
             promptReason ||
             savedRuleDecision === 'ask' ||
             (tool.risk === 'dangerous' && isTainted) ||
@@ -1273,7 +1328,9 @@ Reply ONLY with JSON:
           // Final PermissionPolicy check (respects hook overrides & deny/allow rules)
           if (!entry.error) {
             try {
-              const context = permissionOverride ? { permissionOverride, overrideReason } : null
+              const context = (permissionOverride || effectiveMode === 'yolo')
+                ? { permissionOverride, overrideReason, yoloMode: effectiveMode === 'yolo' }
+                : null
               let prompter = null
               if (userDecision !== null) {
                 prompter = { decide: () => userDecision
@@ -1319,14 +1376,17 @@ Reply ONLY with JSON:
                 }
               } catch {}
               try {
-                entry.checkpointId = checkpoints.createCheckpoint({
+                const ckArgs = {
                   sessionId,
                   messageId: messageId || tc.id,
                   turnId,
                   workspaceRoot: getWorkspaceRoot(sessionId) || wsRoot,
                   toolName: fn.name,
                   args,
-                })
+                }
+                entry.checkpointId = typeof checkpoints.createCheckpointAsync === 'function'
+                  ? await checkpoints.createCheckpointAsync(ckArgs)
+                  : checkpoints.createCheckpoint(ckArgs)
               } catch {}
             }
             // Feature C: emit a "started" placeholder before running the tool so
@@ -1601,11 +1661,22 @@ Reply ONLY with JSON:
       // MAX_REPAIR_ROUNDS. Best-effort: never blocks or breaks the loop.
       // Guarded: skip in auto_review TDD mode so generic lint repair does not collide with the supervised TDD loop.
       const isTddAutoReview = String(agentMode || '').toLowerCase() === 'auto_review' || String(agentMode || '').toLowerCase() === 'tdd'
+      // Shadow runs execute in the shadow workspace; `wsRoot` still points at the
+      // original repo there, so lint/test must use the session's active root.
+      const repairCwd = (() => {
+        try {
+          const sb = require('../tools/sandbox')
+          if (sessionId && typeof sb._hasSessionWorkspace === 'function' && sb._hasSessionWorkspace(sessionId)) {
+            return sb.getWorkspaceRoot(sessionId) || wsRoot
+          }
+        } catch {}
+        return wsRoot
+      })()
       if (!isTddAutoReview && repairRounds < lintTestRepair.MAX_REPAIR_ROUNDS) {
         try {
           const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
           if (touchedFiles) {
-            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus })
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: repairCwd })
             if (repair.context) {
               repairRounds++
               convo.push({ role: 'system', content: repair.context })
@@ -1616,7 +1687,7 @@ Reply ONLY with JSON:
         try {
           const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
           if (touchedFiles) {
-            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus })
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: repairCwd })
             if (repair.context) {
               const activeRoot = getWorkspaceRoot(sessionId) || wsRoot
               const shadowGit = require('./shadowGit')
@@ -1742,23 +1813,15 @@ Reply ONLY with JSON:
       if (sessionId) {
         try {
           const stepIndex = depth
-          if (checkpointMgr.shouldAutoCheckpoint(stepIndex, convo)) {
+          if (checkpointMgr.shouldAutoCheckpoint(stepIndex, convo, { sessionId })) {
             checkpointMgr.save(db, sessionId, 0, stepIndex, convo, auditTrail, { totalChars, planId: plan?.id })
           }
         } catch {}
       }
 
-      // Trajectory compression: proactively compress mechanical messages
-      if (sessionId) {
-        try {
-          const compressed = trajectory.maybeCompressTrajectory(sessionId, convo)
-          if (compressed !== convo) {
-            convo.length = 0
-            convo.push(...compressed)
-            eventStream.compactEnd({ sessionId, type: 'trajectory', stats: trajectory.getCompressionStats(sessionId) })
-          }
-        } catch {}
-      }
+      // Context management relies on the unified 2-stage pipeline
+      // (microcompact/foldStaleToolOutputs -> compaction.js) without destructive
+      // keyMessages trajectory reordering.
       try { onTurnComplete?.(convo) } catch {}
       if (totalChars > MAX_TOTAL_CHARS) {
         emitFileSummary()

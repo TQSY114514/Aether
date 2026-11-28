@@ -3,7 +3,10 @@ import { useStore } from '@/store'
 import MessageBubble from './MessageBubble'
 import EmptyState from './EmptyState'
 import { renderMarkdown, renderMarkdownTail, splitMarkdownBlocks, getHighlightVersion } from '@/utils/markdown'
+import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
+import { messageMatchesSearch } from '@/utils/exportMarkdown'
 import { t } from '@/utils/i18n'
+import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import MessageNav from './MessageNav'
 import { Search, X, Brain, Lightbulb, ChevronUp, ChevronDown, History, ShieldAlert, Star, Check, Sparkles } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
@@ -14,6 +17,8 @@ import ToolCallBlock from './ToolCallBlock'
 import TaskCard from './TaskCard'
 import AgentRunTimeline from './AgentRunTimeline'
 import AgentTimeline from './AgentTimeline'
+import SubagentDeck, { type SubagentItem } from './SubagentDeck'
+import type { PlanStepItem, PlanSnapshotItem } from './AgentPlanTrace'
 
 const EMPTY_ARRAY: any[] = []
 
@@ -39,6 +44,9 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const lastDurRef = useRef<number | null>(null)
   const lastStartRef = useRef<number | null>(null)
   const lastToolCallsRef = useRef<any[]>(EMPTY_ARRAY)
+  const lastPlanStepsRef = useRef<PlanStepItem[]>(EMPTY_ARRAY)
+  const lastPlanSnapshotRef = useRef<PlanSnapshotItem | null>(null)
+  const lastSubagentsRef = useRef<SubagentItem[]>(EMPTY_ARRAY)
   const lastThinkingTextRef = useRef<string>('')
   const lastThinkingStreamingRef = useRef<boolean>(false)
 
@@ -48,6 +56,12 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const [thinkingDuration, setThinkingDuration] = useState<number | null>(null)
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null)
   const [toolCalls, setToolCalls] = useState<any[]>(EMPTY_ARRAY)
+  const [planSteps, setPlanSteps] = useState<PlanStepItem[]>(EMPTY_ARRAY)
+  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshotItem | null>(null)
+  const [subagents, setSubagents] = useState<SubagentItem[]>(EMPTY_ARRAY)
+  const [lightboxState, setLightboxState] = useState<{ images: LightboxImage[]; index: number } | null>(null)
+
+  useLocalImageFallback(ref, sessionId)
 
   const renderIncrementalContent = useCallback((rawContent: string) => {
     const committedEl = committedRef.current
@@ -82,12 +96,18 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     lastDurRef.current = null
     lastStartRef.current = null
     lastToolCallsRef.current = EMPTY_ARRAY
+    lastPlanStepsRef.current = EMPTY_ARRAY
+    lastPlanSnapshotRef.current = null
+    lastSubagentsRef.current = EMPTY_ARRAY
     committedCountRef.current = 0
     setThinkingText('')
     setThinkingStreaming(false)
     setThinkingDuration(null)
     setThinkingStartedAt(null)
     setToolCalls(EMPTY_ARRAY)
+    setPlanSteps(EMPTY_ARRAY)
+    setPlanSnapshot(null)
+    setSubagents(EMPTY_ARRAY)
     lastLenRef.current = 0
     lastMdRenderTimeRef.current = 0
     if (committedRef.current) committedRef.current.innerHTML = ''
@@ -142,6 +162,12 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         if (st !== lastStartRef.current) { lastStartRef.current = st; setThinkingStartedAt(st) }
         const tc = initialState.toolCallsByMessage[initMid] || EMPTY_ARRAY
         if (tc !== lastToolCallsRef.current) { lastToolCallsRef.current = tc; setToolCalls(tc) }
+        const ps = initialState.planStepsByMessage[initMid] || EMPTY_ARRAY
+        if (ps !== lastPlanStepsRef.current) { lastPlanStepsRef.current = ps; setPlanSteps(ps) }
+        const psnap = initialState.planSnapshotsByMessage[initMid] ?? null
+        if (psnap !== lastPlanSnapshotRef.current) { lastPlanSnapshotRef.current = psnap; setPlanSnapshot(psnap) }
+        const sa = (initialState.subagentsByMessage[initMid] as SubagentItem[] | undefined) || EMPTY_ARRAY
+        if (sa !== lastSubagentsRef.current) { lastSubagentsRef.current = sa; setSubagents(sa) }
       }
       if (initialBuf.content) {
         lastLenRef.current = initialBuf.content.length
@@ -202,6 +228,21 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
           lastToolCallsRef.current = tc
           setToolCalls(tc)
         }
+        const ps = s.planStepsByMessage[mid] || EMPTY_ARRAY
+        if (ps !== lastPlanStepsRef.current) {
+          lastPlanStepsRef.current = ps
+          setPlanSteps(ps)
+        }
+        const psnap = s.planSnapshotsByMessage[mid] ?? null
+        if (psnap !== lastPlanSnapshotRef.current) {
+          lastPlanSnapshotRef.current = psnap
+          setPlanSnapshot(psnap)
+        }
+        const sa = (s.subagentsByMessage[mid] as SubagentItem[] | undefined) || EMPTY_ARRAY
+        if (sa !== lastSubagentsRef.current) {
+          lastSubagentsRef.current = sa
+          setSubagents(sa)
+        }
       }
 
       // -- Main content: Incremental block DOM render + adaptive throttling --
@@ -248,14 +289,39 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
             thinkingDuration={thinkingDuration}
             thinkingStartedAt={thinkingStartedAt}
             toolCalls={toolCalls.length > 0 ? toolCalls : undefined}
+            planSteps={planSteps.length > 0 ? planSteps : undefined}
+            planSnapshot={planSnapshot}
             streaming
           />
-          <div ref={ref} className="mc">
+          {subagents.length > 0 && (
+            <SubagentDeck items={subagents} />
+          )}
+          <div
+            ref={ref}
+            className="mc"
+            onClick={(e) =>
+              handleMarkdownContainerClick(e, ref.current, (images, index) =>
+                setLightboxState({ images, index })
+              )
+            }
+            onKeyDown={(e) =>
+              handleMarkdownContainerKeyDown(e, ref.current, (images, index) =>
+                setLightboxState({ images, index })
+              )
+            }
+          >
             <div ref={committedRef} />
             <div ref={tailRef} className="typing-cursor" />
           </div>
         </div>
       </div>
+      {lightboxState && lightboxState.images.length > 0 && (
+        <ImageLightboxModal
+          images={lightboxState.images}
+          initialIndex={lightboxState.index}
+          onClose={() => setLightboxState(null)}
+        />
+      )}
     </div>
   )
 }
@@ -270,7 +336,7 @@ export default function ChatWindow() {
   // values actually change, not on every store update.
   const {
     messages, currentSessionId, isCurrentStreaming, currentStreamingMessageId, chatMode,
-    toolCallsByMessage, arenaResults, arenaResultsSessionId, arenaPending, arenaError,
+    arenaResults, arenaResultsSessionId, arenaPending, arenaError,
     proposedHabits, activeHints, loadMessages,
     resolveHabit, dismissHint, arenaVote, arenaVoted, arenaVoteWinnerId, theme, backgroundImage,
   } = useStore(useShallow((s) => ({
@@ -279,7 +345,6 @@ export default function ChatWindow() {
     isCurrentStreaming: Boolean(s.currentSessionId && s.streamingBySession[s.currentSessionId]),
     currentStreamingMessageId: s.currentSessionId ? (s.streamingBySession[s.currentSessionId]?.messageId ?? null) : null,
     chatMode: s.chatMode,
-    toolCallsByMessage: s.toolCallsByMessage,
     arenaResults: s.arenaResults,
     arenaResultsSessionId: s.arenaResultsSessionId,
     arenaPending: s.arenaPending,
@@ -295,6 +360,8 @@ export default function ChatWindow() {
     theme: s.theme,
     backgroundImage: s.backgroundImage,
   })))
+  const pendingJumpTarget = useStore((s) => s.pendingJumpTarget)
+  const setPendingJumpTarget = useStore((s) => s.setPendingJumpTarget)
 
   const hasBg = !!backgroundImage
 
@@ -348,24 +415,34 @@ export default function ChatWindow() {
     }
   }, [virtualMessages, virtualizer])
 
-  // Compute streaming status for the header bar — derive from specific keys
-  // so the memo only invalidates when tool-call state actually changes.
-  const streamingStatus = useMemo(() => {
-    if (!currentSessionId || !isCurrentStreaming) return ''
-    const hasToolCalls = Object.values(toolCallsByMessage).some(tcs =>
-      tcs.some(tc => tc.result === null && tc.error === null)
-    )
-    if (hasToolCalls) return t('status.using_tools')
-    return t('status.thinking')
-  }, [currentSessionId, isCurrentStreaming, toolCallsByMessage])
+  // Compute streaming status for the header bar using a narrow primitive selector
+  // so ChatWindow never re-renders on unrelated tool chunks or other sessions.
+  const streamingStatusKind = useStore((s) => {
+    const sid = s.currentSessionId
+    if (!sid || !s.streamingBySession[sid]) return ''
+    const mid = s.streamingBySession[sid]?.messageId
+    if (mid != null) {
+      const tcs = s.toolCallsByMessage[mid]
+      if (tcs && tcs.some(tc => tc.result === null && tc.error === null)) return 'tools'
+    }
+    return 'thinking'
+  })
+  const streamingStatus = streamingStatusKind === 'tools'
+    ? t('status.using_tools')
+    : streamingStatusKind === 'thinking'
+    ? t('status.thinking')
+    : ''
 
-  // Session taint state (QVD-2026-57410 / untrusted external input defense)
-  const isSessionTainted = useMemo(() => {
-    if (!currentSessionId) return false
-    return Object.values(toolCallsByMessage).some((calls) =>
-      calls.some((tc) => (tc as any).isTainted === true)
-    )
-  }, [currentSessionId, toolCallsByMessage])
+  // Session taint state (QVD-2026-57410 / untrusted external input defense) — scoped to current session messages
+  const isSessionTainted = useStore((s) => {
+    if (!s.currentSessionId) return false
+    for (const m of s.messages) {
+      if (m.session_id !== s.currentSessionId) continue
+      const calls = s.toolCallsByMessage[m.id]
+      if (calls && calls.some((tc) => (tc as any).isTainted === true)) return true
+    }
+    return false
+  })
 
   // Reload messages when window regains focus (fix: text disappearing on alt-tab).
   // Skipped while a stream is active for this session — reloading mid-stream
@@ -411,15 +488,31 @@ export default function ChatWindow() {
     setActiveMsgId(null)
   }, [setMessageSearchQuery])
 
-  // Always reload messages when switching sessions. The messages array belongs
-  // to whichever session was active when it was last set; switching back needs
-  // a fresh load so cross-session streaming completion doesn't leave stale data.
+  const pendingJumpRef = useRef<{ sessionId: number; messageId: number; query?: string } | null>(null)
+  // Target message of the next query application, so the match counter follows
+  // the jumped-to message instead of resetting to the first hit.
+  const jumpTargetIdRef = useRef<number | null>(null)
+
+  // Reload messages when switching sessions unless selectSession/createSession
+  // already populated this exact session within the last second.
   useEffect(() => {
     if (currentSessionId) {
-      loadMessages(currentSessionId)
+      const { lastMessagesLoaded } = useStore.getState()
+      const recentlyLoaded =
+        lastMessagesLoaded?.sessionId === currentSessionId &&
+        Date.now() - lastMessagesLoaded.at < 1000
+      if (!recentlyLoaded) {
+        loadMessages(currentSessionId)
+      }
     }
-    clearSearch()
-    setTimeout(() => scrollToBottom(false), 50)
+    const storePending = useStore.getState().pendingJumpTarget
+    const hasPendingJump =
+      (pendingJumpRef.current && pendingJumpRef.current.sessionId === currentSessionId) ||
+      (storePending && storePending.sessionId === currentSessionId)
+    if (!hasPendingJump) {
+      clearSearch()
+      setTimeout(() => scrollToBottom(false), 50)
+    }
   }, [currentSessionId, loadMessages, scrollToBottom, clearSearch])
 
   // Only auto-scroll when the user is already near the bottom (normal reading
@@ -443,7 +536,10 @@ export default function ChatWindow() {
   const matchIds = useMemo(() => {
     if (!debouncedQuery.trim()) return [] as number[]
     const q = debouncedQuery.toLowerCase()
-    return messages.filter(m => m.content.toLowerCase().includes(q)).map(m => m.id)
+    const { thinkingBlocksByMessage, toolCallsByMessage } = useStore.getState()
+    return messages
+      .filter((m) => messageMatchesSearch(m, q, thinkingBlocksByMessage[m.id], toolCallsByMessage[m.id]))
+      .map((m) => m.id)
   }, [messages, debouncedQuery])
   const [matchIdx, setMatchIdx] = useState(0)
   const [showTimeline, setShowTimeline] = useState(false)
@@ -461,7 +557,17 @@ export default function ChatWindow() {
   }
   // When the debounced query changes, jump to the first match so the counter
   // is live (only fires after the 200ms debounce).
-  useEffect(() => { if (matchIds.length > 0) { setMatchIdx(0); setActiveMsgId(matchIds[0]); scrollToMsg(matchIds[0]) } /* eslint-disable-next-line */ }, [debouncedQuery])
+  useEffect(() => {
+    if (matchIds.length === 0) return
+    const targetId = jumpTargetIdRef.current
+    jumpTargetIdRef.current = null
+    const targetIdx = targetId != null ? matchIds.indexOf(targetId) : -1
+    const idx = targetIdx >= 0 ? targetIdx : 0
+    setMatchIdx(idx)
+    setActiveMsgId(matchIds[idx])
+    scrollToMsg(matchIds[idx])
+    /* eslint-disable-next-line */
+  }, [debouncedQuery])
 
   // Header & keyboard triggers for on-demand conversation search and timeline
   useEffect(() => {
@@ -481,15 +587,58 @@ export default function ChatWindow() {
         setTimeout(() => searchInputRef.current?.focus(), 0)
       }
     }
+    const onJumpToMessage = (e: Event) => {
+      const detail = (e as CustomEvent<{ sessionId: number; messageId: number; query?: string }>).detail
+      if (!detail || !detail.messageId) return
+      pendingJumpRef.current = detail
+      if (detail.query) {
+        if (debounceTimer.current) { clearTimeout(debounceTimer.current); debounceTimer.current = null }
+        jumpTargetIdRef.current = detail.messageId
+        setMessageSearchQuery(detail.query)
+        setDebouncedQuery(detail.query)
+        setSearchOpen(true)
+      }
+      if (detail.sessionId === useStore.getState().currentSessionId) {
+        const idx = virtualMessages.findIndex(m => m.id === detail.messageId)
+        if (idx >= 0) {
+          pendingJumpRef.current = null
+          requestAnimationFrame(() => {
+            setActiveMsgId(detail.messageId)
+            scrollToMsg(detail.messageId)
+          })
+        }
+      }
+    }
     window.addEventListener('aether:toggle-chat-search', onToggleSearch)
     window.addEventListener('aether:toggle-run-timeline', onToggleTimeline)
+    window.addEventListener('aether:jump-to-message', onJumpToMessage)
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('aether:toggle-chat-search', onToggleSearch)
       window.removeEventListener('aether:toggle-run-timeline', onToggleTimeline)
+      window.removeEventListener('aether:jump-to-message', onJumpToMessage)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [clearSearch])
+  }, [clearSearch, virtualMessages, scrollToMsg, setMessageSearchQuery])
+
+  useEffect(() => {
+    const pending = pendingJumpTarget || pendingJumpRef.current
+    if (!pending || pending.sessionId !== currentSessionId) return
+    if (!virtualMessages.some(m => m.id === pending.messageId)) return
+    pendingJumpRef.current = null
+    if (pendingJumpTarget) setPendingJumpTarget(null)
+    if (pending.query) {
+      if (debounceTimer.current) { clearTimeout(debounceTimer.current); debounceTimer.current = null }
+      jumpTargetIdRef.current = pending.messageId
+      setMessageSearchQuery(pending.query)
+      setDebouncedQuery(pending.query)
+      setSearchOpen(true)
+    }
+    requestAnimationFrame(() => {
+      setActiveMsgId(pending.messageId)
+      scrollToMsg(pending.messageId)
+    })
+  }, [currentSessionId, virtualMessages, scrollToMsg, setMessageSearchQuery, pendingJumpTarget, setPendingJumpTarget])
 
   // Empty chat: render EmptyState safely centered via flex + my-auto.
   // When the window is short, my-auto prevents negative scroll / top clipping,
@@ -620,7 +769,7 @@ export default function ChatWindow() {
               sessions keep streaming in the background but their output is not
               shown here, preventing double-output when switching chats. */}
           {chatMode !== 'arena' && isCurrentStreaming && currentSessionId != null && (
-            <StreamingBubble sessionId={currentSessionId} isAtBottom={isAtBottom} />
+            <StreamingBubble key={currentSessionId} sessionId={currentSessionId} isAtBottom={isAtBottom} />
           )}
 
           {/* Arena results */}

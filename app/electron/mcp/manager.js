@@ -178,9 +178,7 @@ async function connectServer(cfg) {
 // Connect to all servers in the given config list (used at startup).
 async function connectAll(servers) {
   ensureSeeded()
-  for (const cfg of servers || []) {
-    await connectServer(cfg)
-  }
+  await Promise.allSettled((servers || []).map((cfg) => connectServer(cfg)))
 }
 
 // Disconnect one server and remove its tools.

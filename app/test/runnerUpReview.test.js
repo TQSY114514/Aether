@@ -50,10 +50,16 @@ describe('P0-MM 第二名模型交叉复核 (Runner-Up Review)', () => {
     mDisabled = database.addModel({ provider_id: pDisabled, model_name: 'disabled-supermodel', is_primary: 0 }).lastInsertRowid
 
     // 设定 ELO 分数：disabled-supermodel (1500) > claude-3-5-sonnet (1200) > gpt-4o (1150) > gpt-4o-mini (950)
-    database.run("INSERT INTO model_score (model_id, intent, score) VALUES (?, 'coding', 1200)", mClaude)
-    database.run("INSERT INTO model_score (model_id, intent, score) VALUES (?, 'coding', 1150)", mGpt4o)
-    database.run("INSERT INTO model_score (model_id, intent, score) VALUES (?, 'coding', 950)", mMini)
-    database.run("INSERT INTO model_score (model_id, intent, score) VALUES (?, 'coding', 1500)", mDisabled)
+    // addModel calls initModelScores(id) at score 1000, so upsert scores via ON CONFLICT.
+    const setScore = (modelId, score) => database.run(
+      "INSERT INTO model_score (model_id, intent, score) VALUES (?, 'coding', ?) ON CONFLICT(model_id, intent) DO UPDATE SET score = excluded.score",
+      modelId,
+      score
+    )
+    setScore(mClaude, 1200)
+    setScore(mGpt4o, 1150)
+    setScore(mMini, 950)
+    setScore(mDisabled, 1500)
   })
 
   afterAll(() => {
@@ -101,7 +107,8 @@ describe('P0-MM 第二名模型交叉复核 (Runner-Up Review)', () => {
   })
 
   it('当无匹配 ELO 分数时，回退到主模型或可用模型 (fallback behavior)', () => {
-    // 没有 math 分数
+    // 清除 math 初始分数，验证无记录时的 Secondary fallback 路径
+    database.run("DELETE FROM model_score WHERE intent = 'math'")
     const runnerUp = database.getRunnerUpModel('math', mClaude)
     expect(runnerUp).not.toBeNull()
     expect(runnerUp.model_id).toBe(mGpt4o)
@@ -111,6 +118,29 @@ describe('P0-MM 第二名模型交叉复核 (Runner-Up Review)', () => {
     const fallbackNext = database.getRunnerUpModel('math', mGpt4o)
     expect(fallbackNext).not.toBeNull()
     expect(fallbackNext.model_id).not.toBe(mGpt4o)
+  })
+
+  it('排除非对话模型 (embeddings / rerankers / audio / image / moderation)', () => {
+    const mEmbed = database.addModel({ provider_id: p1, model_name: 'text-embedding-3-large', is_primary: 0 }).lastInsertRowid
+    const mRerank = database.addModel({ provider_id: p1, model_name: 'bge-reranker-v2-m3', is_primary: 0 }).lastInsertRowid
+    const mTts = database.addModel({ provider_id: p1, model_name: 'tts-1-hd', is_primary: 0 }).lastInsertRowid
+    const mWhisper = database.addModel({ provider_id: p1, model_name: 'whisper-1', is_primary: 0 }).lastInsertRowid
+    const mDalle = database.addModel({ provider_id: p1, model_name: 'dall-e-3', is_primary: 0 }).lastInsertRowid
+    for (const [mid, sc] of [[mEmbed, 2500], [mRerank, 2400], [mTts, 2300], [mWhisper, 2200], [mDalle, 2100]]) {
+      database.run(
+        "INSERT INTO model_score (model_id, intent, score) VALUES (?, 'coding', ?) ON CONFLICT(model_id, intent) DO UPDATE SET score = excluded.score",
+        mid,
+        sc
+      )
+    }
+    const runnerUp = database.getRunnerUpModel('coding', mClaude)
+    expect(runnerUp).not.toBeNull()
+    expect(runnerUp.model_id).toBe(mGpt4o)
+    expect(runnerUp.model_name).toBe('gpt-4o')
+
+    const mathFallback = database.getRunnerUpModel('math', mGpt4o)
+    expect(mathFallback).not.toBeNull()
+    expect(mathFallback.model_name).not.toMatch(/embed|rerank|bge-|whisper|tts|dall-e/i)
   })
 
   it('featureFlags: agent.runnerUpReview 开关正确注册且默认可用', async () => {
