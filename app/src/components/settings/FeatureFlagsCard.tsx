@@ -183,8 +183,12 @@ export default function FeatureFlagsCard() {
                     {t(`settings.flags.category.${flag.category}`, flag.category)}
                   </span>
                 </div>
-                <p className="text-[11px] mt-0.5 truncate" title={flag.description} style={{ color: 'var(--text-muted)' }}>
-                  {flag.description}
+                <p
+                  className="text-[11px] mt-0.5 truncate"
+                  title={t(`settings.flags.desc.${flag.key}`, flag.description)}
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  {t(`settings.flags.desc.${flag.key}`, flag.description)}
                 </p>
               </div>
               <button
