@@ -341,10 +341,7 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
       winPath = s
     }
     if (!winPath) return null
-    if (/^\\{2}/.test(winPath) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(winPath) || /[<>"{}|^`\r\n]/.test(winPath)) {
-      return null
-    }
-    if (!IMAGE_EXT_RE.test(winPath)) return null
+    if (/^\\{2}/.test(winPath) || /[<>"{}|^`\r\n]/.test(winPath)) return null
     const cleanPath = winPath.replace(/[?#].*$/, '')
     let cleanLocalPath = cleanPath
     try {
@@ -352,6 +349,9 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
     } catch {
       // Keep raw path if percent sequences are literal/malformed
     }
+    // Validate the decoded form: `%2e%2e` must not slip past traversal checks.
+    if (/(?:^|[\\/])\.\.(?:[\\/]|$)/.test(cleanLocalPath) || /[<>"{}|^`\r\n]/.test(cleanLocalPath)) return null
+    if (!IMAGE_EXT_RE.test(cleanLocalPath)) return null
     // Local images are loaded through IPC (`readLocalImage`) rather than a
     // `file:///` src: DOMPurify strips the `file:` scheme from img src in the
     // renderer, leaving an image with no src and no error event to hydrate it.
