@@ -177,7 +177,7 @@ Sub-agents & Extended Tools: you may call multiple INDEPENDENT tools in one roun
  * @param {Function} [args.waitIfPaused] - Async function that suspends execution if the loop is paused.
  * @returns {Promise<Object>} The final LLM response message and metrics.
  */
-async function runToolLoop({ provider, model, messages, tools = true, signal, onToolCall, onPlanStep, onPlanSnapshot, onStatus, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent, onTurnComplete, options = {}, agentMode = 'act', workspaceRoot = null, requestPermission, maxIterations, onThinkingStart, onThinkingEnd, onThinkingDelta, onUsage, sessionId, messageId, onBudgetUpdate, onAudit, onVerification, db, autoCommit = false, getPendingInjections, clearPendingInjections, budget: externalBudget, waitIfPaused, onFileSummary, toolJournal = [], onJournalEntry, findingsLedger = null }) {
+async function runToolLoop({ provider, model, messages, tools = true, signal, onToolCall, onPlanStep, onPlanSnapshot, onStatus, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent, onTurnComplete, options = {}, agentMode = 'act', workspaceRoot = null, requestPermission, checkSavedRule, maxIterations, onThinkingStart, onThinkingEnd, onThinkingDelta, onUsage, sessionId, messageId, onBudgetUpdate, onAudit, onVerification, db, autoCommit = false, getPendingInjections, clearPendingInjections, budget: externalBudget, waitIfPaused, onFileSummary, toolJournal = [], onJournalEntry, findingsLedger = null }) {
   let activeProvider = provider
   let activeModel = model
   const normalizedAgentMode = normalizeAgentMode(agentMode)
@@ -351,26 +351,65 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
   const baseSystemPrompt = extendedToolIndexLine
     ? `${AGENT_SYSTEM_PROMPT}\n\n${extendedToolIndexLine}`
     : AGENT_SYSTEM_PROMPT
-  if (!convo.some(m => m.role === 'system')) {
-    convo.unshift({ role: 'system', content: baseSystemPrompt })
-  } else if (extendedToolIndexLine) {
-    const firstSysIdx = convo.findIndex(m => m.role === 'system')
-    if (firstSysIdx >= 0 && typeof convo[firstSysIdx].content === 'string') {
+
+  // Ensure AGENT_SYSTEM_PROMPT is always injected on the desktop tool-loop path
+  // even when chat-send.handler already prepended auxiliary/dynamic system
+  // messages (such as current time, skills index, or memory hits). Skip only
+  // when a real agent/sub-agent system prompt is already present.
+  const hasCoreAgentPrompt = convo.some(
+    (m) =>
+      m.role === 'system' &&
+      typeof m.content === 'string' &&
+      (m.content.includes('You are an autonomous coding agent') ||
+        m.content.includes('You are a sub-agent spawned by the parent agent'))
+  )
+
+  // Helper: locate the end of the leading contiguous system-message block so
+  // dynamic per-turn context sits AFTER static prefix messages (prompt cache!).
+  const getLeadingSystemEnd = () => {
+    let idx = 0
+    while (idx < convo.length && convo[idx]?.role === 'system') idx++
+    return idx
+  }
+
+  let staticInsertIdx = 0
+  if (hasCoreAgentPrompt) {
+    const firstSysIdx = convo.findIndex((m) => m.role === 'system')
+    if (extendedToolIndexLine && firstSysIdx >= 0 && typeof convo[firstSysIdx].content === 'string') {
       convo[firstSysIdx] = {
         ...convo[firstSysIdx],
         content: `${convo[firstSysIdx].content}\n\n${extendedToolIndexLine}`,
       }
     }
+    staticInsertIdx = firstSysIdx >= 0 ? firstSysIdx + 1 : 0
+  } else {
+    const firstSysIdx = convo.findIndex((m) => m.role === 'system')
+    const firstContent = firstSysIdx >= 0 ? String(convo[firstSysIdx].content || '') : ''
+    const firstIsAuxiliary =
+      firstSysIdx === -1 ||
+      /^(?:当前时间：|<available_skills|<available_providers_and_models|Relevant memories|## Relevant|\[Memory)/i.test(
+        firstContent.trim()
+      )
+    if (firstIsAuxiliary) {
+      // No leading Persona/User prefix: put AGENT_SYSTEM_PROMPT at index 0
+      convo.unshift({ role: 'system', content: baseSystemPrompt })
+      staticInsertIdx = 1
+    } else {
+      // Preserve leading Persona / <user_system_prefix> at index 0, place core right after it
+      convo.splice(firstSysIdx + 1, 0, { role: 'system', content: baseSystemPrompt })
+      staticInsertIdx = firstSysIdx + 2
+    }
   }
 
-  // Inject project instructions (CLAUDE.md / .aetherai.md) as an early system
-  // message so the agent knows project conventions from the first turn.
-  const projectCtx = buildProjectContextMessage(sessionId)
-  if (projectCtx) {
-    // Insert after the main system prompt if present, otherwise at the top.
-    const sysIdx = convo.findIndex(m => m.role === 'system')
-    convo.splice(sysIdx >= 0 ? sysIdx + 1 : 0, 0, projectCtx)
+  const pushStaticSystem = (msg) => {
+    if (!msg) return
+    convo.splice(staticInsertIdx, 0, msg)
+    staticInsertIdx++
   }
+
+  // Inject static project & protocol instructions right after the core system
+  // prompt so the immutable prefix maximizes provider KV/Prompt Cache hits.
+  pushStaticSystem(buildProjectContextMessage(sessionId))
 
   // P1-10: 注入仓库级配置规则 (.aether/config.json / .aether.json)
   try {
@@ -378,8 +417,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
     const ws = getWorkspaceRoot(sessionId)
     const rules = getProjectRules(ws)
     if (rules && rules.length > 0) {
-      const sysIdx = convo.findIndex(m => m.role === 'system')
-      convo.splice(sysIdx >= 0 ? sysIdx + 1 : 0, 0, {
+      pushStaticSystem({
         role: 'system',
         content: `## Project Configuration Rules (.aether/config.json)\n\n${rules.join('\n\n')}`,
       })
@@ -391,18 +429,20 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
     const { getAdaptiveEditPrompt } = require('./adaptivePatch')
     const editProtocol = getAdaptiveEditPrompt(model)
     if (editProtocol) {
-      const sysIdx = convo.findIndex(m => m.role === 'system')
-      convo.splice(sysIdx >= 0 ? sysIdx + 1 : 0, 0, {
-        role: 'system',
-        content: editProtocol,
-      })
+      pushStaticSystem({ role: 'system', content: editProtocol })
     }
   } catch {}
 
-  // Inject the repo map (project structure + top-level symbols) so the agent
-  // has a project-level understanding of the codebase from the first turn.
-  // Generated on first use and cached; incremental updates re-parse only
-  // changed files. Best-effort — never blocks the loop on failure.
+  // Inject the bounded strategy library produced by the single learning curator.
+  try {
+    const snap = require('../evolution/strategyStore').freeze()
+    if (snap) {
+      pushStaticSystem({ role: 'system', content: snap })
+    }
+  } catch {}
+
+  // Dynamic per-turn context (repoMap + experience replay) goes at the END of
+  // the leading system block so it never invalidates the static prefix cache.
   try {
     const lastUserRaw = [...convo].reverse().find(m => m.role === 'user')?.content || ''
     const lastUserMsg = Array.isArray(lastUserRaw)
@@ -413,30 +453,16 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
       maxTokens: isPoorMode ? 512 : 1024,
     })
     if (repoMapMsg) {
-      const sysIdx = convo.findIndex(m => m.role === 'system')
-      convo.splice(sysIdx >= 0 ? sysIdx + 1 : 0, 0, repoMapMsg)
+      convo.splice(getLeadingSystemEnd(), 0, repoMapMsg)
     }
   } catch {}
 
-  // Inject the bounded strategy library produced by the single learning
-  // curator. Legacy GEP guidance is intentionally no longer injected.
-  try {
-    const snap = require('../evolution/strategyStore').freeze()
-    if (snap) {
-      const sysIdx = convo.findIndex(m => m.role === 'system')
-      convo.splice(sysIdx >= 0 ? sysIdx + 1 : 0, 0, { role: 'system', content: snap })
-    }
-  } catch {}
-
-  // Experience replay: 若启用,把与当前请求相似的"成功轨迹"注入 system 上下文,
-  // 让 agent 复用过去奏效的工具序列。Best-effort —— 永不阻塞循环。
   try {
     if (db && userText) {
       const replay = require('./replay')
       const replayCtx = replay.buildReplayContext(db, userText)
       if (replayCtx) {
-        const sysIdx = convo.findIndex(m => m.role === 'system')
-        convo.splice(sysIdx >= 0 ? sysIdx + 1 : 0, 0, { role: 'system', content: replayCtx })
+        convo.splice(getLeadingSystemEnd(), 0, { role: 'system', content: replayCtx })
       }
     }
   } catch {}
@@ -445,7 +471,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
   let shadowWorktree = null
   let origRoot = null
   let shadowSuccess = false
-  const shadowEnabled = (normalizedAgentMode === 'auto_review' || agentMode === 'auto') && (() => {
+  const shadowConfigEnabled = (() => {
     try {
       if (db && require('../featureFlags').isEnabled(db, 'agent.shadowWorkspace') === true) return true
       const pc = require('../config/projectConfig').loadProjectConfig(getWorkspaceRoot(sessionId))
@@ -453,6 +479,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
       return false
     } catch { return false }
   })()
+  const shadowEnabled = (normalizedAgentMode === 'auto_review' || agentMode === 'auto') && shadowConfigEnabled
 
   if (shadowEnabled && sessionId) {
     try {
@@ -492,6 +519,8 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
   // Lint/test auto-repair: tracks how many repair rounds have been injected so
   // the model gets a chance to fix errors without looping forever.
   let repairRounds = 0
+  const shadowPathBaselines = new Map()
+  let shadowRollbackTriggered = false
 
   // Supervised TDD loop attempts for auto_review mode (bounded to max 3 attempts)
   let autoReviewTddAttempts = 0
@@ -1117,6 +1146,11 @@ Reply in this format:
           // destructive/remote-exec shell commands) prompt the user.
           const effectiveMode = normalizedAgentMode
           let highRiskReason = null
+          const savedRuleDecision = typeof checkSavedRule === 'function' ? checkSavedRule(fn.name, args) : null
+          if (!entry.error && savedRuleDecision === 'deny') {
+            entry.error = `Permission denied by saved rule for '${fn.name}'`
+            entry.failure_kind = 'permission_denied'
+          }
           if (!entry.error) {
             try {
               const { checkToolAllowed } = require('../tools/trustEngine')
@@ -1202,6 +1236,7 @@ Reply ONLY with JSON:
           const promptReason = highRiskReason || runnerUpObjection || null
           const shouldPromptForPermission = Boolean(
             promptReason ||
+            savedRuleDecision === 'ask' ||
             (tool.risk === 'dangerous' && isTainted) ||
             permissionOverride === permissions.PermissionOverride.Ask ||
             permissionOverride === permissions.PermissionOverride.AlwaysAsk
@@ -1265,11 +1300,30 @@ Reply ONLY with JSON:
             const isWriteToolCall = WRITE_TOOLS.has(fn.name) || (fn.name === 'call_extended_tool' && WRITE_TOOLS.has(args?.tool_name))
             if (isWriteToolCall || tool.risk === 'dangerous') {
               try {
+                const activeRoot = getWorkspaceRoot(sessionId) || wsRoot
+                if (isWriteToolCall && activeRoot && sessionId && shadowConfigEnabled) {
+                  const affected = checkpoints.extractAffectedPaths(fn.name, args, activeRoot)
+                  const unseen = affected.filter((ap) => !shadowPathBaselines.has(ap))
+                  if (unseen.length > 0) {
+                    const existingUnseen = unseen.filter((ap) => { try { return fs.existsSync(ap) } catch { return false } })
+                    const createdUnseen = unseen.filter((ap) => !existingUnseen.includes(ap))
+                    for (const ap of createdUnseen) shadowPathBaselines.set(ap, null)
+                    if (existingUnseen.length > 0) {
+                      const shadowGit = require('./shadowGit')
+                      const snap = shadowGit.commitCheckpoint(sessionId, activeRoot, { affectedPaths: existingUnseen, message: `turn_baseline_${Date.now()}` })
+                      if (snap && snap.ok && snap.commitHash) {
+                        for (const ap of existingUnseen) shadowPathBaselines.set(ap, snap.commitHash)
+                      }
+                    }
+                  }
+                }
+              } catch {}
+              try {
                 entry.checkpointId = checkpoints.createCheckpoint({
                   sessionId,
                   messageId: messageId || tc.id,
                   turnId,
-                  workspaceRoot: wsRoot,
+                  workspaceRoot: getWorkspaceRoot(sessionId) || wsRoot,
                   toolName: fn.name,
                   args,
                 })
@@ -1477,7 +1531,7 @@ Reply ONLY with JSON:
           rawContent = `${rawContent}\n[recovery: ${rh.kind || rh.action || 'unknown'}${hintText}]`
         }
         // Middleware chain (redact, truncate) — never let it break the loop.
-        try { rawContent = applyMiddleware(rawContent, { tool: (tc.function||{}).name, args: entry.args, isPoorMode }) } catch {}
+        try { rawContent = applyMiddleware(rawContent, { tool: (tc.function||{}).name, args: entry.args, isPoorMode, db, workspaceRoot: wsRoot }) } catch {}
         // Enrich structured results with a summary line (OpenClaw-inspired).
         try { rawContent = enrichWithSummary(rawContent, (tc.function||{}).name) } catch {}
         // Collect evidence for verification (Codex-inspired).
@@ -1555,6 +1609,61 @@ Reply ONLY with JSON:
             if (repair.context) {
               repairRounds++
               convo.push({ role: 'system', content: repair.context })
+            }
+          }
+        } catch {}
+      } else if (!isTddAutoReview && !shadowRollbackTriggered && shadowPathBaselines.size > 0 && shadowConfigEnabled) {
+        try {
+          const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
+          if (touchedFiles) {
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus })
+            if (repair.context) {
+              const activeRoot = getWorkspaceRoot(sessionId) || wsRoot
+              const shadowGit = require('./shadowGit')
+              const byHash = new Map()
+              const createdFiles = []
+              for (const [ap, hash] of shadowPathBaselines.entries()) {
+                if (hash === null) { createdFiles.push(ap); continue }
+                if (!byHash.has(hash)) byHash.set(hash, [])
+                byHash.get(hash).push(ap)
+              }
+              let rolledBackCount = 0
+              let rollbackFailed = 0
+              for (const [hash, pathsForHash] of byHash.entries()) {
+                const rb = shadowGit.rollbackCheckpoint(sessionId, activeRoot, hash, pathsForHash)
+                if (rb && rb.ok) rolledBackCount += pathsForHash.length
+                else rollbackFailed++
+              }
+              let realRoot = null
+              try { realRoot = fs.realpathSync(path.resolve(activeRoot)) } catch {}
+              for (const created of createdFiles) {
+                try {
+                  if (!realRoot) { rollbackFailed++; continue }
+                  const abs = path.resolve(created)
+                  if (!fs.existsSync(abs)) continue
+                  const st = fs.lstatSync(abs)
+                  if (st.isSymbolicLink()) { rollbackFailed++; continue }
+                  const realParent = fs.realpathSync(path.dirname(abs))
+                  const relParent = path.relative(realRoot, realParent)
+                  const insideRoot = realParent === realRoot || (relParent && !relParent.startsWith('..') && !path.isAbsolute(relParent))
+                  if (insideRoot) {
+                    fs.unlinkSync(abs)
+                    rolledBackCount++
+                  } else {
+                    rollbackFailed++
+                  }
+                } catch {
+                  rollbackFailed++
+                }
+              }
+              if (rollbackFailed === 0 && rolledBackCount > 0) {
+                shadowRollbackTriggered = true
+                try { onStatus?.({ kind: 'shadow_workspace', text: `[Harness Circuit Breaker] Rolled back ${rolledBackCount} file(s) after ${repairRounds} failed repair rounds.` }) } catch {}
+                convo.push({ role: 'system', content: `[Harness Circuit Breaker] Consecutive repair attempts (${repairRounds}) failed to resolve lint/test errors. Changes to ${rolledBackCount} file(s) were automatically rolled back to their pre-turn state. Stop editing and summarize the root blocker for the user.` })
+              } else if (rollbackFailed > 0) {
+                try { onStatus?.({ kind: 'warn', text: `[Harness Circuit Breaker] Rollback incomplete (${rolledBackCount} restored, ${rollbackFailed} failed).` }) } catch {}
+                convo.push({ role: 'system', content: `[Harness Circuit Breaker] Repair rounds failed and automatic rollback encountered ${rollbackFailed} error(s) (${rolledBackCount} restored). Stop editing and warn the user about workspace state.` })
+              }
             }
           }
         } catch {}

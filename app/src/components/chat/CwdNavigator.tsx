@@ -17,14 +17,24 @@ const RECENT_CWDS_KEY = 'aether:recent_cwds'
 const IS_CASE_INSENSITIVE_FS =
   typeof navigator !== 'undefined' && /win|mac/i.test(navigator.platform || navigator.userAgent)
 
-function normalizeComparePath(p: string): string {
+const IS_WINDOWS =
+  typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)
+
+function normalizeComparePath(p: string, windows = IS_WINDOWS): string {
   if (p.length <= 1 || /^[a-zA-Z]:[\\/]$/.test(p)) return p
-  return p.replace(/[\\/]+$/, '')
+  // POSIX allows a literal trailing backslash in a directory name; only strip
+  // it on Windows, where both separators are equivalent.
+  return windows ? p.replace(/[\\/]+$/, '') : p.replace(/\/+$/, '')
 }
 
-export function samePath(a: string, b: string, caseInsensitive = IS_CASE_INSENSITIVE_FS): boolean {
-  const na = normalizeComparePath(a)
-  const nb = normalizeComparePath(b)
+export function samePath(
+  a: string,
+  b: string,
+  caseInsensitive = IS_CASE_INSENSITIVE_FS,
+  windows = IS_WINDOWS,
+): boolean {
+  const na = normalizeComparePath(a, windows)
+  const nb = normalizeComparePath(b, windows)
   return caseInsensitive ? na.toLowerCase() === nb.toLowerCase() : na === nb
 }
 

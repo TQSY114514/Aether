@@ -569,16 +569,29 @@ describe('registry 工具接线（读边界 + yolo）', () => {
 
     // 2. Transactional DB: throws -> transaction rolls back without partial writes
     let txCommitted = false
+    let txCalls = 0
+    let txCwd = null
     const txDb = {
       getSessionConfig: () => null,
-      getSession: () => ({ id: 9, cwd: null, config: null }),
-      transaction: (fn) => () => { fn(); txCommitted = true },
-      setSessionCwd: () => {},
+      getSession: () => ({ id: 9, cwd: txCwd, config: null }),
+      transaction: (fn) => () => {
+        txCalls++
+        const snapshot = txCwd
+        try {
+          return fn()
+        } catch (e) {
+          txCwd = snapshot
+          throw e
+        }
+      },
+      setSessionCwd: (_sid, c) => { txCwd = c },
       setSessionConfig: () => { throw new Error('tx error') },
     }
     const txRes = JSON.parse(await cdTool.run({ path: targetDir }, { cwd: ws, sessionId: 9, db: txDb }))
     expect(txRes.ok).toBe(false)
+    expect(txCalls).toBe(1)
     expect(txCommitted).toBe(false)
+    expect(txCwd).toBeNull()
 
     // 3. session:set-cwd handler rollback restores prevCfg=null when setSessionCwd throws
     const { registerSessionHandlers } = await import('../electron/ipc/session.handler')

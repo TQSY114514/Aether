@@ -28,7 +28,8 @@ describe('CwdNavigator positioning & path comparison', () => {
   it('respects case sensitivity flag in samePath and ignores trailing slashes', () => {
     expect(samePath('/work/Repo', '/work/repo', false)).toBe(false)
     expect(samePath('/work/repo/', '/work/repo', false)).toBe(true)
-    expect(samePath('C:\\Work\\Repo\\', 'c:\\work\\repo', true)).toBe(true)
+    expect(samePath('C:\\Work\\Repo\\', 'c:\\work\\repo', true, true)).toBe(true)
+    expect(samePath('/work/repo\\', '/work/repo', false, false)).toBe(false)
   })
 })
 

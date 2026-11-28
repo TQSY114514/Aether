@@ -89,20 +89,36 @@ export default function PersonaSettings() {
     })
     if (!ok) return
     const wasDefault = defaultPersonaId === p.id
+    // Clear the default reference before deleting so a failed cleanup cannot
+    // leave `defaultPersonaId` pointing at a persona that no longer exists.
+    if (wasDefault) {
+      try {
+        await setDefaultPersona(null)
+      } catch (err) {
+        toast(err instanceof Error ? err.message : t('persona.save_failed'), { type: 'error' })
+        return
+      }
+    }
     let deleted = false
     try {
       await deletePersona(p.id)
       deleted = true
-      if (editingIdRef.current === p.id) cancelEdit()
-      if (wasDefault && useStore.getState().defaultPersonaId === p.id) {
-        await setDefaultPersona(null)
-      }
-      await loadPersonas()
-    } catch (err: any) {
-      if (!deleted && wasDefault && useStore.getState().defaultPersonaId !== p.id) {
+    } catch (err) {
+      if (wasDefault && useStore.getState().defaultPersonaId === null) {
         try { await setDefaultPersona(p.id) } catch {}
       }
-      toast(err?.message || t('persona.save_failed'), { type: 'error' })
+      toast(err instanceof Error ? err.message : t('persona.save_failed'), { type: 'error' })
+      return
+    }
+    if (editingIdRef.current === p.id) cancelEdit()
+    if (deleted) {
+      // Refresh failures after a committed delete are reported, never treated
+      // as a failed delete (which would restore the deleted persona as default).
+      try {
+        await loadPersonas()
+      } catch (err) {
+        toast(err instanceof Error ? err.message : t('persona.save_failed'), { type: 'error' })
+      }
     }
   }
 

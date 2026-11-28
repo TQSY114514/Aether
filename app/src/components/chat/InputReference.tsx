@@ -158,7 +158,12 @@ export default function InputReference({ value, cursorPos, onSelect, visible }: 
           const skillItems = skills
             .filter(s => s.name.toLowerCase().includes(q))
             .slice(0, 4)
-            .map(s => ({ text: s.name, desc: s.description || t('ref.type.skill'), type: 'skill' as const }))
+            .map(s => ({
+              text: s.name,
+              replacement: /\s/.test(s.name) ? `"${s.name}"` : s.name,
+              desc: s.description || t('ref.type.skill'),
+              type: 'skill' as const,
+            }))
 
           items = [...fileItems, ...skillItems]
         }
@@ -171,7 +176,15 @@ export default function InputReference({ value, cursorPos, onSelect, visible }: 
         // Commands
         items = commands
           .filter(c => (c.name || c.id).toLowerCase().includes(q))
-          .map(c => ({ text: c.name || c.id, desc: c.description || t('ref.type.command'), type: 'command' as const }))
+          .map(c => {
+            const name = c.name || c.id
+            return {
+              text: name,
+              replacement: /\s/.test(name) ? `"${name}"` : name,
+              desc: c.description || t('ref.type.command'),
+              type: 'command' as const,
+            }
+          })
       }
 
       if (!cancelled) {

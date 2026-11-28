@@ -212,22 +212,27 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
   saveSessionConfig: async (id, partial) => {
     const existing = get().sessionConfigs[id] || { providerId: null, modelId: null, personaId: null, workspace: null }
     const updated = { ...existing, ...partial }
+    // Switch/validate the directory first: if it no longer exists the whole
+    // save fails and both the config and `sessions.cwd` keep the old value.
+    let canonicalWorkspace: string | null = partial.workspace ?? null
+    if (partial.workspace !== undefined) {
+      const res = await window.electronAPI.agent.setWorkspace({ dir: partial.workspace, sessionId: id })
+      canonicalWorkspace = res?.root || partial.workspace || null
+      updated.workspace = canonicalWorkspace
+    }
     await window.electronAPI.session.setConfig(id, updated)
     set((s) => ({
       sessionConfigs: { ...s.sessionConfigs, [id]: updated },
       ...(partial.workspace !== undefined
         ? {
             sessions: s.sessions.map((sess) =>
-              sess.id === id ? { ...sess, cwd: partial.workspace || undefined } : sess,
+              sess.id === id ? { ...sess, cwd: canonicalWorkspace || undefined } : sess,
             ),
           }
         : {}),
     }))
-    if (partial.workspace !== undefined) {
-      try { await window.electronAPI.agent.setWorkspace({ dir: partial.workspace, sessionId: id }) } catch {}
-      if (get().currentSessionId === id) {
-        get().loadWorkspaceSoul(partial.workspace || null)
-      }
+    if (partial.workspace !== undefined && get().currentSessionId === id) {
+      get().loadWorkspaceSoul(canonicalWorkspace)
     }
   },
 
