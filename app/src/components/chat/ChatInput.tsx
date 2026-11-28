@@ -618,6 +618,7 @@ export default function ChatInput() {
             <CodeMirrorComposer
               ref={editorRef}
               value={input}
+              sessionId={currentSessionId}
               ghostSuffix={ghostSuffix}
               placeholder={currentPlaceholder}
               disabled={isArenaRunning}

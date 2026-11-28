@@ -116,13 +116,7 @@ export default function ChatPage() {
 
   const [headerGit, setHeaderGit] = useState<{ branch?: string; isClean?: boolean } | null>(null)
   const [headerRule, setHeaderRule] = useState<{ has: boolean; fileName: string | null } | null>(null)
-  const lastHeaderKeyRef = useRef<string>('')
-  const lastTrustSidRef = useRef<number | null>(null)
-
   useEffect(() => {
-    const key = `${currentSessionId ?? 'none'}:${activeCwd || ''}`
-    if (lastHeaderKeyRef.current === key) return
-    lastHeaderKeyRef.current = key
     let cancelled = false
 
     window.electronAPI?.agent?.getWorkspace?.(currentSessionId ?? undefined).then((ws) => {
@@ -153,9 +147,7 @@ export default function ChatPage() {
   // Trust badge
   const [trustBadge, setTrustBadge] = useState<{ trust: number; color: string; label: string } | null>(null)
   useEffect(() => {
-    if (!currentSessionId) { lastTrustSidRef.current = null; setTrustBadge(null); return }
-    if (lastTrustSidRef.current === currentSessionId) return
-    lastTrustSidRef.current = currentSessionId
+    if (!currentSessionId) { setTrustBadge(null); return }
     let cancelled = false
     window.electronAPI.trust.badge({ sessionId: currentSessionId }).then((badge: any) => {
       if (!cancelled && badge) setTrustBadge(badge)

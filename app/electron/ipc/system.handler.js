@@ -328,12 +328,22 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
   })
 
   // 打开外部路径 / 文件夹 / 资源管理器
-  ipcMain.handle('system:open-path', async (_e, targetPath) => {
+  ipcMain.handle('system:open-path', async (_e, targetPath, opts) => {
     try {
       if (!targetPath || typeof targetPath !== 'string') return { ok: false, error: 'path required' }
       const path = require('path')
       const { shell } = require('electron')
-      const resolved = path.resolve(String(targetPath))
+      const raw = String(targetPath)
+      let resolved = path.resolve(raw)
+      if (!path.isAbsolute(raw)) {
+        // Relative chat file links must resolve against the chat workspace,
+        // not the Electron process cwd.
+        try {
+          const { getWorkspaceRoot } = require('../tools/sandbox')
+          const root = getWorkspaceRoot(opts && opts.sessionId != null ? opts.sessionId : undefined)
+          if (root) resolved = path.resolve(root, raw)
+        } catch {}
+      }
       const errMsg = await shell.openPath(resolved)
       if (errMsg) return { ok: false, error: errMsg }
       return { ok: true }

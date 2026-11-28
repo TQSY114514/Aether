@@ -1,6 +1,7 @@
 import type React from 'react'
 import { useEffect } from 'react'
 import type { LightboxImage } from '@/components/chat/ImageLightboxModal'
+import { useStore } from '@/store'
 
 /**
  * Collect all zoomable images rendered inside markdown containers (`.mc img`)
@@ -135,7 +136,7 @@ export function handleMarkdownContainerClick(
       if (localPath) {
         e.preventDefault()
         e.stopPropagation()
-        window.electronAPI?.system?.openPath?.(localPath)
+        window.electronAPI?.system?.openPath?.(localPath, { sessionId: useStore.getState().currentSessionId })
         return true
       }
     }
@@ -150,7 +151,7 @@ export function handleMarkdownContainerClick(
       if (parent && (/^[a-zA-Z]:[\\/]/.test(parent) || parent.startsWith('/'))) {
         window.dispatchEvent(new CustomEvent('aether:browse-dir', { detail: parent }))
       }
-      window.electronAPI?.system?.openPath?.(filePath)
+      window.electronAPI?.system?.openPath?.(filePath, { sessionId: useStore.getState().currentSessionId })
       return true
     }
   }
@@ -159,13 +160,32 @@ export function handleMarkdownContainerClick(
 }
 
 /**
- * Capture-phase image error fallback for local Windows paths when `file:///`
- * is blocked by the dev-server origin (`http://localhost:5173`).
+ * Hydrate local images through IPC. `markdown.ts` renders local files with a
+ * transparent placeholder `src` because DOMPurify strips `file:` URLs; the real
+ * bytes arrive from `system.readLocalImage` and are swapped in here. The error
+ * listener stays as a fallback for legacy `file:///` markup.
  */
 export function useLocalImageFallback(containerRef: React.RefObject<HTMLElement | null>, depsKey: unknown) {
   useEffect(() => {
     const el = containerRef.current
     if (!el) return
+
+    const hydrate = async () => {
+      const imgs = el.querySelectorAll<HTMLImageElement>('img[data-local-path]:not([data-local-resolved])')
+      for (const img of Array.from(imgs)) {
+        const localPath = img.dataset.localPath
+        if (!localPath || !img.isConnected) continue
+        img.dataset.localResolved = '1'
+        try {
+          const res = await window.electronAPI?.system?.readLocalImage?.(localPath)
+          if (res?.ok && res.dataUrl && img.isConnected) {
+            img.src = res.dataUrl
+          }
+        } catch {
+          // Ignore if file is missing or outside authorized directories
+        }
+      }
+    }
 
     const onImgError = async (evt: Event) => {
       const target = evt.target
@@ -183,6 +203,7 @@ export function useLocalImageFallback(containerRef: React.RefObject<HTMLElement 
       }
     }
 
+    hydrate()
     el.addEventListener('error', onImgError, true)
     return () => el.removeEventListener('error', onImgError, true)
   }, [containerRef, depsKey])

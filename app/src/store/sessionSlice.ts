@@ -285,9 +285,13 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       await get().selectSession(newId)
     } catch (e) {
       log.warn('forkSession post-action failed:', e)
+      return null
     } finally {
       _isForking = false
     }
+    // A failed switch leaves the original session selected; callers must not
+    // keep editing in it as if the fork succeeded.
+    if (get().currentSessionId !== newId) return null
     return newId
   },
 

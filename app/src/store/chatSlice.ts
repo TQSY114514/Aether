@@ -666,6 +666,9 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     const forkedMsgs = get().messages
     const copiedUser = [...forkedMsgs].reverse().find(m => m.role === "user")
     if (!copiedUser) return
+    // Never edit the original session's message if the fork/switch did not land.
+    if (get().currentSessionId !== newSessionId) return
+    if (copiedUser.session_id && copiedUser.session_id !== newSessionId) return
     await get().editMessage(copiedUser.id, content)
   },
 

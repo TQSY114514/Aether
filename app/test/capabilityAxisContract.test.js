@@ -2,7 +2,7 @@
 // Replaces the legacy 6-axis permission matrix contract. Locks that:
 //   1. SecurityPage.tsx, AgentSettings.tsx, toolLoop.js, and permissions.js
 //      no longer enforce or expose `capability.*` axis matrix settings.
-//   2. AgentModeSelector.tsx provides binary Plan / Act mode switching.
+//   2. AgentModeSelector.tsx provides Plan / Act / YOLO mode switching.
 //   3. ToolCallBlock.tsx renders inline DiffPreview in the stream with a Revert button.
 //   4. capabilityPolicy.js's pure TOOL_AXIS classification remains consistent.
 
@@ -42,10 +42,10 @@ describe('binary Plan / Act & high-risk gate contract', () => {
     expect(toolLoopSrc).toContain('createCheckpoint')
   })
 
-  it('AgentModeSelector exposes only binary Plan and Act options in the input bar', () => {
+  it('AgentModeSelector exposes Plan, Act and opt-in YOLO options in the input bar', () => {
     expect(modeSelectorSrc).toContain("value: 'plan'")
     expect(modeSelectorSrc).toContain("value: 'act'")
-    expect(modeSelectorSrc).not.toContain("value: 'yolo'")
+    expect(modeSelectorSrc).toContain("value: 'yolo'")
     expect(modeSelectorSrc).not.toContain("value: 'ask'")
   })
 

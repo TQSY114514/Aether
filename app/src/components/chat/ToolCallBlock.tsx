@@ -339,7 +339,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
           {typeof cmdArgs.path === 'string' && cmdArgs.path.trim() && ['read_file', 'edit_file', 'write_file', 'list_dir'].includes(tool.name) && (
             <button
               type="button"
-              onClick={(e) => { e.stopPropagation(); window.electronAPI?.system?.openPath?.(String(cmdArgs.path).trim()) }}
+              onClick={(e) => { e.stopPropagation(); window.electronAPI?.system?.openPath?.(String(cmdArgs.path).trim(), { sessionId: useStore.getState().currentSessionId }) }}
               title={t('tool.open_file', '打开文件/目录')}
               aria-label={t('tool.open_file', '打开文件/目录')}
               className="p-0.5 rounded hover:bg-[var(--border)]/60 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"

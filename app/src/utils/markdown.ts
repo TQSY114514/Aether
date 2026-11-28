@@ -270,6 +270,10 @@ let _purify: ReturnType<typeof createDOMPurify> | null = null
 // inside an img alt/src or an autolinked URL).
 const escapeAttr = (s: string) => s.replace(/"/g, '&quot;')
 
+// 1x1 transparent GIF. Local images render with this src and are hydrated to a
+// data URL via IPC in markdownDom, because DOMPurify removes `file:` from img src.
+const LOCAL_IMAGE_PLACEHOLDER = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 export function sanitizeHtml(html: string): string {
   if (typeof window === 'undefined') return html
   if (!_purify) _purify = createDOMPurify(window)
@@ -342,17 +346,18 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
     }
     if (!IMAGE_EXT_RE.test(winPath)) return null
     const cleanPath = winPath.replace(/[?#].*$/, '')
-    const normalizedFwd = cleanPath.replace(/\\/g, '/')
-    let decodedFwd = normalizedFwd
     let cleanLocalPath = cleanPath
     try {
-      decodedFwd = decodeURIComponent(normalizedFwd)
       cleanLocalPath = decodeURIComponent(cleanPath)
     } catch {
       // Keep raw path if percent sequences are literal/malformed
     }
-    const fileUrl = `file:///${encodeURI(decodedFwd).replace(/#/g, '%23')}`
-    return { src: escapeAttr(fileUrl), localPath: escapeAttr(cleanLocalPath) }
+    // Local images are loaded through IPC (`readLocalImage`) rather than a
+    // `file:///` src: DOMPurify strips the `file:` scheme from img src in the
+    // renderer, leaving an image with no src and no error event to hydrate it.
+    // A transparent placeholder keeps the <img> valid until markdownDom swaps
+    // in the IPC data URL.
+    return { src: LOCAL_IMAGE_PLACEHOLDER, localPath: escapeAttr(cleanLocalPath) }
   }
 
   // Code blocks with syntax highlighting via hljs.

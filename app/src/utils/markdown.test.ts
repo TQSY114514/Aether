@@ -3,11 +3,12 @@ import { renderMarkdown, renderMarkdownTail } from './markdown'
 import { collectMarkdownImages, handleMarkdownContainerClick } from './markdownDom'
 
 describe('markdown local image URLs & streaming tail', () => {
-  it('renders pre-encoded Windows file:/// URLs without double-encoding %20', () => {
+  it('renders local image references with data-local-path and an IPC placeholder src', () => {
     const html = renderMarkdown('![shot](file:///C:/my%20folder/screen%201.png)')
-    expect(html).toContain('src="file:///C:/my%20folder/screen%201.png"')
-    expect(html).not.toContain('%2520')
     expect(html).toContain('data-local-path="C:/my folder/screen 1.png"')
+    expect(html).toContain('src="data:image/gif;base64,')
+    expect(html).not.toContain('file:///')
+    expect(html).not.toContain('%2520')
   })
 
   it('sanitizes XSS while caching repeated streaming tail renders', () => {
@@ -31,12 +32,12 @@ describe('markdown image rendering & safety', () => {
   it('allows safe local Windows image paths and file:/// image URLs with data-local-path', () => {
     const winHtml = renderMarkdown('![shot](C:\\Users\\demo\\shot 1.png)')
     expect(winHtml).not.toContain('[image blocked]')
-    expect(winHtml).toContain('file:///C:/Users/demo/shot%201.png')
+    expect(winHtml).toContain('src="data:image/gif;base64,')
     expect(winHtml).toContain('data-local-path="C:\\Users\\demo\\shot 1.png"')
 
     const fileHtml = renderMarkdown('![shot2](file:///D:/screens/test.webp)')
     expect(fileHtml).not.toContain('[image blocked]')
-    expect(fileHtml).toContain('file:///D:/screens/test.webp')
+    expect(fileHtml).toContain('src="data:image/gif;base64,')
     expect(fileHtml).toContain('data-local-path="D:/screens/test.webp"')
   })
 

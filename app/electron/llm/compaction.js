@@ -560,7 +560,7 @@ async function maybeCompact({ provider, model, messages, budget, signal, session
           }
         }
       }
-      if (force && fbResult.length >= messages.length) return null
+      if (force && (fbResult.length >= messages.length || estimateMessagesTokens(fbResult, provider, model) > budget)) return null
       return fbResult
     }
   }

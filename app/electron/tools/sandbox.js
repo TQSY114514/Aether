@@ -422,7 +422,9 @@ function isSensitivePath(p) {
 
 function checkWritePath(target, sessionId) {
   const r = resolveInside(target, { mustExist: false }, sessionId)
-  if (r.ok !== true) return { ok: false, reason: r.reason || 'path outside workspace', systemCritical: !!r.systemCritical, abs: r.abs }
+  // Keep the realpath on failure: callers re-check `resolved` against sensitive
+  // paths, and dropping it lets a symlinked parent alias slip through.
+  if (r.ok !== true) return { ok: false, reason: r.reason || 'path outside workspace', systemCritical: !!r.systemCritical, abs: r.abs, resolved: r.resolved }
   const normResolved = String(r.resolved || r.abs || '').replace(/\\/g, '/').toLowerCase()
   const segs = normResolved.split('/')
   // Phase 1 read-only carve-out: block all writes into .aether/ (while allowing read-only SOUL.md/config reads)

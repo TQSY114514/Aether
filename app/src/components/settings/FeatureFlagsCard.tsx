@@ -160,7 +160,7 @@ export default function FeatureFlagsCard() {
                     className="text-[10px] px-1.5 py-0.2 rounded border font-mono"
                     style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
                   >
-                    {flag.category}
+                    {t(`settings.flags.category.${flag.category}`, flag.category)}
                   </span>
                 </div>
                 <p className="text-[11px] mt-0.5 truncate" title={flag.description} style={{ color: 'var(--text-muted)' }}>

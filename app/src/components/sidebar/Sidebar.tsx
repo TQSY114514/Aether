@@ -267,7 +267,7 @@ export default function Sidebar() {
             </div>
             <button
               onClick={toggleSidebar}
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag"
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               title={t('sidebar.nav.collapse') || 'Collapse sidebar'}
               aria-label="Collapse sidebar"
             >
@@ -277,7 +277,7 @@ export default function Sidebar() {
         ) : (
           <button
             onClick={toggleSidebar}
-            className="mx-auto p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag"
+            className="mx-auto p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
             title={t('sidebar.nav.expand') || 'Open sidebar'}
             aria-label="Open sidebar"
           >
@@ -290,7 +290,7 @@ export default function Sidebar() {
         <div className="flex-1 flex flex-col items-center py-2 gap-1 app-no-drag w-[44px] tab-fade-in">
           <button
             onClick={() => useStore.getState().newChat()}
-            className="p-2 rounded-md hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors active:scale-[0.95]"
+            className="p-2 rounded-md hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors active:scale-[0.95] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
             title={t('chat.new')}
           >
             <Plus size={16} />
@@ -308,7 +308,7 @@ export default function Sidebar() {
                 <button
                   key={id}
                   onClick={() => setCurrentView(id)}
-                  className={`relative p-2 rounded-md transition-all duration-200 hover:scale-110 active:scale-95 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${active ? 'text-[var(--accent)] bg-[var(--content-bg)] shadow-xs' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/60 hover:text-[var(--text-primary)]'}`}
+                  className={`relative p-2 rounded-md transition-all duration-200 hover:scale-110 active:scale-95 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? 'text-[var(--accent)] bg-[var(--content-bg)] shadow-xs' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/60 hover:text-[var(--text-primary)]'}`}
                   title={title}
                   aria-label={title}
                 >
@@ -324,7 +324,7 @@ export default function Sidebar() {
       <div className="px-2 pb-1.5 pt-2 shrink-0 flex items-center gap-1.5">
         <button
           onClick={() => useStore.getState().newChat()}
-          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-all hover:shadow-2xs active:scale-[0.99]"
+          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-all hover:shadow-2xs active:scale-[0.99] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
           style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
         >
           <Plus size={14} className="text-[var(--accent)]" />
@@ -457,7 +457,7 @@ export default function Sidebar() {
                     detail: { sessionId: hit.session_id, messageId: hit.id, query: trimmedQuery },
                   }))
                 }}
-                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--content-bg)] transition-colors mb-0.5 cursor-pointer"
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--content-bg)] transition-colors mb-0.5 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               >
                 <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
                   {hit.session_title || `#${hit.session_id}`}
@@ -526,7 +526,7 @@ export default function Sidebar() {
 
 function NavItem({ icon: Icon, label, active, onClick, badge }: { icon: any; label: string; active: boolean; onClick: () => void; badge?: number }) {
   return (
-    <button onClick={onClick} className={`group relative w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none press-scale cursor-pointer ${active ? 'bg-[var(--content-bg)] text-[var(--text-primary)] shadow-xs font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/40 hover:text-[var(--text-primary)] hover:translate-x-0.5'}`}>
+    <button onClick={onClick} className={`group relative w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none press-scale cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? 'bg-[var(--content-bg)] text-[var(--text-primary)] shadow-xs font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/40 hover:text-[var(--text-primary)] hover:translate-x-0.5'}`}>
       <span className={`absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-[var(--accent)] transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none ${active ? 'opacity-100 scale-y-100' : 'opacity-0 scale-y-50'}`} />
       <Icon size={15} className={`transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none group-hover:scale-110 ${active ? 'text-[var(--accent)] scale-105' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'}`} />
       <span className="truncate">{label}</span>

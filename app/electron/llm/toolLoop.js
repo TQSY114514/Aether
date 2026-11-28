@@ -90,6 +90,7 @@ const planControl = require('./planControl')
 const checkpoints = require('./checkpoints')
 const lintTestRepair = require('./lintTestRepair')
 const toolCallRepair = require('./toolCallRepair')
+const compaction = require('./compaction')
 
 const { createTurnFileTracker } = require('./toolLoopTracker')
 
@@ -1636,7 +1637,7 @@ Reply ONLY with JSON:
         try {
           const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
           if (touchedFiles) {
-            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus })
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: wsRoot })
             if (repair.context) {
               repairRounds++
               convo.push({ role: 'system', content: repair.context })
@@ -1647,7 +1648,7 @@ Reply ONLY with JSON:
         try {
           const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
           if (touchedFiles) {
-            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus })
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: wsRoot })
             if (repair.context) {
               const activeRoot = getWorkspaceRoot(sessionId) || wsRoot
               const shadowGit = require('./shadowGit')

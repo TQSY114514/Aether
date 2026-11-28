@@ -362,7 +362,7 @@ interface Window {
         error?: string
       }>
       encryptionStatus: () => Promise<{ ok: boolean; available: boolean; error?: string }>
-      openPath: (targetPath: string) => Promise<{ ok: boolean; error?: string }>
+      openPath: (targetPath: string, opts?: { sessionId?: number | null }) => Promise<{ ok: boolean; error?: string }>
       showItemInFolder: (targetPath: string) => Promise<{ ok: boolean; error?: string }>
     }
     config: {

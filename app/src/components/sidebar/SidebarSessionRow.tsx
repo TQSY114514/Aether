@@ -50,7 +50,17 @@ function SidebarSessionRow({
       onClick={onSelect}
       onDoubleClick={onStartRename}
       onContextMenu={onContextMenu}
-      className={`group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer text-sm mb-px session-item-interactive ${
+      role="button"
+      tabIndex={0}
+      aria-current={isActive ? 'true' : undefined}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault()
+          onSelect()
+        }
+      }}
+      className={`group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer text-sm mb-px session-item-interactive outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
         isActive ? 'shadow-soft' : 'border border-transparent hover:bg-[var(--bg-secondary)]'
       }`}
       style={isActive ? { background: 'var(--content-bg)', boxShadow: 'inset 2px 0 0 var(--accent), 0 1px 3px rgba(0,0,0,0.06)' } : {}}
@@ -76,7 +86,7 @@ function SidebarSessionRow({
           title={t('sidebar.badge.unread', '新完成')}
         />
       ) : session.pinned ? (
-        <Pin size={12} className="text-amber-500 shrink-0" fill="currentColor" />
+        <Pin size={12} className="text-[var(--warning)] shrink-0" fill="currentColor" />
       ) : (
         <MessageSquare size={14} className="text-[var(--text-muted)] shrink-0" />
       )}
@@ -140,21 +150,21 @@ function SidebarSessionRow({
           )}
         </div>
       )}
-      <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 -mr-1">
+      <div className="hidden group-hover:flex group-focus-within:flex items-center gap-0.5 shrink-0 -mr-1">
         <button
           onClick={onTogglePin}
-          className={`p-1 rounded hover:bg-[var(--border)] shrink-0 icon-btn-silky ${session.pinned ? 'text-amber-500' : 'text-[var(--text-muted)]'}`}
+          className={`p-1 rounded hover:bg-[var(--border)] shrink-0 icon-btn-silky outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${session.pinned ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]'}`}
           title={session.pinned ? t('sidebar.unpin', 'Unpin') : t('sidebar.pin', 'Pin')}
         >
           <Pin size={11} />
         </button>
         <button
           onClick={onDelete}
-          className="p-1 rounded hover:bg-[var(--border)] shrink-0 icon-btn-silky"
+          className="p-1 rounded hover:bg-[var(--border)] shrink-0 icon-btn-silky outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
           title={t('chat.delete')}
           aria-label={t('chat.delete')}
         >
-          <Trash2 size={12} className="text-gray-400" />
+          <Trash2 size={12} className="text-[var(--text-muted)]" />
         </button>
       </div>
     </div>

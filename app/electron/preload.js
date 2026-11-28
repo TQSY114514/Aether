@@ -242,7 +242,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     setTitleBarOverlay: (opts) => ipcRenderer.invoke('system:set-title-bar-overlay', opts),
     doctor: (opts) => ipcRenderer.invoke('system:doctor', opts),
     encryptionStatus: () => ipcRenderer.invoke('system:encryption-status'),
-    openPath: (targetPath) => ipcRenderer.invoke('system:open-path', targetPath),
+    openPath: (targetPath, opts) => ipcRenderer.invoke('system:open-path', targetPath, opts),
     showItemInFolder: (targetPath) => ipcRenderer.invoke('system:show-item-in-folder', targetPath),
     onSwitchSession: (cb) => subscribe('session:switch-requested', cb),
   },

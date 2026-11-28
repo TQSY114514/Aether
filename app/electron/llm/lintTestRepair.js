@@ -132,8 +132,8 @@ function resolveTestCommand(db, root, projectType) {
 //   { ok, errors, lint, test }
 //   ok: true if no errors (or neither command was available)
 //   errors: array of { kind: 'lint'|'test', command, output, exitCode }
-async function check({ db, sessionId, onStatus } = {}) {
-  const root = getWorkspaceRoot(sessionId)
+async function check({ db, sessionId, onStatus, cwd } = {}) {
+  const root = cwd ? path.resolve(String(cwd)) : getWorkspaceRoot(sessionId)
   if (!root) return { ok: true, errors: [], lint: null, test: null }
 
   const projectType = detectProjectType(root)
@@ -230,10 +230,10 @@ function getChangedFiles(root) {
 // it touched. Non-git workspaces fall back to the full output.
 //
 // Returns: { repaired: boolean, context: string|null, errors, round }
-async function runLintAndRepair({ db, sessionId, round = 1, onStatus } = {}) {
-  const result = await check({ db, sessionId, onStatus })
+async function runLintAndRepair({ db, sessionId, round = 1, onStatus, cwd } = {}) {
+  const result = await check({ db, sessionId, onStatus, cwd })
   if (result.ok) return { repaired: true, context: null, errors: [], round }
-  const changedFiles = getChangedFiles(getWorkspaceRoot(sessionId))
+  const changedFiles = getChangedFiles(cwd ? path.resolve(String(cwd)) : getWorkspaceRoot(sessionId))
   const context = buildRepairContext({ errors: result.errors, round, changedFiles })
   return { repaired: false, context, errors: result.errors, round }
 }

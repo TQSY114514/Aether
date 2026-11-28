@@ -12,6 +12,7 @@ export interface CodeMirrorComposerHandle {
 
 interface CodeMirrorComposerProps {
   value: string
+  sessionId?: number | null
   ghostSuffix: string
   placeholder: string
   disabled?: boolean
@@ -118,6 +119,7 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
   function CodeMirrorComposer(
     {
       value,
+      sessionId,
       ghostSuffix,
       placeholder,
       disabled = false,
@@ -132,6 +134,8 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
     const hostRef = useRef<HTMLDivElement>(null)
     const viewRef = useRef<EditorView | null>(null)
     const placeholderCompRef = useRef(new Compartment())
+    const historyCompRef = useRef(new Compartment())
+    const lastSessionIdRef = useRef<number | null | undefined>(sessionId)
     const editableCompRef = useRef(new Compartment())
     const syncExternalRef = useRef(false)
     const pendingSelectionRef = useRef<number | null>(null)
@@ -185,7 +189,7 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
         extensions: [
           composerTheme,
           EditorView.lineWrapping,
-          history(),
+          historyCompRef.current.of(history()),
           ghostField,
           placeholderComp.of(cmPlaceholder(ghostSuffix ? '' : placeholder)),
           editableComp.of(EditorView.editable.of(!disabled)),
@@ -267,6 +271,17 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
         syncExternalRef.current = false
       }
     }, [value])
+
+    // Undo must not cross chat boundaries: a session switch replaces the doc,
+    // and reusing the old history would let Ctrl+Z restore another chat's draft.
+    useEffect(() => {
+      const view = viewRef.current
+      if (!view) return
+      if (lastSessionIdRef.current === sessionId) return
+      lastSessionIdRef.current = sessionId
+      view.dispatch({ effects: historyCompRef.current.reconfigure([]) })
+      view.dispatch({ effects: historyCompRef.current.reconfigure(history()) })
+    }, [sessionId])
 
     useEffect(() => {
       const view = viewRef.current

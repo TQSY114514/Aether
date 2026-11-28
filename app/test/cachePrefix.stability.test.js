@@ -219,6 +219,9 @@ describe('P0-1 Step 1d & 1c: End-to-End runToolLoop Provider Boundary Prefix Sta
         if (k === 'feature_flag.agent.toolRouter') return '1'
         if (k === 'feature_flag.agent.toolRouter.staged') return '1'
         if (k === 'feature_flag.agent.cachePrefixStability') return '1'
+        // Keep the loop hermetic: no language-server spawn/initialize in a unit test.
+        if (k === 'feature_flag.lsp.full') return '0'
+        if (k === 'feature_flag.lsp.autoDiagnostics') return '0'
         return null
       },
     }
@@ -267,6 +270,7 @@ describe('P0-1 Step 1d & 1c: End-to-End runToolLoop Provider Boundary Prefix Sta
       messages: [{ role: 'user', content: '请读取文件并完成修改' }],
       agentMode: 'auto',
       sessionId: 99001,
+      workspaceRoot: tmpDir,
       db: fakeDb,
       maxIterations: 8,
     })
