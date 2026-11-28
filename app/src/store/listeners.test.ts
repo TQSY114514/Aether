@@ -66,6 +66,8 @@ beforeEach(() => {
   rafCbs = []
   useStore.setState({
     streamingBySession: {},
+    turnStartsBySession: {},
+    turnDurationsByMessage: {},
     toolCallsByMessage: {},
     queuedMessages: [],
     messages: [],
@@ -119,7 +121,32 @@ describe("chunk listener", () => {
 
     const st = useStore.getState()
     expect(st.streamingBySession[sid]).toBeUndefined()
+    expect(st.turnStartsBySession[sid]).toBeUndefined()
+    expect(st.turnDurationsByMessage[messageId]).toBeGreaterThanOrEqual(1)
     expect(st.messages[0].content).toBe("Hello world!")
+  })
+
+  it("preserves full elapsed turn duration across stream completion", async () => {
+    const sid = 3
+    const messageId = 303
+    useStore.setState({
+      currentSessionId: sid,
+      turnStartsBySession: { [sid]: Date.now() - 45_000 },
+      streamingBySession: { [sid]: { content: "", messageId } },
+      pinSession: async () => {},
+      loadSessions: async () => {},
+      notifyComplete: () => {},
+    })
+    ;(globalThis as any).window.electronAPI.message.list = async () => [
+      { id: messageId, session_id: sid, role: "assistant", content: "Done", latency_ms: null },
+    ]
+
+    chunkCb!({ sessionId: sid, messageId, delta: "", done: true })
+    expect(useStore.getState().turnDurationsByMessage[messageId]).toBeGreaterThanOrEqual(44_500)
+
+    flushRaf()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(useStore.getState().turnStartsBySession[sid]).toBeUndefined()
   })
 })
 

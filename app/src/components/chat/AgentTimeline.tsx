@@ -4,7 +4,7 @@ import ToolCallBlock from './ToolCallBlock'
 import ThinkingBlock from './ThinkingBlock'
 import InlineStepsCard from './InlineStepsCard'
 import { t } from '@/utils/i18n'
-import { renderMarkdown } from '@/utils/markdown'
+import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
 import {
   buildTimelineNodes,
   deriveActivityDurationMs,
@@ -31,9 +31,13 @@ type AgentTimelineProps = {
   streaming?: boolean
 }
 
-function StepNoteRow({ step }: { step: PlanStep }) {
+export function StepNoteRow({ step }: { step: PlanStep }) {
   const [open, setOpen] = useState(false)
   const text = step.assistantText?.trim()
+  const renderedHtml = useMemo(
+    () => (open && text ? sanitizeHtml(renderMarkdown(text)) : ''),
+    [open, text]
+  )
   if (!text) return null
   const firstLine = text.split('\n')[0].slice(0, 96)
   const hasMore = text.length > firstLine.length || text.includes('\n')
@@ -60,7 +64,7 @@ function StepNoteRow({ step }: { step: PlanStep }) {
             borderColor: 'var(--border)',
             color: 'var(--text-primary)',
           }}
-          dangerouslySetInnerHTML={{ __html: renderMarkdown(text) }}
+          dangerouslySetInnerHTML={{ __html: renderedHtml }}
         />
       )}
     </div>
@@ -142,24 +146,20 @@ function AgentTimeline({
   const userToggledActivityRef = useRef(false)
   const userToggledStepsRef = useRef(false)
   const prevStreamingRef = useRef(streaming)
+  const hasIncompleteTodosRef = useRef(hasIncompleteTodos)
+  hasIncompleteTodosRef.current = hasIncompleteTodos
 
   useEffect(() => {
     const prev = prevStreamingRef.current
     prevStreamingRef.current = streaming
     if (prev && !streaming) {
       if (!userToggledActivityRef.current) setActivityOpen(false)
-      if (!userToggledStepsRef.current) setStepsOpen(hasIncompleteTodos)
+      if (!userToggledStepsRef.current) setStepsOpen(hasIncompleteTodosRef.current)
     } else if (!prev && streaming) {
       if (!userToggledActivityRef.current) setActivityOpen(true)
       if (!userToggledStepsRef.current) setStepsOpen(true)
     }
-  }, [streaming, hasIncompleteTodos])
-
-  useEffect(() => {
-    if (!streaming && !userToggledStepsRef.current) {
-      setStepsOpen(hasIncompleteTodos)
-    }
-  }, [streaming, hasIncompleteTodos])
+  }, [streaming])
 
   const [now, setNow] = useState<number>(() => Date.now())
   useEffect(() => {

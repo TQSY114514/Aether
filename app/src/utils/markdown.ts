@@ -352,7 +352,7 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
   })
   t = t.replace(RE_IMAGE, (_, alt, url) => {
     const s = safeUrl(url)
-    return s ? `<img src="${s}" alt="${alt}" style="max-width:100%;max-height:400px;object-fit:contain">` : '<span>[image blocked]</span>'
+    return s ? `<img src="${escapeAttr(s)}" alt="${escapeAttr(alt)}" style="max-width:100%;max-height:400px;object-fit:contain">` : '<span>[image blocked]</span>'
   })
   t = t.replace(RE_H5, '<h5>$1</h5>')
   t = t.replace(RE_H4, '<h4>$1</h4>')
@@ -376,7 +376,7 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
   const linkTokens: string[] = []
   t = t.replace(RE_LINK, (_, label, url) => {
     const s = safeUrl(url)
-    const html = s ? `<a href="${s}" target="_blank" rel="noreferrer noopener">${label}</a>` : label
+    const html = s ? `<a href="${escapeAttr(s)}" target="_blank" rel="noreferrer noopener">${label}</a>` : label
     const ph = `\x00L${linkTokens.length}\x00`
     linkTokens.push(html)
     return ph

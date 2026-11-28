@@ -4,6 +4,9 @@ import {
   deriveStepVisualState,
   deriveActivityDurationMs,
   deriveLiveFocusLabel,
+  deriveCompactFailureBadge,
+  resolveActiveTodoMessageId,
+  applyTodoStepWithRollback,
   buildTimelineNodes,
   detectCommandFailure,
   formatToolLabel,
@@ -62,7 +65,24 @@ describe('timelineHelpers', () => {
       ).toBe(15_000)
     })
 
-    it('prefers message latencyMs when settled, otherwise sums tool and thinking durations', () => {
+    it('handles large toolCalls arrays without call-stack overflow', () => {
+      const largeTools: ToolEntry[] = Array.from({ length: 200_000 }, (_, i) => ({
+        name: 'read_file',
+        args: {},
+        result: 'ok',
+        error: null,
+        startedAt: 50_000 + (i === 123_456 ? -10_000 : i),
+      }))
+      expect(
+        deriveActivityDurationMs({
+          toolCalls: largeTools,
+          now: 60_000,
+          streaming: true,
+        })
+      ).toBe(20_000)
+    })
+
+    it('uses latencyMs or endedAt - turnStartedAt when settled, and omits misleading partial sums', () => {
       const toolCalls: ToolEntry[] = [
         { name: 'read_file', args: {}, result: 'ok', error: null, latencyMs: 1200 },
         { name: 'run_command', args: {}, result: 'ok', error: null, latencyMs: 3800 },
@@ -80,20 +100,171 @@ describe('timelineHelpers', () => {
         deriveActivityDurationMs({
           toolCalls,
           thinkingDuration: 2.5,
+          turnStartedAt: 10_000,
+          endedAt: 55_000,
           latencyMs: null,
           streaming: false,
         })
-      ).toBe(7500)
+      ).toBe(45_000)
 
       expect(
         deriveActivityDurationMs({
-          toolCalls: [],
-          thinkingDuration: 4,
+          toolCalls,
+          thinkingDuration: 2.5,
+          latencyMs: null,
           streaming: false,
         })
-      ).toBe(4000)
+      ).toBeNull()
 
       expect(deriveActivityDurationMs({ streaming: false })).toBeNull()
+    })
+  })
+
+  describe('resolveActiveTodoMessageId', () => {
+    it('identifies only the latest checklist message in a session as active', () => {
+      expect(
+        resolveActiveTodoMessageId({
+          sessionId: 1,
+          messages: [
+            { id: 10, session_id: 1 },
+            { id: 11, session_id: 1 },
+            { id: 12, session_id: 2 },
+          ],
+          streamingBySession: {},
+          todosByMessage: {
+            10: [{ content: 'Old step', status: 'completed' }],
+            11: [{ content: 'Current step', status: 'pending' }],
+            12: [{ content: 'Other session', status: 'pending' }],
+          },
+        })
+      ).toBe(11)
+    })
+
+    it('prefers active streaming message with todos over older messages', () => {
+      expect(
+        resolveActiveTodoMessageId({
+          sessionId: 1,
+          messages: [{ id: 10, session_id: 1 }],
+          streamingBySession: { 1: { messageId: 25 } },
+          todosByMessage: {
+            10: [{ content: 'Old step', status: 'completed' }],
+            25: [{ content: 'Live step', status: 'in_progress' }],
+          },
+        })
+      ).toBe(25)
+    })
+
+    it('returns null when sessionId is null/undefined', () => {
+      expect(
+        resolveActiveTodoMessageId({
+          sessionId: null,
+          messages: [{ id: 10, session_id: 1 }],
+          streamingBySession: {},
+          todosByMessage: { 10: [{ content: 'Step', status: 'pending' }] },
+        })
+      ).toBeNull()
+    })
+  })
+
+  describe('applyTodoStepWithRollback', () => {
+    it('rolls back optimistic store update when IPC rejects or returns false', async () => {
+      const initial: TodoItem[] = [
+        { id: 1, content: 'Step 1', status: 'pending' },
+        { id: 2, content: 'Step 2', status: 'pending' },
+      ]
+      const store: Record<number, TodoItem[]> = { 10: initial }
+
+      const okFalse = await applyTodoStepWithRollback({
+        sessionId: 1,
+        messageId: 10,
+        stepIndex: 0,
+        nextStatus: 'completed',
+        todos: store[10],
+        getTodosForMessage: (mid) => store[mid],
+        setTodosForMessage: (mid, list) => { store[mid] = list },
+        ipcAction: async () => false,
+      })
+      expect(okFalse).toBe(false)
+      expect(store[10]).toEqual(initial)
+
+      const okThrow = await applyTodoStepWithRollback({
+        sessionId: 1,
+        messageId: 10,
+        stepIndex: 0,
+        nextStatus: 'completed',
+        todos: store[10],
+        getTodosForMessage: (mid) => store[mid],
+        setTodosForMessage: (mid, list) => { store[mid] = list },
+        ipcAction: async () => { throw new Error('ipc failed') },
+      })
+      expect(okThrow).toBe(false)
+      expect(store[10]).toEqual(initial)
+    })
+
+    it('refuses mutation when sessionId or messageId is null', async () => {
+      let called = false
+      const todos: TodoItem[] = [{ id: 1, content: 'Step 1', status: 'pending' }]
+      const store: Record<number, TodoItem[]> = { 10: todos }
+
+      const res = await applyTodoStepWithRollback({
+        sessionId: null,
+        messageId: 10,
+        stepIndex: 0,
+        nextStatus: 'completed',
+        todos,
+        getTodosForMessage: (mid) => store[mid],
+        setTodosForMessage: (mid, list) => { store[mid] = list },
+        ipcAction: async () => { called = true; return true },
+      })
+      expect(res).toBe(false)
+      expect(called).toBe(false)
+    })
+  })
+
+  describe('deriveCompactFailureBadge', () => {
+    it('surfaces badges for command exit codes, non-exit command errors, and non-command failures', () => {
+      const tFn = (k: string, ...args: (string | number)[]) =>
+        k === 'timeline.exited_with_code' ? `Exited with code ${args[0]}` : k
+
+      expect(
+        deriveCompactFailureBadge(
+          { name: 'run_command', exitCode: 2, error: null, result: null },
+          true,
+          tFn
+        )
+      ).toBe('Exited with code 2')
+
+      expect(
+        deriveCompactFailureBadge(
+          { name: 'run_command', exitCode: null, error: 'Permission denied', failureKind: 'permission_denied', result: null },
+          true,
+          tFn
+        )
+      ).toBe('tool.failure.permission_denied')
+
+      expect(
+        deriveCompactFailureBadge(
+          { name: 'run_command', exitCode: null, error: 'Loop guard triggered', failureKind: null, result: null },
+          true,
+          tFn
+        )
+      ).toBe('tool.status.failed')
+
+      expect(
+        deriveCompactFailureBadge(
+          { name: 'edit_file', exitCode: null, error: 'Invalid args', failureKind: 'model_invalid_args', result: null },
+          false,
+          tFn
+        )
+      ).toBe('tool.failure.model_invalid_args')
+
+      expect(
+        deriveCompactFailureBadge(
+          { name: 'read_file', exitCode: null, error: null, result: 'ok' },
+          false,
+          tFn
+        )
+      ).toBeNull()
     })
   })
 

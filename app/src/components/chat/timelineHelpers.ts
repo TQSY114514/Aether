@@ -145,34 +145,180 @@ export function deriveActivityDurationMs(params: {
   thinkingDuration?: number | null
   thinkingStartedAt?: number | null
   turnStartedAt?: number | null
+  endedAt?: number | null
   latencyMs?: number | null
   now?: number
   streaming?: boolean
 }): number | null {
-  const { toolCalls, thinkingDuration, thinkingStartedAt, turnStartedAt, latencyMs, now, streaming } = params
+  const { toolCalls, thinkingStartedAt, turnStartedAt, endedAt, latencyMs, now, streaming } = params
   if (streaming) {
-    const candidates: number[] = []
-    if (typeof turnStartedAt === 'number' && turnStartedAt > 0) candidates.push(turnStartedAt)
-    if (typeof thinkingStartedAt === 'number' && thinkingStartedAt > 0) candidates.push(thinkingStartedAt)
+    let earliest = Infinity
+    if (typeof turnStartedAt === 'number' && turnStartedAt > 0 && turnStartedAt < earliest) {
+      earliest = turnStartedAt
+    }
+    if (typeof thinkingStartedAt === 'number' && thinkingStartedAt > 0 && thinkingStartedAt < earliest) {
+      earliest = thinkingStartedAt
+    }
     if (toolCalls) {
       for (const tc of toolCalls) {
-        if (typeof tc.startedAt === 'number' && tc.startedAt > 0) candidates.push(tc.startedAt)
+        if (typeof tc.startedAt === 'number' && tc.startedAt > 0 && tc.startedAt < earliest) {
+          earliest = tc.startedAt
+        }
       }
     }
-    if (candidates.length === 0) return null
-    const earliest = Math.min(...candidates)
+    if (!Number.isFinite(earliest)) return null
     return Math.max(0, (now ?? Date.now()) - earliest)
   }
 
   if (typeof latencyMs === 'number' && latencyMs > 0) {
     return latencyMs
   }
-  const toolSum = (toolCalls || []).reduce((acc, tc) => {
-    return acc + (typeof tc.latencyMs === 'number' && tc.latencyMs > 0 ? tc.latencyMs : 0)
-  }, 0)
-  const thinkMs = typeof thinkingDuration === 'number' && thinkingDuration > 0 ? Math.round(thinkingDuration * 1000) : 0
-  const total = toolSum + thinkMs
-  return total > 0 ? total : null
+  if (
+    typeof turnStartedAt === 'number' &&
+    turnStartedAt > 0 &&
+    typeof endedAt === 'number' &&
+    endedAt > turnStartedAt
+  ) {
+    return endedAt - turnStartedAt
+  }
+  return null
+}
+
+const FAILURE_LABEL_KEYS: Record<string, string> = {
+  timeout: 'tool.failure.timeout',
+  permission_denied: 'tool.failure.permission_denied',
+  env_missing_dependency: 'tool.failure.env_missing_dependency',
+  test_failure: 'tool.failure.test_failure',
+  model_invalid_args: 'tool.failure.model_invalid_args',
+  command_failed: 'tool.failure.command_failed',
+  unknown: 'tool.failure.unknown',
+}
+
+/**
+ * Derive a translated failure badge label for compact tool rows so non-exit
+ * errors (permission denials, invalid args, loop guard) never rely on color alone.
+ */
+export function deriveCompactFailureBadge(
+  tool: Pick<ToolEntry, 'name' | 'exitCode' | 'error' | 'result' | 'timedOut' | 'commandFailed' | 'failureKind'>,
+  isCommand: boolean,
+  tFn: TranslateFn
+): string | null {
+  const cmdFailure = detectCommandFailure(tool)
+  const isFailed = Boolean(tool.error) || cmdFailure.failed
+  if (!isFailed) return null
+
+  const failureKey = tool.failureKind && FAILURE_LABEL_KEYS[tool.failureKind]
+    ? FAILURE_LABEL_KEYS[tool.failureKind]
+    : null
+
+  if (isCommand && cmdFailure.failed) {
+    if (cmdFailure.exitCode != null) {
+      return tFn('timeline.exited_with_code', cmdFailure.exitCode)
+    }
+    return cmdFailure.reason || (failureKey ? tFn(failureKey) : tFn('tool.status.failed'))
+  }
+
+  return failureKey ? tFn(failureKey) : tFn('tool.status.failed')
+}
+
+/**
+ * Resolve the single message ID in `sessionId` that owns the active `session_plan`
+ * checklist. Historical messages with older checklists must remain read-only so
+ * clicking them cannot mutate a newer turn's plan at the same step index.
+ */
+export function resolveActiveTodoMessageId(params: {
+  sessionId: number | null | undefined
+  messages: ReadonlyArray<{ id: number; session_id: number }>
+  streamingBySession: Record<number, { messageId: number | null } | undefined>
+  todosByMessage: Record<number, ReadonlyArray<unknown> | undefined>
+}): number | null {
+  const { sessionId, messages, streamingBySession, todosByMessage } = params
+  if (sessionId == null) return null
+
+  const streamMid = streamingBySession[sessionId]?.messageId
+  if (streamMid != null && (todosByMessage[streamMid]?.length ?? 0) > 0) {
+    return streamMid
+  }
+
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.session_id === sessionId && (todosByMessage[m.id]?.length ?? 0) > 0) {
+      return m.id
+    }
+  }
+  return null
+}
+
+/**
+ * Derive interaction permissions for an InlineStepsCard instance.
+ * Historical checklists and null-session/message cards stay read-only so they
+ * cannot mutate a newer turn's `session_plan`, and Execute is disabled while
+ * any turn in the same session is streaming.
+ */
+export function deriveInlineStepsCardPermissions(params: {
+  streaming: boolean
+  sessionId: number | null | undefined
+  messageId: number | null | undefined
+  messages: ReadonlyArray<{ id: number; session_id: number }>
+  streamingBySession: Record<number, { messageId: number | null } | undefined>
+  todosByMessage: Record<number, ReadonlyArray<unknown> | undefined>
+}): {
+  isSessionStreaming: boolean
+  isHistorical: boolean
+  canMutate: boolean
+} {
+  const { streaming, sessionId, messageId, messages, streamingBySession, todosByMessage } = params
+  const isSessionStreaming = Boolean(sessionId != null && streamingBySession[sessionId])
+  const activeTodoMessageId = resolveActiveTodoMessageId({
+    sessionId,
+    messages,
+    streamingBySession,
+    todosByMessage,
+  })
+  const isHistorical =
+    sessionId == null ||
+    messageId == null ||
+    (activeTodoMessageId != null && activeTodoMessageId !== messageId)
+  const canMutate = !streaming && !isSessionStreaming && !isHistorical
+  return { isSessionStreaming, isHistorical, canMutate }
+}
+
+/**
+ * Optimistically apply a todo status update for `messageId` and invoke the
+ * backing IPC call; rolls `todosByMessage[messageId]` back to `prevTodos` if
+ * the IPC call rejects or reports failure. Refuses to run if `sessionId` or
+ * `messageId` is null.
+ */
+export async function applyTodoStepWithRollback(params: {
+  sessionId: number | null | undefined
+  messageId: number | null | undefined
+  stepIndex: number
+  nextStatus: 'pending' | 'completed'
+  todos: TodoItem[]
+  getTodosForMessage: (mid: number) => TodoItem[] | undefined
+  setTodosForMessage: (mid: number, list: TodoItem[]) => void
+  ipcAction: (current: TodoItem) => Promise<boolean>
+}): Promise<boolean> {
+  const { sessionId, messageId, stepIndex, nextStatus, todos, getTodosForMessage, setTodosForMessage, ipcAction } = params
+  if (sessionId == null || messageId == null) return false
+  const current = todos[stepIndex]
+  if (!current) return false
+
+  const prevTodos = getTodosForMessage(messageId) ?? todos
+  const updated = todos.map((item, i) => (i === stepIndex ? { ...item, status: nextStatus } : item))
+  setTodosForMessage(messageId, updated)
+
+  try {
+    const ok = await ipcAction(current)
+    if (!ok) {
+      setTodosForMessage(messageId, prevTodos)
+      return false
+    }
+    return true
+  } catch {
+    setTodosForMessage(messageId, prevTodos)
+    return false
+  }
 }
 
 /** Derive the single-line live focus summary from active tools, todos, or status lines. */

@@ -109,6 +109,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
   const thinkingStartedAt = useStore(s => s.thinkingStartsByMessage[message.id])
   const statusLines = useStore(s => s.statusLinesByMessage[message.id])
   const fileSummary = useStore(s => s.fileSummariesByMessage[message.id])
+  const turnDuration = useStore(s => s.turnDurationsByMessage?.[message.id])
 
   const regenerate = useStore(s => s.regenerate)
   const editMessage = useStore(s => s.editMessage)
@@ -522,7 +523,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
                 planSteps={planSteps || undefined}
                 todos={todos && todos.length > 0 ? todos : undefined}
                 statusLines={statusLines && statusLines.length > 0 ? statusLines : undefined}
-                latencyMs={message.latency_ms}
+                latencyMs={message.latency_ms ?? turnDuration}
                 streaming={isStreaming}
               />
             )}

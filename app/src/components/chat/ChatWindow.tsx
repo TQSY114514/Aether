@@ -44,7 +44,9 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
 
   // Live streaming states: React state so blocks re-render on each new chunk/step.
   const [activeMid, setActiveMid] = useState<number | null>(null)
-  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(() => Date.now())
+  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(
+    () => useStore.getState().turnStartsBySession?.[sessionId] ?? Date.now()
+  )
   const [thinkingText, setThinkingText] = useState('')
   const [thinkingStreaming, setThinkingStreaming] = useState(false)
   const [thinkingDuration, setThinkingDuration] = useState<number | null>(null)
@@ -92,7 +94,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     lastStatusLinesRef.current = EMPTY_ARRAY
     committedCountRef.current = 0
     setActiveMid(null)
-    setTurnStartedAt(Date.now())
+    setTurnStartedAt(useStore.getState().turnStartsBySession?.[sessionId] ?? Date.now())
     setThinkingText('')
     setThinkingStreaming(false)
     setThinkingDuration(null)

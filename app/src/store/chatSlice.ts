@@ -68,8 +68,11 @@ function clearStreaming(sid: number | null) {
     if (sid != null) delete next[sid]
     const nextThinkingActive = { ...s.thinkingActiveByMessage }
     if (mid != null) delete nextThinkingActive[mid]
+    const nextTurnStarts = { ...s.turnStartsBySession }
+    if (sid != null) delete nextTurnStarts[sid]
     return {
       streamingBySession: next,
+      turnStartsBySession: nextTurnStarts,
       sending: Object.keys(next).length > 0,
       thinkingActiveByMessage: nextThinkingActive,
     }
@@ -149,6 +152,8 @@ export function reconcileMessages(
 export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> = (set, get) => ({
   chatMode: "normal",
   sending: false,
+  turnStartsBySession: {},
+  turnDurationsByMessage: {},
   toolCallsByMessage: {},
   planStepsByMessage: {},
   todosByMessage: {},
@@ -299,6 +304,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     set((s) => ({
       sending: true,
       streamingBySession: { ...s.streamingBySession, [targetSessionId]: { content: "", messageId: null } },
+      turnStartsBySession: { ...s.turnStartsBySession, [targetSessionId]: Date.now() },
       ...(s.currentSessionId === targetSessionId ? { messages: [...s.messages, tempUserMsg] } : {}),
     }))
     setTimeout(() => { get().loadSessions() }, 150)
@@ -349,12 +355,19 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     const sid0 = st0.currentSessionId
     const preservedContent = (sid0 ? st0.streamingBySession[sid0]?.content : "") ?? ""
     const preservedMsgId = sid0 ? st0.streamingBySession[sid0]?.messageId : null
+    const preservedTurnStart = sid0 ? st0.turnStartsBySession?.[sid0] : undefined
     if (preservedMsgId != null) {
       set((s) => {
-        if (!s.thinkingActiveByMessage?.[preservedMsgId]) return s
-        const next = { ...s.thinkingActiveByMessage }
-        delete next[preservedMsgId]
-        return { thinkingActiveByMessage: next }
+        const nextThinking = s.thinkingActiveByMessage?.[preservedMsgId]
+          ? (() => { const n = { ...s.thinkingActiveByMessage }; delete n[preservedMsgId]; return n })()
+          : s.thinkingActiveByMessage
+        const nextDurations = preservedTurnStart != null && s.turnDurationsByMessage?.[preservedMsgId] == null
+          ? { ...s.turnDurationsByMessage, [preservedMsgId]: Math.max(1, Date.now() - preservedTurnStart) }
+          : s.turnDurationsByMessage
+        return {
+          thinkingActiveByMessage: nextThinking,
+          turnDurationsByMessage: nextDurations,
+        }
       })
     }
     setStoppingSessionId(sid0)
@@ -426,6 +439,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       const next: any = {
         messages: messages.slice(0, userIdx + 1),
         streamingBySession: { ...s.streamingBySession, [currentSessionId]: { content: "", messageId: null } },
+        turnStartsBySession: { ...s.turnStartsBySession, [currentSessionId]: Date.now() },
       }
       if (regeneratedMsgId !== undefined) {
         const { [regeneratedMsgId]: _, ...restTC } = s.toolCallsByMessage
@@ -439,6 +453,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
         const { [regeneratedMsgId]: ______, ...restSNAP } = s.planSnapshotsByMessage
         const { [regeneratedMsgId]: _______, ...restSA } = s.subagentsByMessage
         const { [regeneratedMsgId]: ________, ...restFS } = s.fileSummariesByMessage
+        const { [regeneratedMsgId]: _________, ...restTD } = s.turnDurationsByMessage
         next.toolCallsByMessage = restTC
         next.planStepsByMessage = restPS
         next.todosByMessage = restTB
@@ -450,6 +465,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
         next.planSnapshotsByMessage = restSNAP
         next.subagentsByMessage = restSA
         next.fileSummariesByMessage = restFS
+        next.turnDurationsByMessage = restTD
       }
       return next
     })
@@ -572,6 +588,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     set((s) => ({
       messages: truncated,
       streamingBySession: { ...s.streamingBySession, [currentSessionId]: { content: "", messageId: null } },
+      turnStartsBySession: { ...s.turnStartsBySession, [currentSessionId]: Date.now() },
     }))
     ensureAllChatListeners()
     try {
