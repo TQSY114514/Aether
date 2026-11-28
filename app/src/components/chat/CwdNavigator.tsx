@@ -14,6 +14,49 @@ import Tooltip from '@/components/Tooltip'
 import { t } from '@/utils/i18n'
 
 const RECENT_CWDS_KEY = 'aether:recent_cwds'
+const IS_CASE_INSENSITIVE_FS =
+  typeof navigator !== 'undefined' && /win|mac/i.test(navigator.platform || navigator.userAgent)
+
+const IS_WINDOWS =
+  typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)
+
+function normalizeComparePath(p: string, windows = IS_WINDOWS): string {
+  if (p.length <= 1 || /^[a-zA-Z]:[\\/]$/.test(p)) return p
+  // POSIX allows a literal trailing backslash in a directory name; only strip
+  // it on Windows, where both separators are equivalent.
+  return windows ? p.replace(/[\\/]+$/, '') : p.replace(/\/+$/, '')
+}
+
+export function samePath(
+  a: string,
+  b: string,
+  caseInsensitive = IS_CASE_INSENSITIVE_FS,
+  windows = IS_WINDOWS,
+): boolean {
+  const na = normalizeComparePath(a, windows)
+  const nb = normalizeComparePath(b, windows)
+  return caseInsensitive ? na.toLowerCase() === nb.toLowerCase() : na === nb
+}
+
+export function computePopoverPosition(
+  rect: { left: number; right: number },
+  viewportWidth: number,
+): { alignRight: boolean; clampedLeft: number | null } {
+  const margin = 16
+  const popW = Math.min(390, Math.max(0, viewportWidth - margin * 2))
+  const leftFits = rect.left + popW <= viewportWidth - margin
+  const rightFits = rect.right - popW >= margin
+  if (!leftFits && rightFits) {
+    return { alignRight: true, clampedLeft: null }
+  }
+  if (leftFits) {
+    return { alignRight: false, clampedLeft: null }
+  }
+  const minViewportLeft = margin
+  const maxViewportLeft = Math.max(margin, viewportWidth - margin - popW)
+  const clampedViewportLeft = Math.max(minViewportLeft, Math.min(rect.left, maxViewportLeft))
+  return { alignRight: false, clampedLeft: clampedViewportLeft - rect.left }
+}
 
 type Props = {
   activeCwd: string | null
@@ -36,7 +79,7 @@ function loadRecentCwds(): string[] {
 function saveRecentCwd(dir: string) {
   try {
     const prev = loadRecentCwds()
-    const next = [dir, ...prev.filter((p) => p.toLowerCase() !== dir.toLowerCase())].slice(0, 8)
+    const next = [dir, ...prev.filter((p) => !samePath(p, dir))].slice(0, 8)
     localStorage.setItem(RECENT_CWDS_KEY, JSON.stringify(next))
   } catch {}
 }
@@ -87,6 +130,10 @@ export default function CwdNavigator({
   const setSessionCwd = useStore((s) => s.setSessionCwd)
 
   const [open, setOpen] = useState(false)
+  const [popoverPos, setPopoverPos] = useState<{ alignRight: boolean; clampedLeft: number | null }>({
+    alignRight: true,
+    clampedLeft: null,
+  })
   const [draft, setDraft] = useState(activeCwd || '')
   const [error, setError] = useState<string | null>(null)
   const [recentCwds, setRecentCwds] = useState<string[]>([])
@@ -99,9 +146,21 @@ export default function CwdNavigator({
   }, [activeCwd, open])
 
   useEffect(() => {
-    if (open) {
-      setRecentCwds(loadRecentCwds())
-      requestAnimationFrame(() => inputRef.current?.select())
+    if (!open) return
+    setRecentCwds(loadRecentCwds())
+    const updatePosition = () => {
+      if (containerRef.current && typeof window !== 'undefined') {
+        const rect = containerRef.current.getBoundingClientRect()
+        setPopoverPos(computePopoverPosition(rect, window.innerWidth))
+      }
+    }
+    updatePosition()
+    requestAnimationFrame(() => inputRef.current?.select())
+    window.addEventListener('resize', updatePosition)
+    window.addEventListener('scroll', updatePosition, true)
+    return () => {
+      window.removeEventListener('resize', updatePosition)
+      window.removeEventListener('scroll', updatePosition, true)
     }
   }, [open])
 
@@ -214,8 +273,14 @@ export default function CwdNavigator({
         <div
           role="dialog"
           aria-label={t('cwd.navigator_title')}
-          className="popover-scale-up absolute top-full left-0 mt-1.5 w-[390px] max-w-[calc(100vw-32px)] rounded-[10px] border shadow-xl z-50 p-3 flex flex-col gap-2.5"
-          style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border)' }}
+          className={`popover-scale-up absolute top-full ${
+            popoverPos.clampedLeft === null ? (popoverPos.alignRight ? 'right-0' : 'left-0') : ''
+          } mt-1.5 w-[390px] max-w-[calc(100vw-32px)] rounded-[10px] border shadow-xl z-50 p-3 flex flex-col gap-2.5`}
+          style={{
+            backgroundColor: 'var(--bg-secondary)',
+            borderColor: 'var(--border)',
+            ...(popoverPos.clampedLeft !== null ? { left: `${popoverPos.clampedLeft}px` } : {}),
+          }}
         >
           {/* Header + quiet rules badge + quick actions */}
           <div className="flex items-center justify-between gap-2">
@@ -353,7 +418,7 @@ export default function CwdNavigator({
               <div className="flex flex-col gap-0.5 max-h-[156px] overflow-y-auto">
                 {recentCwds.slice(0, 6).map((dir) => {
                   const { name, parent } = splitNameAndParent(dir)
-                  const isCurrent = !!activeCwd && dir.toLowerCase() === activeCwd.toLowerCase()
+                  const isCurrent = !!activeCwd && samePath(dir, activeCwd)
                   return (
                     <button
                       key={dir}

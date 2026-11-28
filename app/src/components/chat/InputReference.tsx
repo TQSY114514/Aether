@@ -91,9 +91,9 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
       return
     }
 
-    // Find the last @ / # / ! before cursor (allows spaces/C: paths only up to whitespace)
+    // Find the last @ / # / ! before cursor (supports @"quoted path with spaces" or unquoted token)
     const before = value.slice(0, cursorPos)
-    const match = before.match(/([@#!])([^\s]*)$/)
+    const match = before.match(/([@#!])(?:"([^"\r\n]*)|([^\s]*))$/)
     if (!match) {
       setSuggestions([])
       setPrefix(null)
@@ -101,7 +101,7 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
     }
 
     const p = match[1]
-    const rawQuery = match[2]
+    const rawQuery = match[2] !== undefined ? match[2] : (match[3] || '')
     const q = rawQuery.toLowerCase()
     setPrefix(p)
     setQuery(rawQuery)
@@ -123,12 +123,17 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
                 .slice(0, 10)
               const rawCanon = res.dir ? res.dir.replace(/\\/g, '/') : ''
               const canonBase = rawCanon ? (rawCanon.endsWith('/') ? rawCanon : rawCanon + '/') : parsed.displayBase
-              items = filtered.map((e) => ({
-                text: `${parsed.displayBase}${e.name}${e.isDir ? parsed.sep : ''}`,
-                replacement: `${canonBase}${e.name}${e.isDir ? '/' : ''}`,
-                desc: e.isDir ? t('ref.type.dir') : t('ref.type.file'),
-                type: e.isDir ? ('dir' as const) : ('file' as const),
-              }))
+              items = filtered.map((e) => {
+                const full = `${canonBase}${e.name}${e.isDir ? '/' : ''}`
+                const hasSpace = /\s/.test(full)
+                const replacement = hasSpace ? (e.isDir ? `"${full}` : `"${full}"`) : full
+                return {
+                  text: `${parsed.displayBase}${e.name}${e.isDir ? parsed.sep : ''}`,
+                  replacement,
+                  desc: e.isDir ? t('ref.type.dir') : t('ref.type.file'),
+                  type: e.isDir ? ('dir' as const) : ('file' as const),
+                }
+              })
             }
           } catch {}
         } else {
@@ -139,11 +144,15 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
             if (api?.search?.files) {
               const files = await api.search.files(q, activeCwd)
               if (Array.isArray(files)) {
-                fileItems = files.slice(0, 6).map((f: any) => ({
-                  text: (f.relPath || f.name || '').replace(/\\/g, '/'),
-                  desc: f.size ? `${Math.ceil(f.size / 1024)}KB` : t('ref.type.file'),
-                  type: 'file' as const,
-                }))
+                fileItems = files.slice(0, 6).map((f: any) => {
+                  const text = (f.relPath || f.name || '').replace(/\\/g, '/')
+                  return {
+                    text,
+                    replacement: /\s/.test(text) ? `"${text}"` : text,
+                    desc: f.size ? `${Math.ceil(f.size / 1024)}KB` : t('ref.type.file'),
+                    type: 'file' as const,
+                  }
+                })
               }
             }
           } catch {}
@@ -152,7 +161,12 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
           const skillItems = skills
             .filter(s => s.name.toLowerCase().includes(q))
             .slice(0, 4)
-            .map(s => ({ text: s.name, desc: s.description || t('ref.type.skill'), type: 'skill' as const }))
+            .map(s => ({
+              text: s.name,
+              replacement: /\s/.test(s.name) ? `"${s.name}"` : s.name,
+              desc: s.description || t('ref.type.skill'),
+              type: 'skill' as const,
+            }))
 
           items = [...fileItems, ...skillItems]
         }
@@ -165,7 +179,15 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
         // Commands
         items = commands
           .filter(c => (c.name || c.id).toLowerCase().includes(q))
-          .map(c => ({ text: c.name || c.id, desc: c.description || t('ref.type.command'), type: 'command' as const }))
+          .map(c => {
+            const name = c.name || c.id
+            return {
+              text: name,
+              replacement: /\s/.test(name) ? `"${name}"` : name,
+              desc: c.description || t('ref.type.command'),
+              type: 'command' as const,
+            }
+          })
       }
 
       if (!cancelled) {

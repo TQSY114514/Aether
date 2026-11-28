@@ -1618,6 +1618,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)",
     "timeline.working": "Working",
     "timeline.worked_for": "Worked for {0}",
@@ -3289,6 +3291,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "指令",
     "ref.hint": "↑↓ 切换 · Enter/Tab 补全",
     "chat.split_run.label": "双模型对比 (Split Run)",
+    "persona.save_failed": "保存人设失败",
+    "persona.default_auto": "自动（若存在项目 SOUL.md 则自动启用）",
     "arena.no_result_error": "模型未返回结果（请检查模型与服务商配置）",
     "timeline.working": "处理中",
     "timeline.worked_for": "已运行 {0}",
@@ -4664,6 +4668,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "ja": {
@@ -5897,6 +5903,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "自動（プロジェクトの SOUL.md があれば使用）",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "zh-WEN": {
@@ -7146,6 +7154,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "令",
     "ref.hint": "↑↓ 擇選 · Enter/Tab 補全",
     "chat.split_run.label": "雙器並較 (Split Run)",
+    "persona.save_failed": "存人設未果",
+    "persona.default_auto": "自動（有 SOUL.md 則從之）",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "fr": {
@@ -8379,6 +8389,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "de": {
@@ -9612,6 +9624,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "pt": {
@@ -10845,6 +10859,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "ru": {
@@ -12078,6 +12094,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "zh-TW": {
@@ -13609,6 +13627,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "指令",
     "ref.hint": "↑↓ 切換 · Enter/Tab 補全",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "儲存人設失敗",
+    "persona.default_auto": "自動（若存在專案 SOUL.md 則自動啟用）",
     "arena.no_result_error": "模型未回傳結果（請檢查模型與服務商設定）",
     "timeline.working": "處理中",
     "timeline.worked_for": "已運行 {0}",
@@ -14984,6 +15004,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "uk": {
@@ -16217,6 +16239,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "ko": {
@@ -17450,6 +17474,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   },
   "hi": {
@@ -18683,6 +18709,8 @@ const translations: Record<string, Record<string, string>> = {
     "ref.type.command": "Command",
     "ref.hint": "↑↓ Navigate · Enter/Tab Complete",
     "chat.split_run.label": "Split Run",
+    "persona.save_failed": "Failed to save persona",
+    "persona.default_auto": "Auto (use project SOUL.md if present)",
     "arena.no_result_error": "No response returned from model (check model and provider configuration)"
   }
 }

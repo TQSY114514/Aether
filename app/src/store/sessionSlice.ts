@@ -47,7 +47,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         cfg.modelId = defModel.id
       }
     }
-    if (s.defaultPersonaId) {
+    if (s.defaultPersonaId !== null && s.defaultPersonaId !== undefined) {
       cfg.personaId = s.defaultPersonaId
     }
     if (!cfg.providerId && enabledProviders.length > 0) {
@@ -83,6 +83,8 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
     if (!currentSessionId) return
     const trimmed = (targetPath || '').trim()
     if (!trimmed) return
+    const isCaseInsensitive = typeof navigator !== 'undefined' && /win|mac/i.test(navigator.platform || navigator.userAgent)
+    const samePath = (a: string, b: string) => (isCaseInsensitive ? a.toLowerCase() === b.toLowerCase() : a === b)
     try {
       let resolved = trimmed
       if (window.electronAPI.session.setCwd) {
@@ -90,8 +92,9 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         if (typeof res === 'string' && res.trim()) {
           resolved = res.trim()
         }
+      } else {
+        await window.electronAPI.session.setConfig(currentSessionId, { ...sessionConfigs[currentSessionId], workspace: resolved })
       }
-      await window.electronAPI.session.setConfig(currentSessionId, { ...sessionConfigs[currentSessionId], workspace: resolved })
       set((s) => ({
         sessions: s.sessions.map((sess) => sess.id === currentSessionId ? { ...sess, cwd: resolved } : sess),
         sessionConfigs: {
@@ -102,10 +105,15 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       try {
         const raw = localStorage.getItem('aether:recent_cwds')
         const prev: string[] = raw ? JSON.parse(raw) : []
-        const next = [resolved, ...prev.filter((p) => p && p.toLowerCase() !== resolved.toLowerCase())].slice(0, 8)
+        const next = [resolved, ...prev.filter((p) => p && !samePath(p, resolved))].slice(0, 8)
         localStorage.setItem('aether:recent_cwds', JSON.stringify(next))
       } catch {}
-      await get().loadWorkspaceSoul(resolved)
+      // The user may have switched sessions while setCwd was in flight; never
+      // load this directory's SOUL into a different active session.
+      if (get().currentSessionId === currentSessionId) {
+        await get().loadWorkspaceSoul(resolved)
+      }
+      return resolved
     } catch (e) {
       log.error("setSessionCwd failed", e)
       throw e
@@ -221,12 +229,28 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
   saveSessionConfig: async (id, partial) => {
     const existing = get().sessionConfigs[id] || { providerId: null, modelId: null, personaId: null, workspace: null }
     const updated = { ...existing, ...partial }
-    await window.electronAPI.session.setConfig(id, updated)
+    // Switch/validate the directory first: if it no longer exists the whole
+    // save fails and both the config and `sessions.cwd` keep the old value.
+    let canonicalWorkspace: string | null = partial.workspace ?? null
     if (partial.workspace !== undefined) {
-      try { await window.electronAPI.agent.setWorkspace({ dir: partial.workspace, sessionId: id }) } catch {}
-      get().loadWorkspaceSoul(partial.workspace || null)
+      const res = await window.electronAPI.agent.setWorkspace({ dir: partial.workspace, sessionId: id })
+      canonicalWorkspace = res?.root || partial.workspace || null
+      updated.workspace = canonicalWorkspace
     }
-    set((s) => ({ sessionConfigs: { ...s.sessionConfigs, [id]: updated } }))
+    await window.electronAPI.session.setConfig(id, updated)
+    set((s) => ({
+      sessionConfigs: { ...s.sessionConfigs, [id]: updated },
+      ...(partial.workspace !== undefined
+        ? {
+            sessions: s.sessions.map((sess) =>
+              sess.id === id ? { ...sess, cwd: canonicalWorkspace || undefined } : sess,
+            ),
+          }
+        : {}),
+    }))
+    if (partial.workspace !== undefined && get().currentSessionId === id) {
+      get().loadWorkspaceSoul(canonicalWorkspace)
+    }
   },
 
   deleteSession: async (id) => {
