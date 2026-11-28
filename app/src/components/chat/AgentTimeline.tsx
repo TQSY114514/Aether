@@ -1,7 +1,7 @@
 import { memo, useMemo, useRef, useState } from 'react'
-import { Brain, Wrench, Check, AlertCircle, MessageSquare, ShieldAlert, ShieldCheck } from 'lucide-react'
 import ToolCallBlock from './ToolCallBlock'
 import ThinkingBlock from './ThinkingBlock'
+import AgentPlanTrace, { type PlanSnapshotItem, type PlanStepItem } from './AgentPlanTrace'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import { t } from '@/utils/i18n'
 import { renderMarkdown } from '@/utils/markdown'
@@ -25,20 +25,14 @@ type ToolEntry = {
   depth?: number
 }
 
-type PlanStep = {
-  step: number
-  depth: number
-  assistantText: string
-  kind?: 'plan' | 'act' | 'observe'
-}
-
 type AgentTimelineProps = {
   thinkingText?: string
   thinkingStreaming?: boolean
   thinkingDuration?: number | null
   thinkingStartedAt?: number | null
   toolCalls?: ToolEntry[]
-  planSteps?: PlanStep[]
+  planSteps?: PlanStepItem[]
+  planSnapshot?: PlanSnapshotItem | null
   streaming?: boolean
 }
 
@@ -96,11 +90,11 @@ function PhaseBadge({ kind }: { kind?: string }) {
 }
 
 type TimelineNode =
-  | { kind: 'step'; key: string; step: PlanStep }
+  | { kind: 'step'; key: string; step: PlanStepItem }
   | { kind: 'tool'; key: string; tool: ToolEntry }
 
 /** Merge plan steps and tool calls into display-ordered timeline nodes. */
-function buildTimelineNodes(planSteps?: PlanStep[], toolCalls?: ToolEntry[]): TimelineNode[] {
+function buildTimelineNodes(planSteps?: PlanStepItem[], toolCalls?: ToolEntry[]): TimelineNode[] {
   const steps = planSteps || []
   const tools = toolCalls || []
 
@@ -159,11 +153,12 @@ function buildTimelineNodes(planSteps?: PlanStep[], toolCalls?: ToolEntry[]): Ti
 
 // Unified timeline that interleaves thinking, tool calls, and commentary
 // in a connected vertical flow — replacing the old disconnected card blocks.
-function AgentTimeline({ thinkingText, thinkingStreaming, thinkingDuration, thinkingStartedAt, toolCalls, planSteps, streaming }: AgentTimelineProps) {
+function AgentTimeline({ thinkingText, thinkingStreaming, thinkingDuration, thinkingStartedAt, toolCalls, planSteps, planSnapshot, streaming }: AgentTimelineProps) {
   const hasThinking = !!thinkingText
   const hasTools = !!toolCalls && toolCalls.length > 0
   const hasSteps = !!planSteps && planSteps.length > 0
-  const hasAny = hasThinking || hasTools || hasSteps
+  const hasSnapshot = Boolean(planSnapshot && planSnapshot.tasks && planSnapshot.tasks.length > 0)
+  const hasAny = hasThinking || hasTools || hasSteps || hasSnapshot
 
   const timelineRef = useRef<HTMLDivElement>(null)
   const [lightboxState, setLightboxState] = useState<{ images: LightboxImage[]; index: number } | null>(null)
@@ -183,6 +178,15 @@ function AgentTimeline({ thinkingText, thinkingStreaming, thinkingDuration, thin
           collapsed={!thinkingStreaming}
           duration={thinkingDuration}
           startedAt={thinkingStartedAt}
+        />
+      )}
+
+      {/* Structured Plan & Step Trace (expanded live during streaming or when hierarchical snapshot exists) */}
+      {(hasSteps || hasSnapshot) && (
+        <AgentPlanTrace
+          steps={planSteps}
+          planSnapshot={planSnapshot}
+          defaultOpen={Boolean(streaming || hasSnapshot)}
         />
       )}
 

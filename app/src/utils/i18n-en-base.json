@@ -16,8 +16,8 @@
   "agent.mode.plan.desc": "Plan (Read-Only) — Allows workspace reads, search, read-only git and subagent exploration; blocks writes and mutating shell",
   "agent.mode.act": "Act",
   "agent.mode.act.desc": "Act (Default) — Auto-executes workspace reads, edits (with pre-write snapshot + inline Diff revert), and test commands; prompts only on high-risk operations",
-  "agent.mode.yolo": "Yolo",
-  "agent.mode.yolo.desc": "Yolo — full access, no sandbox",
+  "agent.mode.yolo": "YOLO",
+  "agent.mode.yolo.desc": "YOLO (Unrestricted) — Auto-approves tools and shell commands without confirmation prompts (retains system wipe and secret-push guards)",
   "agent.mode.yolo_warn": "⚠ HIGH RISK: Yolo mode grants FULL permission — the agent can write ANY file and run ANY command with no sandbox and no confirms. Only use with a trusted model on a machine you can afford to lose. Continue?",
   "agent.off": "Off — no tools, plain chat",
   "agent.permission.affected_files": "Affected files",
@@ -1594,5 +1594,13 @@
   "onboarding.mode.plan.title": "Plan (Read-Only Planning)",
   "onboarding.mode.plan.desc": "Allows workspace code search, read-only Git, and exploration; blocks file writes and mutating shell commands.",
   "onboarding.mode.act.title": "Act (Default Action Mode)",
-  "onboarding.mode.act.desc": "Auto-runs workspace edits (with pre-write snapshots and one-click diff revert) and tests; prompts only on high-risk actions."
+  "onboarding.mode.act.desc": "Auto-runs workspace edits (with pre-write snapshots and one-click diff revert) and tests; prompts only on high-risk actions.",
+  "sidebar.group.running": "Running",
+  "sidebar.group.attention": "Attention",
+  "sidebar.badge.error": "Error",
+  "sidebar.badge.unread": "Ready",
+  "filetree.parent_dir": "Parent directory",
+  "filetree.go_placeholder": "Jump to path...",
+  "filetree.open_file": "Open File",
+  "tool.open_file": "Open file or folder"
 }

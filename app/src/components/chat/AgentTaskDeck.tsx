@@ -156,7 +156,7 @@ export default function AgentTaskDeck({ sessionId }: AgentTaskDeckProps) {
 
   return (
     <div
-      className="mb-2 rounded-lg border overflow-hidden shadow-sm transition-all"
+      className="mb-1.5 rounded-lg border overflow-hidden shadow-sm transition-all"
       style={{
         backgroundColor: 'var(--bg-secondary)',
         borderColor: accent,
@@ -164,7 +164,7 @@ export default function AgentTaskDeck({ sessionId }: AgentTaskDeckProps) {
     >
       {/* ── Header / Compact Bar ── */}
       <div
-        className="flex items-center justify-between px-3 py-2 cursor-pointer hover:bg-[var(--border)] transition-colors select-none"
+        className="flex items-center justify-between px-3 py-1.5 cursor-pointer hover:bg-[var(--border)] transition-colors select-none"
         onClick={() => setExpanded(!expanded)}
       >
         <div className="flex items-center gap-2 min-w-0 flex-1">

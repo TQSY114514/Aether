@@ -45,9 +45,37 @@ export function collectMarkdownImages(
   return { images, index: Math.max(0, matchIndex) }
 }
 
+const JUMPABLE_PATH_RE = /^(?:[a-zA-Z]:[\\/][^\s"'<>|*?]+|~[\\/][^\s"'<>|*?]+|(?:[a-zA-Z0-9._-]+\/)+[a-zA-Z0-9._-]+\.[a-zA-Z0-9]{1,10})(?::\d+(?::\d+)?)?$/
+
+/**
+ * Extract a clean local/relative file path from an inline code token or file:// link,
+ * stripping optional `:line(:col)` suffixes. Returns null for URLs or non-path tokens.
+ */
+export function extractJumpableFilePath(raw: string): string | null {
+  const trimmed = (raw || '').trim()
+  if (!trimmed || /^https?:\/\//i.test(trimmed)) return null
+  if (/^file:\/\/\//i.test(trimmed)) {
+    try {
+      return decodeURIComponent(trimmed.replace(/^file:\/\/\/?/i, '')).replace(/[?#].*$/, '')
+    } catch {
+      return trimmed.replace(/^file:\/\/\/?/i, '').replace(/[?#].*$/, '')
+    }
+  }
+  if (!JUMPABLE_PATH_RE.test(trimmed)) return null
+  return trimmed.replace(/:\d+(?::\d+)?$/, '')
+}
+
+function parentDirForJump(filePath: string): string | null {
+  const clean = filePath.replace(/[\\/]+$/, '')
+  const idx = Math.max(clean.lastIndexOf('/'), clean.lastIndexOf('\\'))
+  if (idx <= 0) return null
+  const parent = clean.slice(0, idx)
+  return /^[a-zA-Z]:$/.test(parent) ? parent + '\\' : parent
+}
+
 /**
  * Unified click delegation for rendered markdown containers (`.mc`):
- * handles `.code-fold`, `.code-copy`, and `.mc img` lightbox opening.
+ * handles `.code-fold`, `.code-copy`, `.mc img` lightbox opening, and file-path jumps.
  */
 export function handleMarkdownContainerClick(
   e: React.MouseEvent,
@@ -97,6 +125,34 @@ export function handleMarkdownContainerClick(
       onOpenImages(images, index)
     }
     return true
+  }
+
+  const link = targetEl.closest('.mc a') as HTMLAnchorElement | null
+  if (link) {
+    const href = link.getAttribute('href') || ''
+    if (/^file:\/\//i.test(href)) {
+      const localPath = extractJumpableFilePath(href)
+      if (localPath) {
+        e.preventDefault()
+        e.stopPropagation()
+        window.electronAPI?.system?.openPath?.(localPath)
+        return true
+      }
+    }
+  }
+
+  const inlineCode = targetEl.closest('.mc code') as HTMLElement | null
+  if (inlineCode && !inlineCode.closest('pre')) {
+    const filePath = extractJumpableFilePath(inlineCode.textContent || '')
+    if (filePath) {
+      e.stopPropagation()
+      const parent = parentDirForJump(filePath)
+      if (parent && (/^[a-zA-Z]:[\\/]/.test(parent) || parent.startsWith('/'))) {
+        window.dispatchEvent(new CustomEvent('aether:browse-dir', { detail: parent }))
+      }
+      window.electronAPI?.system?.openPath?.(filePath)
+      return true
+    }
   }
 
   return false

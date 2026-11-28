@@ -36,17 +36,23 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
   {
     id: 'mode',
     name: t('slash.mode', '运行模式'),
-    description: t('slash.mode_desc', '切换 Agent 二元模式（plan 只读规划、act 默认行动）'),
+    description: t('slash.mode_desc', '切换 Agent 模式（plan 只读规划、act 默认行动、yolo 全自动执行）'),
     category: 'agent',
-    paramHint: '[plan|act]',
-    argOptions: ['plan', 'act'],
+    paramHint: '[plan|act|yolo]',
+    argOptions: ['plan', 'act', 'yolo'],
     requiresArg: true,
     action: (arg) => {
       if (!arg) return
       const validModes: AgentMode[] = ['plan', 'act', 'explore', 'workspace', 'auto_review', 'unrestricted', 'ask', 'auto', 'yolo', 'off', 'auto_confirm', 'custom']
       const lower = arg.toLowerCase().trim() as AgentMode
       if (validModes.includes(lower)) {
-        const canonical: AgentMode = ['plan', 'explore'].includes(lower) ? 'plan' : lower === 'off' ? 'off' : 'act'
+        const canonical: AgentMode = ['plan', 'explore'].includes(lower)
+          ? 'plan'
+          : lower === 'yolo' || lower === 'unrestricted'
+            ? 'yolo'
+            : lower === 'off'
+              ? 'off'
+              : 'act'
         useStore.getState().setAgentMode(canonical)
         useStore.getState().triggerToast(t('cmd.set_mode') + ' ' + canonical, 'success')
       }

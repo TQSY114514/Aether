@@ -1220,13 +1220,27 @@ ${diffText.slice(0, 3000) || JSON.stringify(args).slice(0, 1000)}
 
 Reply ONLY with JSON:
 {"approved": boolean, "issue": "brief explanation if not approved, or empty string if approved"}`
-                      const reviewRes = await completeChatMessage({
-                        provider: ruProvider,
-                        model: { model_name: runnerUp.model_name, id: runnerUp.model_id },
-                        messages: [{ role: 'user', content: reviewPrompt }],
-                        signal,
-                        options: { temperature: 0.1, max_tokens: 256 },
-                      })
+                      const reviewCtrl = new AbortController()
+                      const reviewTimer = setTimeout(() => { try { reviewCtrl.abort() } catch {} }, 8000)
+                      if (typeof reviewTimer.unref === 'function') reviewTimer.unref()
+                      const onOuterAbort = () => { try { reviewCtrl.abort() } catch {} }
+                      if (signal) {
+                        if (signal.aborted) reviewCtrl.abort()
+                        else signal.addEventListener('abort', onOuterAbort, { once: true })
+                      }
+                      let reviewRes = null
+                      try {
+                        reviewRes = await completeChatMessage({
+                          provider: ruProvider,
+                          model: { model_name: runnerUp.model_name, id: runnerUp.model_id },
+                          messages: [{ role: 'user', content: reviewPrompt }],
+                          signal: reviewCtrl.signal,
+                          options: { temperature: 0.1, max_tokens: 256 },
+                        })
+                      } finally {
+                        clearTimeout(reviewTimer)
+                        if (signal) signal.removeEventListener('abort', onOuterAbort)
+                      }
                       const cleaned = (reviewRes?.content || '').replace(/```json|```/g, '').trim()
                       try {
                         const parsed = JSON.parse(cleaned)
@@ -1246,7 +1260,7 @@ Reply ONLY with JSON:
 
           let userDecision = null
           const promptReason = highRiskReason || runnerUpObjection || null
-          const shouldPromptForPermission = Boolean(
+          const shouldPromptForPermission = effectiveMode !== 'yolo' && Boolean(
             promptReason ||
             savedRuleDecision === 'ask' ||
             (tool.risk === 'dangerous' && isTainted) ||
@@ -1285,7 +1299,9 @@ Reply ONLY with JSON:
           // Final PermissionPolicy check (respects hook overrides & deny/allow rules)
           if (!entry.error) {
             try {
-              const context = permissionOverride ? { permissionOverride, overrideReason } : null
+              const context = (permissionOverride || effectiveMode === 'yolo')
+                ? { permissionOverride, overrideReason, yoloMode: effectiveMode === 'yolo' }
+                : null
               let prompter = null
               if (userDecision !== null) {
                 prompter = { decide: () => userDecision

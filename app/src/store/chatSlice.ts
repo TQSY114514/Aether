@@ -198,6 +198,15 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
   thinkingEnabled: true,
   effortLevel: 'medium',
   agentMode: 'act',
+  sessionStatusById: {},
+  clearSessionStatus: (sessionId) => set((s) => {
+    if (!s.sessionStatusById[sessionId]) return s
+    const next = { ...s.sessionStatusById }
+    delete next[sessionId]
+    return { sessionStatusById: next }
+  }),
+  pendingJumpTarget: null,
+  setPendingJumpTarget: (target) => set({ pendingJumpTarget: target }),
   modelSuggestion: null as ModelSuggestion | null,
   messageSearchQuery: "",
 
@@ -301,18 +310,24 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     }
 
     const nowIso = new Date().toISOString()
-    set((s) => ({
-      sending: true,
-      streamingBySession: { ...s.streamingBySession, [targetSessionId]: { content: "", messageId: null } },
-      ...(s.currentSessionId === targetSessionId ? { messages: [...s.messages, tempUserMsg] } : {}),
-      sessions: s.sessions.some((sess) => sess.id === targetSessionId)
-        ? s.sessions.map((sess) =>
-            sess.id === targetSessionId
-              ? { ...sess, last_message: finalContent.slice(0, 200), updated_at: nowIso }
-              : sess
-          )
-        : s.sessions,
-    }))
+    set((s) => {
+      const nextStatus = s.sessionStatusById[targetSessionId]
+        ? (() => { const copy = { ...s.sessionStatusById }; delete copy[targetSessionId]; return copy })()
+        : s.sessionStatusById
+      return {
+        sending: true,
+        streamingBySession: { ...s.streamingBySession, [targetSessionId]: { content: "", messageId: null } },
+        sessionStatusById: nextStatus,
+        ...(s.currentSessionId === targetSessionId ? { messages: [...s.messages, tempUserMsg] } : {}),
+        sessions: s.sessions.some((sess) => sess.id === targetSessionId)
+          ? s.sessions.map((sess) =>
+              sess.id === targetSessionId
+                ? { ...sess, last_message: finalContent.slice(0, 200), updated_at: nowIso }
+                : sess
+            )
+          : s.sessions,
+      }
+    })
 
     ensureAllChatListeners()
     get().resetTurnUsage(targetSessionId)
@@ -345,12 +360,18 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           throw new Error('Send failed')
         }
       } else if (result?.error) {
-        set(clearStreaming(targetSessionId))
+        set((s) => ({
+          ...clearStreaming(targetSessionId)(s),
+          sessionStatusById: { ...s.sessionStatusById, [targetSessionId]: 'error' },
+        }))
         get().triggerToast(result.error, 'error')
       }
     } catch (err) {
       log.error("[Aether] chat.send FAILED:", err)
-      set(clearStreaming(targetSessionId))
+      set((s) => ({
+        ...clearStreaming(targetSessionId)(s),
+        ...(overrides?.throwOnError ? {} : { sessionStatusById: { ...s.sessionStatusById, [targetSessionId]: 'error' } }),
+      }))
       log.error("chat error", err)
       if (overrides?.throwOnError) {
         throw err
@@ -454,6 +475,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     pushUndo(currentSessionId, messages, true, get())
     if (hasLaterUser) {
       await window.electronAPI.message?.deleteAfter?.(currentSessionId, targetUserMsg.id)
+      if (get().currentSessionId !== currentSessionId) return
     }
     const dropIds = new Set(removedMsgs.map(m => m.id))
     const omitDropped = <T>(rec: Record<number, T>): Record<number, T> => {
@@ -464,7 +486,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       return next
     }
     set((s) => ({
-      messages: messages.slice(0, userIdx + 1),
+      ...(s.currentSessionId === currentSessionId ? { messages: messages.slice(0, userIdx + 1) } : {}),
       streamingBySession: { ...s.streamingBySession, [currentSessionId]: { content: "", messageId: null } },
       toolCallsByMessage: omitDropped(s.toolCallsByMessage),
       planStepsByMessage: omitDropped(s.planStepsByMessage),

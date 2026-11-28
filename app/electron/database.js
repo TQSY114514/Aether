@@ -551,15 +551,20 @@ function initDatabase() {
   } catch {}
 
   if (!hasStartupBackfill) {
+    let backfillOk = true;
     try {
       const modelIds = db.prepare("SELECT id FROM model").pluck().all();
       for (const mid of modelIds) initModelScores(mid);
-    } catch {}
-    try {
-      db.prepare(
-        "INSERT OR REPLACE INTO settings (key, value) VALUES (?, '1')",
-      ).run(STARTUP_BACKFILL_KEY);
-    } catch {}
+    } catch {
+      backfillOk = false;
+    }
+    if (backfillOk) {
+      try {
+        db.prepare(
+          "INSERT OR REPLACE INTO settings (key, value) VALUES (?, '1')",
+        ).run(STARTUP_BACKFILL_KEY);
+      } catch {}
+    }
   }
 
   const existingKeys = db.prepare("SELECT key FROM settings").pluck().all();
@@ -1788,15 +1793,19 @@ function autoRoute(intent) {
   return null;
 }
 
+const NON_CHAT_MODEL_RE = /(?:embed|embedding|rerank|bge-|e5-|whisper|tts|dall-e|moderation)/i;
+
 /**
  * Select the runner-up model based on ELO scores for an intent, excluding the primary/current model.
- * Falls back to primary/available model when no scores are recorded.
+ * Excludes non-chat models (embeddings, rerankers, TTS/STT, image-gen, moderation).
+ * Falls back to primary/available chat model when no scores are recorded.
  * @param {string} intent - Detected workload intent (e.g. 'coding', 'general')
  * @param {number|null} [excludeModelId] - Model ID to exclude from consideration
  * @returns {object|null} Runner-up model selection info or null if unavailable
  */
 function getRunnerUpModel(intent, excludeModelId) {
   const targetIntent = intent || "general";
+  const nonChatSql = `AND LOWER(m.model_name) NOT LIKE '%embed%' AND LOWER(m.model_name) NOT LIKE '%rerank%' AND LOWER(m.model_name) NOT LIKE '%bge-%' AND LOWER(m.model_name) NOT LIKE '%e5-%' AND LOWER(m.model_name) NOT LIKE '%whisper%' AND LOWER(m.model_name) NOT LIKE '%tts%' AND LOWER(m.model_name) NOT LIKE '%dall-e%' AND LOWER(m.model_name) NOT LIKE '%moderation%'`;
   const excludeSql = excludeModelId ? "AND ms.model_id != ?" : "";
   const params = excludeModelId
     ? [targetIntent, excludeModelId]
@@ -1808,15 +1817,15 @@ function getRunnerUpModel(intent, excludeModelId) {
     FROM model_score ms
     JOIN model m ON ms.model_id = m.id
     JOIN provider p ON m.provider_id = p.id
-    WHERE ms.intent = ? AND p.enabled = 1 ${excludeSql}
-    ORDER BY ms.score DESC
-    LIMIT 1
+    WHERE ms.intent = ? AND p.enabled = 1 ${excludeSql} ${nonChatSql}
+    ORDER BY ms.score DESC, m.is_primary DESC, m.id ASC
+    LIMIT 10
   `,
     )
     .all(...params);
 
-  if (scores.length > 0) {
-    const runnerUp = scores[0];
+  const runnerUp = scores.find((r) => !NON_CHAT_MODEL_RE.test(String(r.model_name || "")));
+  if (runnerUp) {
     return {
       intent: targetIntent,
       model_id: Number(runnerUp.model_id),
@@ -1830,19 +1839,20 @@ function getRunnerUpModel(intent, excludeModelId) {
 
   const fallbackSql = excludeModelId ? "AND m.id != ?" : "";
   const fbParams = excludeModelId ? [excludeModelId] : [];
-  const m = db
+  const candidates = db
     .prepare(
       `
     SELECT m.id as model_id, m.model_name, m.provider_id, p.name as provider_name
     FROM model m
     JOIN provider p ON m.provider_id = p.id
-    WHERE p.enabled = 1 ${fallbackSql}
+    WHERE p.enabled = 1 ${fallbackSql} ${nonChatSql}
     ORDER BY m.is_primary DESC, m.id ASC
-    LIMIT 1
+    LIMIT 10
   `,
     )
-    .get(...fbParams);
+    .all(...fbParams);
 
+  const m = candidates.find((r) => !NON_CHAT_MODEL_RE.test(String(r.model_name || "")));
   if (m) {
     return {
       intent: targetIntent,
@@ -1859,8 +1869,11 @@ function getRunnerUpModel(intent, excludeModelId) {
 
 // ===== Memory CRUD =====
 function getMemories(limit) {
-  const q = limit ? `LIMIT ${Math.max(1, Math.floor(limit))}` : "";
-  return db.prepare(`SELECT * FROM memory ORDER BY created_at DESC ${q}`).all();
+  const safeLim = limit && Number(limit) > 0 ? Math.max(1, Math.floor(Number(limit))) : null;
+  if (safeLim != null) {
+    return db.prepare("SELECT * FROM memory ORDER BY created_at DESC LIMIT ?").all(safeLim);
+  }
+  return db.prepare("SELECT * FROM memory ORDER BY created_at DESC").all();
 }
 // Project Brain: workspace 作用域读取。workspace 来自 session.config JSON 的
 // `workspace` 字段(chat-send.handler.js: JSON.parse(session0.config)?.workspace；
@@ -1870,17 +1883,27 @@ function getMemories(limit) {
 // 时回退全量 getMemories()(旧行为)。
 function getMemoriesScoped(scopeKey, limit = null) {
   if (scopeKey === undefined) return getMemories(limit);
-  const limClause = limit && Number(limit) > 0 ? ` LIMIT ${Math.max(1, Math.floor(Number(limit)))}` : "";
+  const safeLim = limit && Number(limit) > 0 ? Math.max(1, Math.floor(Number(limit))) : null;
   if (scopeKey === null) {
+    if (safeLim != null) {
+      return db
+        .prepare("SELECT * FROM memory WHERE workspace IS NULL ORDER BY created_at DESC, id DESC LIMIT ?")
+        .all(safeLim);
+    }
+    return db
+      .prepare("SELECT * FROM memory WHERE workspace IS NULL ORDER BY created_at DESC, id DESC")
+      .all();
+  }
+  if (safeLim != null) {
     return db
       .prepare(
-        `SELECT * FROM memory WHERE workspace IS NULL ORDER BY created_at DESC, id DESC${limClause}`,
+        "SELECT * FROM memory WHERE workspace IS NULL OR workspace = ? ORDER BY (workspace IS NULL) ASC, created_at DESC, id DESC LIMIT ?",
       )
-      .all();
+      .all(String(scopeKey), safeLim);
   }
   return db
     .prepare(
-      `SELECT * FROM memory WHERE workspace IS NULL OR workspace = ? ORDER BY (workspace IS NULL) ASC, created_at DESC, id DESC${limClause}`,
+      "SELECT * FROM memory WHERE workspace IS NULL OR workspace = ? ORDER BY (workspace IS NULL) ASC, created_at DESC, id DESC",
     )
     .all(String(scopeKey));
 }

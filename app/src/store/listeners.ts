@@ -148,6 +148,12 @@ export function ensureChunkListener() {
         }
         const isBackgrounded = typeof document !== 'undefined' && (document.hidden || !document.hasFocus())
         if (st.currentSessionId !== sid || isBackgrounded) {
+          getStore().setState((s) => ({
+            sessionStatusById: {
+              ...s.sessionStatusById,
+              [sid]: s.sessionStatusById[sid] === 'error' ? 'error' : 'unread',
+            },
+          }))
           getStore().getState().pinSession(sid, 0).then(() => {
             const s = getStore().getState().sessions.find(x => x.id === sid)
             if (s) getStore().getState().notifyComplete(sid, s.title || "Chat")

@@ -80,4 +80,11 @@ describe('slashCommands P0 UX safety', () => {
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock')
     expect(useStore.getState().toasts.some((t) => t.type === 'success')).toBe(true)
   })
+
+  it('preserves yolo mode without collapsing it to act when running /mode yolo', async () => {
+    useStore.setState({ agentMode: 'act', toasts: [] })
+    const handled = await executeTypedSlashCommand('/mode yolo', () => {})
+    expect(handled).toBe(true)
+    expect(useStore.getState().agentMode).toBe('yolo')
+  })
 })

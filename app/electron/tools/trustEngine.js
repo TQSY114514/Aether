@@ -163,30 +163,16 @@ function extractToolTargetPaths(toolName, toolArgs = {}) {
 }
 
 /**
- * Evaluates the 3 high-risk scenarios that require explicit user confirmation in Act mode:
- *   1. Reading or writing paths outside Workspace Root
- *   2. Modifying sensitive credential files (.env*, *.pem, *.key)
- *   3. Executing destructive or high-risk shell commands
+ * Evaluates high-risk scenarios that require explicit user confirmation in Act mode:
+ *   1. Modifying sensitive credential files (.env*, *.pem, *.key)
+ *   2. Executing destructive or high-risk shell commands
+ * (Normal user directories outside the starting CWD execute under Soft-CWD without nagging.)
  */
-function evaluateHighRiskGate(toolName, toolArgs = {}, workspaceRoot = null) {
+function evaluateHighRiskGate(toolName, toolArgs = {}, _workspaceRoot = null) {
   const { effectiveName, effectiveArgs } = _unwrapExtendedTool(toolName, toolArgs)
   const paths = extractToolTargetPaths(effectiveName, effectiveArgs)
 
-  // Scenario 1: Path outside Workspace Root (read, search, write, or shell cwd)
-  if (workspaceRoot) {
-    for (const p of paths) {
-      if (isOutsideWorkspace(p, workspaceRoot)) {
-        return {
-          highRisk: true,
-          scenario: 'outside_workspace',
-          reason: `High-risk: path outside Workspace Root (${p})`,
-          target: p,
-        }
-      }
-    }
-  }
-
-  // Scenario 2: Modifying sensitive credential files (.env*, *.pem, *.key)
+  // Scenario 1: Modifying sensitive credential files (.env*, *.pem, *.key)
   const isMutating = WRITE_TOOLS.has(effectiveName) || effectiveName === 'delete_file' || effectiveName === 'create_or_update_file'
   if (isMutating) {
     for (const p of paths) {
@@ -379,7 +365,24 @@ function checkToolAllowed(toolName, agentMode, toolArgs = {}, opts = {}) {
     return { allowed: true, requiresPrompt: false, promptRequired: false }
   }
 
-  // 'act' mode: auto-execute normal workspace operations; prompt ONLY on the 3 high-risk scenarios
+  // 'yolo' mode: explicit user opt-in — bypass prompts and workspace friction while keeping catastrophic wipe protection
+  if (mode === 'yolo') {
+    if (effectiveName === 'run_command' || effectiveName === 'exec' || effectiveName === 'run_shell') {
+      const cmd = effectiveArgs.command || effectiveArgs.cmd || ''
+      if (isCriticalSystemWipe(cmd)) {
+        return {
+          allowed: false,
+          requiresPrompt: false,
+          promptRequired: false,
+          isDestructive: true,
+          reason: 'Critical system destructive command blocked',
+        }
+      }
+    }
+    return { allowed: true, requiresPrompt: false, promptRequired: false }
+  }
+
+  // 'act' mode: auto-execute normal workspace operations; prompt ONLY on high-risk scenarios
   if (effectiveName === 'run_command' || effectiveName === 'exec' || effectiveName === 'run_shell') {
     const cmd = effectiveArgs.command || effectiveArgs.cmd || ''
     if (isCriticalSystemWipe(cmd)) {
@@ -445,6 +448,16 @@ function evaluateShellSafety(cmd, agentMode, opts = {}) {
       promptRequired: false,
       isDestructive: true,
       reason: 'Critical system destructive command blocked',
+    }
+  }
+
+  if (mode === 'yolo') {
+    return {
+      allowed: true,
+      proceed: true,
+      requiresPrompt: false,
+      promptRequired: false,
+      isDestructive: false,
     }
   }
 

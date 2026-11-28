@@ -78,6 +78,7 @@ function runCommand(command, args, opts = {}) {
       cwd,
       env: sanitizeProcessEnv(process.env, { ...nonInteractiveEnv, ...(env || {}) }),
       shell,
+      detached: process.platform !== 'win32',
       windowsHide,
       stdio: ['pipe', 'pipe', 'pipe'],
     })

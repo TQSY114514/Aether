@@ -169,11 +169,15 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         if (s.thinkingBlocksByMessage[mid]) boundedThinkingBlocks[mid] = s.thinkingBlocksByMessage[mid]
         if (s.thinkingDurationsByMessage[mid] != null) boundedThinkingDurations[mid] = s.thinkingDurationsByMessage[mid]
       }
+      const nextStatus = s.sessionStatusById[id]
+        ? (() => { const copy = { ...s.sessionStatusById }; delete copy[id]; return copy })()
+        : s.sessionStatusById
       return {
         currentSessionId: id,
         messages: msgs,
         lastMessagesLoaded: { sessionId: id, at: Date.now() },
         arenaResults: [],
+        sessionStatusById: nextStatus,
         thinkingBlocksByMessage: boundedThinkingBlocks,
         thinkingDurationsByMessage: boundedThinkingDurations,
         memoryHitsByMessage: { ...s.memoryHitsByMessage, ...loadedMemoryHits },
@@ -227,6 +231,8 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       delete nextStream[id]
       const nextConfigs = { ...s.sessionConfigs }
       delete nextConfigs[id]
+      const nextStatus = { ...s.sessionStatusById }
+      delete nextStatus[id]
       const msgIds = new Set(s.messages.filter(m => m.session_id === id).map(m => m.id))
       const cleanMap = <T>(obj: Record<number, T>) => {
         const n = { ...obj }
@@ -236,6 +242,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       return {
         streamingBySession: nextStream,
         sessionConfigs: nextConfigs,
+        sessionStatusById: nextStatus,
         queuedMessages: s.queuedMessages.filter(m => m.sessionId !== id),
         toolCallsByMessage: cleanMap(s.toolCallsByMessage),
         planStepsByMessage: cleanMap(s.planStepsByMessage),

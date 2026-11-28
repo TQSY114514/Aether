@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { MessageSquare, Trash2, Pin, Loader2, Folder } from 'lucide-react'
+import { MessageSquare, Trash2, Pin, Loader2 } from 'lucide-react'
 import type { Session } from '@/types'
 import { t } from '@/utils/i18n'
 import HoverMarquee from '@/components/ui/HoverMarquee'
@@ -9,9 +9,9 @@ interface SidebarSessionRowProps {
   isActive: boolean
   isNeedsInput: boolean
   isStreaming: boolean
+  sessionStatus?: 'unread' | 'error' | null
   isRenaming: boolean
   renameValue: string
-  dirTag: string
   timeLabel: string
   previewText: string
   onSelect: () => void
@@ -29,9 +29,9 @@ function SidebarSessionRow({
   isActive,
   isNeedsInput,
   isStreaming,
+  sessionStatus = null,
   isRenaming,
   renameValue,
-  dirTag,
   timeLabel,
   previewText,
   onSelect,
@@ -43,6 +43,8 @@ function SidebarSessionRow({
   onTogglePin,
   onDelete,
 }: SidebarSessionRowProps) {
+  const isError = sessionStatus === 'error'
+  const isUnread = sessionStatus === 'unread'
   return (
     <div
       onClick={onSelect}
@@ -59,13 +61,24 @@ function SidebarSessionRow({
           style={{ backgroundColor: 'var(--warning)' }}
           title={t('sidebar.badge.needs_input')}
         />
+      ) : isStreaming ? (
+        <Loader2 size={13} className="shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
+      ) : isError ? (
+        <span
+          className="w-2 h-2 rounded-full shrink-0"
+          style={{ backgroundColor: 'var(--error)' }}
+          title={t('sidebar.badge.error', '异常')}
+        />
+      ) : isUnread ? (
+        <span
+          className="w-2 h-2 rounded-full shrink-0"
+          style={{ backgroundColor: 'var(--accent)' }}
+          title={t('sidebar.badge.unread', '新完成')}
+        />
       ) : session.pinned ? (
         <Pin size={12} className="text-amber-500 shrink-0" fill="currentColor" />
       ) : (
         <MessageSquare size={14} className="text-[var(--text-muted)] shrink-0" />
-      )}
-      {!isNeedsInput && isStreaming && (
-        <Loader2 size={11} className="shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
       )}
       {isRenaming ? (
         <input
@@ -96,35 +109,33 @@ function SidebarSessionRow({
               >
                 {t('sidebar.badge.needs_input')}
               </span>
+            ) : isError ? (
+              <span
+                className="text-[9.5px] font-mono px-1 py-0.2 rounded-[4px] border shrink-0 group-hover:hidden"
+                style={{ borderColor: 'var(--error)', color: 'var(--error)', backgroundColor: 'var(--bg-primary)' }}
+              >
+                {t('sidebar.badge.error', '异常')}
+              </span>
+            ) : isUnread ? (
+              <span
+                className="text-[9.5px] font-mono px-1 py-0.2 rounded-[4px] border shrink-0 group-hover:hidden"
+                style={{ borderColor: 'var(--accent)', color: 'var(--accent)', backgroundColor: 'var(--bg-primary)' }}
+              >
+                {t('sidebar.badge.unread', '新完成')}
+              </span>
             ) : (
               <span className="text-[10px] shrink-0 tabular-nums group-hover:hidden" style={{ color: 'var(--text-muted)' }}>
                 {timeLabel}
               </span>
             )}
           </div>
-          {(session.last_message || dirTag) && (
+          {session.last_message && (
             <div className="flex items-center gap-1.5 mt-1 min-w-0">
-              {dirTag && (
-                <span
-                  title={session.cwd || dirTag}
-                  className="inline-flex items-center gap-0.5 text-[9.5px] font-mono px-1 py-0.2 rounded-[4px] border shrink-0 max-w-[82px]"
-                  style={{
-                    borderColor: 'var(--border)',
-                    color: isActive ? 'var(--text-secondary)' : 'var(--text-muted)',
-                    backgroundColor: 'var(--bg-primary)',
-                  }}
-                >
-                  <Folder size={8.5} className="shrink-0 opacity-75" />
-                  <span className="truncate">{dirTag}</span>
-                </span>
-              )}
-              {session.last_message && (
-                <HoverMarquee
-                  text={previewText}
-                  className="flex-1 min-w-0 text-[11px] leading-tight"
-                  style={{ color: 'var(--text-muted)' }}
-                />
-              )}
+              <HoverMarquee
+                text={previewText}
+                className="flex-1 min-w-0 text-[11px] leading-tight"
+                style={{ color: 'var(--text-muted)' }}
+              />
             </div>
           )}
         </div>

@@ -103,6 +103,7 @@ function shouldTryAiSummary({ autoTitleOn, sessionTitle, content }) {
  * sessionMessagesMap, registerSessionMessages, allowRulesStore).
  */
 function registerChatSendHandler({ ipcMain, db, getWebContents, ctx }) {
+  _memoryFileMtimeCache.clear()
   const {
     abortControllers,
     activeToolLoops,

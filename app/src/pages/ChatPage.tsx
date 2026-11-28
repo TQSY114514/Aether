@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback } from 'react'
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { useStore } from '@/store'
 import ChatWindow from '@/components/chat/ChatWindow'
 import ChatInput from '@/components/chat/ChatInput'
@@ -116,13 +116,21 @@ export default function ChatPage() {
 
   const [headerGit, setHeaderGit] = useState<{ branch?: string; isClean?: boolean } | null>(null)
   const [headerRule, setHeaderRule] = useState<{ has: boolean; fileName: string | null } | null>(null)
+  const lastHeaderKeyRef = useRef<string>('')
+  const lastTrustSidRef = useRef<number | null>(null)
 
   useEffect(() => {
+    const key = `${currentSessionId ?? 'none'}:${activeCwd || ''}`
+    if (lastHeaderKeyRef.current === key) return
+    lastHeaderKeyRef.current = key
+    let cancelled = false
+
     window.electronAPI?.agent?.getWorkspace?.(currentSessionId ?? undefined).then((ws) => {
-      if (ws) setDefaultWorkspace(ws)
+      if (!cancelled && ws) setDefaultWorkspace(ws)
     }).catch(() => {})
 
     window.electronAPI?.git?.status?.({ sessionId: currentSessionId ?? undefined }).then((res) => {
+      if (cancelled) return
       if (res?.success && res.branch) {
         setHeaderGit({ branch: res.branch, isClean: (res.dirtyCount ?? 0) === 0 })
       } else {
@@ -131,21 +139,28 @@ export default function ChatPage() {
     }).catch(() => {})
 
     window.electronAPI?.agent?.hasProjectInstructions?.(currentSessionId ?? undefined).then((res) => {
+      if (cancelled) return
       if (res?.has) {
         setHeaderRule({ has: true, fileName: res.fileName })
       } else {
         setHeaderRule(null)
       }
     }).catch(() => {})
+
+    return () => { cancelled = true }
   }, [currentSessionId, activeCwd])
 
   // Trust badge
   const [trustBadge, setTrustBadge] = useState<{ trust: number; color: string; label: string } | null>(null)
   useEffect(() => {
-    if (!currentSessionId) { setTrustBadge(null); return }
+    if (!currentSessionId) { lastTrustSidRef.current = null; setTrustBadge(null); return }
+    if (lastTrustSidRef.current === currentSessionId) return
+    lastTrustSidRef.current = currentSessionId
+    let cancelled = false
     window.electronAPI.trust.badge({ sessionId: currentSessionId }).then((badge: any) => {
-      if (badge) setTrustBadge(badge)
+      if (!cancelled && badge) setTrustBadge(badge)
     }).catch(() => {})
+    return () => { cancelled = true }
   }, [currentSessionId])
 
   // Consolidated Header Control Group: Reactive Review Pill + CWD Navigator + Compact Tool Cluster

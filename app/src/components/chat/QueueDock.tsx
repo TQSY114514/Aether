@@ -36,7 +36,7 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
 
   return (
     <div
-      className="mb-2 rounded-lg border overflow-hidden transition-all shadow-sm page-fade-in"
+      className="mb-1.5 rounded-lg border overflow-hidden transition-all shadow-sm page-fade-in"
       style={{
         backgroundColor: 'var(--bg-secondary)',
         borderColor: 'var(--border)',

@@ -28,9 +28,37 @@ function isReadOnlyMode(mode) {
   return norm === 'plan' || mode === 'review'
 }
 function assertWritePathAllowed(p, ctx) {
+  const sb = require('./sandbox')
+  const rawPath = p ? String(p) : ''
+  let resolvedTarget = rawPath
+  try {
+    const root = sb.getWorkspaceRoot(ctx?.sessionId)
+    resolvedTarget = path.isAbsolute(rawPath) ? path.resolve(rawPath) : path.resolve(root, rawPath)
+  } catch {}
+  if (
+    sb.hasUnsafeWindowsPrefix(rawPath) ||
+    sb.isDangerousRoot(rawPath) ||
+    sb.isSystemCriticalDir(rawPath) ||
+    (resolvedTarget && (sb.hasUnsafeWindowsPrefix(resolvedTarget) || sb.isDangerousRoot(resolvedTarget) || sb.isSystemCriticalDir(resolvedTarget)))
+  ) {
+    throw new Error('path outside workspace')
+  }
   if (isUnrestrictedMode(ctx?.agentMode)) return
   const g = checkWritePath(p, ctx?.sessionId)
   if (g.ok) return
+  if (g.reason === 'path outside workspace' && !g.systemCritical) {
+    const targetToCheck = g.resolved || g.abs || resolvedTarget
+    if (targetToCheck) {
+      if (sb.hasUnsafeWindowsPrefix(targetToCheck)) throw new Error('unsafe Windows path prefix (\\\\?\\ or UNC)')
+      if (sb.isDangerousRoot(targetToCheck) || sb.isSystemCriticalDir(targetToCheck)) throw new Error('path outside workspace')
+      const segs = String(targetToCheck).replace(/\\/g, '/').toLowerCase().split('/')
+      if (segs.includes('.aether')) throw new Error('敏感路径禁止写入：.aether/ 为只读防篡改目录')
+      if (sb.isSensitivePath(targetToCheck)) throw new Error('敏感路径禁止写入：.aetherai/hooks、.aetherai/skills、.claude、.git、.ssh、.aether/config.json（防持久化 RCE）')
+      if (sb.hasDangerousExtension(rawPath)) throw new Error('dangerous file extension blocked')
+      if (sb.isReparsePoint(g.abs || targetToCheck)) throw new Error('reparse point (symlink/junction) blocked')
+      return
+    }
+  }
   if (ctx?.highRiskApproved && g.reason === 'path outside workspace') return
   throw new Error(g.reason)
 }
@@ -369,9 +397,17 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
   const args = needsShell ? shellArgs : []
   return new Promise((resolve, reject) => {
     let stdout = '', stderr = '', timedOut = false, settled = false
-    const child = spawn(command, args, { cwd, shell: false, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
+    let killGraceTimer = null
+    const child = spawn(command, args, {
+      cwd,
+      shell: false,
+      detached: process.platform !== 'win32',
+      windowsHide: true,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
     const cleanup = () => {
       clearTimeout(timer)
+      if (killGraceTimer) { clearTimeout(killGraceTimer); killGraceTimer = null }
       if (signal) signal.removeEventListener('abort', onAbort)
     }
     const onAbort = () => {
@@ -387,6 +423,14 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
     const timer = setTimeout(() => {
       timedOut = true
       killTree(child.pid)
+      // Settle cleanly if an inherited descriptor or unkillable child keeps 'close' from firing
+      killGraceTimer = setTimeout(() => {
+        if (settled) return
+        settled = true
+        cleanup()
+        resolve({ stdout, stderr, exitCode: null, timedOut: true })
+      }, 1500)
+      if (typeof killGraceTimer.unref === 'function') killGraceTimer.unref()
     }, timeoutMs)
     child.on('error', (e) => {
       if (settled) return
@@ -547,13 +591,40 @@ function readFileSliced(filePath, offset, limit, maxBytes = MAX_READ_BYTES) {
 
   // Line-sliced read: scan line-by-line from byte 0 and apply offset/limit BEFORE
   // capping the returned slice at maxBytes so offsets past 64KB work cleanly.
+  const truncateUtf8Bytes = (str, byteBudget) => {
+    if (byteBudget <= 0) return ''
+    const rawBuf = Buffer.from(str, 'utf-8')
+    if (rawBuf.length <= byteBudget) return str
+    const sliceDecoder = new StringDecoder('utf8')
+    return sliceDecoder.write(rawBuf.subarray(0, byteBudget))
+  }
   const endLine = maxLines === Infinity ? Infinity : startLine + maxLines
   const collected = []
   let collectedBytes = 0
   let truncated = false
   const CHUNK_SIZE = 64 * 1024
+  const MAX_LEFTOVER_CHARS = Math.max(CHUNK_SIZE * 2, maxBytes * 2)
   const fd = fs.openSync(filePath, 'r')
   const decoder = new StringDecoder('utf8')
+  const appendLine = (line) => {
+    const sepBytes = collected.length > 0 ? 1 : 0
+    const lineBytes = Buffer.byteLength(line, 'utf-8') + sepBytes
+    if (collectedBytes + lineBytes <= maxBytes) {
+      collected.push(line)
+      collectedBytes += lineBytes
+      return true
+    }
+    const remaining = maxBytes - collectedBytes - sepBytes
+    if (collected.length === 0 && remaining > 0) {
+      const partial = truncateUtf8Bytes(line, remaining)
+      if (partial.length > 0) {
+        collected.push(partial)
+        collectedBytes += Buffer.byteLength(partial, 'utf-8') + sepBytes
+      }
+    }
+    truncated = true
+    return false
+  }
   try {
     const buf = Buffer.allocUnsafe(CHUNK_SIZE)
     let filePos = 0
@@ -568,30 +639,32 @@ function readFileSliced(filePath, offset, limit, maxBytes = MAX_READ_BYTES) {
       leftover = parts.pop() ?? ''
       for (const line of parts) {
         if (currentLine >= startLine && currentLine < endLine) {
-          const lineBytes = Buffer.byteLength(line, 'utf-8') + (collected.length > 0 ? 1 : 0)
-          if (collectedBytes + lineBytes > maxBytes) {
-            truncated = true
-            break
-          }
-          collected.push(line)
-          collectedBytes += lineBytes
+          if (!appendLine(line)) break
         }
         currentLine++
         if (currentLine >= endLine) break
       }
       if (truncated) break
+      // Bound leftover memory on multi-MB lines without newlines:
+      // - Before startLine: skipped line won't be emitted, so discard buffered prefix.
+      // - Inside target window: once leftover exceeds maxBytes, emit capped slice and stop cleanly.
+      if (leftover.length > MAX_LEFTOVER_CHARS) {
+        if (currentLine < startLine) {
+          leftover = ''
+        } else {
+          appendLine(leftover)
+          truncated = true
+          leftover = ''
+          break
+        }
+      }
     }
     if (!truncated) {
       const tail = decoder.end()
       if (tail) leftover += tail
     }
     if (!truncated && leftover.length > 0 && currentLine >= startLine && currentLine < endLine) {
-      const lineBytes = Buffer.byteLength(leftover, 'utf-8') + (collected.length > 0 ? 1 : 0)
-      if (collectedBytes + lineBytes > maxBytes) {
-        truncated = true
-      } else {
-        collected.push(leftover)
-      }
+      appendLine(leftover)
     }
   } finally {
     fs.closeSync(fd)

@@ -355,5 +355,53 @@ describe("chatSlice", () => {
       expect(q[0].attachments).toHaveLength(1)
       expect(q[0].snippets).toHaveLength(1)
     })
+
+    it("guards regenerate against overwriting messages when session switches mid-deleteAfter", async () => {
+      const api = installWindowStub()
+      let sendCalled = false
+      api.message.deleteAfter = async () => {
+        useStore.setState({
+          currentSessionId: 2,
+          messages: [makeMsg({ id: 200, session_id: 2, role: "user", content: "session 2 prompt" })],
+        })
+        return {}
+      }
+      api.chat.send = async () => {
+        sendCalled = true
+        return { messageId: 99 }
+      }
+      useStore.setState({
+        currentSessionId: 1,
+        sessionConfigs: { 1: { providerId: 1, modelId: 100, personaId: null } },
+        messages: [
+          makeMsg({ id: 10, role: "user", content: "q1" }),
+          makeMsg({ id: 11, role: "assistant", content: "a1" }),
+          makeMsg({ id: 12, role: "user", content: "q2" }),
+          makeMsg({ id: 13, role: "assistant", content: "a2" }),
+        ],
+      })
+
+      await useStore.getState().regenerate(11)
+
+      expect(sendCalled).toBe(false)
+      expect(useStore.getState().currentSessionId).toBe(2)
+      expect(useStore.getState().messages.map((m) => m.id)).toEqual([200])
+    })
+
+    it("tracks error status on failed send and clears it on next send", async () => {
+      const api = installWindowStub()
+      useStore.setState({
+        currentSessionId: 1,
+        sessionConfigs: { 1: { providerId: null, modelId: 100, personaId: null } },
+        sessionStatusById: {},
+      })
+      api.chat.send = async () => ({ error: "rate limited" })
+      await useStore.getState().sendMessage("first")
+      expect(useStore.getState().sessionStatusById[1]).toBe("error")
+
+      api.chat.send = async () => ({ messageId: 50 })
+      await useStore.getState().sendMessage("retry")
+      expect(useStore.getState().sessionStatusById[1]).toBeUndefined()
+    })
   })
 })

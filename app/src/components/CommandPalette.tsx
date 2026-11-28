@@ -121,17 +121,18 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     const cmds: Cmd[] = []
     // Pages (3 primary workbench views)
     const pages: [string, string, typeof Search][] = [
-      ['chat', t('sidebar.nav.workspace', '工作区'), MessageSquare],
+      ['chat', t('sidebar.nav.chat', '对话'), MessageSquare],
       ['arena', t('sidebar.nav.arena', '竞技场'), FlaskConical],
       ['settings', t('sidebar.nav.settings', '设置'), SettingsIcon],
     ]
     pages.forEach(([view, label, icon]) => {
       cmds.push({ id: `page-${view}`, label, group: t('cmd.group.navigate'), icon, run: () => { setCurrentView(view as any); onClose() } })
     })
-    // Binary Agent modes (Plan / Act)
+    // Agent modes (Plan / Act / YOLO)
     const modes: [string, string, typeof Brain][] = [
       ['plan', t('agent.mode.plan', 'Plan (只读规划)'), Shield],
       ['act', t('agent.mode.act', 'Act (自动执行)'), Zap],
+      ['yolo', t('agent.mode.yolo', 'YOLO (全自动执行)'), Zap],
     ]
     modes.forEach(([mode, label, icon]) => {
       cmds.push({ id: `mode-${mode}`, label: `${t('cmd.set_mode')} ${label}`, group: t('cmd.group.agent'), icon, run: () => { setAgentMode(mode as any); onClose() } })
@@ -184,9 +185,10 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       icon: MessageSquare,
       run: async () => {
         onClose()
+        useStore.getState().setMessageSearchQuery(trimmed)
+        useStore.getState().setPendingJumpTarget({ sessionId: m.session_id, messageId: m.id, query: trimmed })
         await selectSession(m.session_id)
         useStore.getState().setCurrentView('chat')
-        useStore.getState().setMessageSearchQuery(trimmed)
         window.dispatchEvent(
           new CustomEvent('aether:jump-to-message', {
             detail: { sessionId: m.session_id, messageId: m.id, query: trimmed },

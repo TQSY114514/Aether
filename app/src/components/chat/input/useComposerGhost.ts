@@ -1,6 +1,7 @@
 import { useState, useMemo, useEffect, useCallback, useRef, type RefObject } from 'react'
 import type { Message } from '@/types'
 import type { SlashCommand } from '../slashCommands'
+import type { CodeMirrorComposerHandle } from './CodeMirrorComposer'
 import {
   computeGhostCompletion,
   extractRecentUserPrompts,
@@ -20,7 +21,7 @@ interface UseComposerGhostParams {
   setSlashQuery: (q: string) => void
   slashCommands: SlashCommand[]
   messages: Message[]
-  textareaRef: RefObject<HTMLTextAreaElement | null>
+  editorRef: RefObject<CodeMirrorComposerHandle | null>
   currentSessionId: number | null
   activeModelId: number | null
   isStreaming: boolean
@@ -38,7 +39,7 @@ export function useComposerGhost({
   setSlashQuery,
   slashCommands,
   messages,
-  textareaRef,
+  editorRef,
   currentSessionId,
   activeModelId,
   isStreaming,
@@ -51,7 +52,6 @@ export function useComposerGhost({
   const [isComposing, setIsComposing] = useState(false)
   const [ghostDismissed, setGhostDismissed] = useState(false)
   const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 })
-  const [textareaScrollTop, setTextareaScrollTop] = useState(0)
   const [idlePrediction, setIdlePrediction] = useState('')
   const predSeqRef = useRef(0)
   const lastPredictedAnchorRef = useRef<string | null>(null)
@@ -92,7 +92,8 @@ export function useComposerGhost({
         slashResults,
         slashSelectedIndex: showSlash ? slashIndex : argIndex,
         activeReference: activeRefSuggestion,
-        recentUserPrompts,
+        // Keep history suggestions quiet on short 2-4 char prefixes so everyday typing isn't noisy.
+        recentUserPrompts: input.trimStart().length >= 5 ? recentUserPrompts : [],
       }),
     [input, selection, isComposing, ghostDismissed, slashCommands, slashResults, showSlash, slashIndex, argIndex, activeRefSuggestion, recentUserPrompts]
   )
@@ -169,14 +170,12 @@ export function useComposerGhost({
     if (cmdMatch) { setShowSlash(true); setSlashQuery(cmdMatch[1]) }
     else { setShowSlash(false); setSlashQuery('') }
     requestAnimationFrame(() => {
-      const ta = textareaRef.current
-      if (ta) { ta.focus(); ta.setSelectionRange(pos, pos) }
+      const ed = editorRef.current
+      if (ed) { ed.focus(); ed.setSelection(pos) }
     })
-  }, [setInput, setRefCursor, setShowSlash, setSlashQuery, textareaRef])
+  }, [setInput, setRefCursor, setShowSlash, setSlashQuery, editorRef])
 
-  const syncCaret = useCallback((ta: HTMLTextAreaElement) => {
-    const start = ta.selectionStart ?? ta.value.length
-    const end = ta.selectionEnd ?? start
+  const syncSelection = useCallback((start: number, end = start) => {
     setRefCursor(start)
     setSelection((prev) => (prev.start === start && prev.end === end ? prev : { start, end }))
   }, [setRefCursor])
@@ -221,8 +220,7 @@ export function useComposerGhost({
     applyComposerText(input + effectiveGhostSuffix + extraSpace)
   }, [effectiveGhostSuffix, ghost, slashResults, slashIndex, input, applyComposerText])
 
-  const handleCompletionKeyDown = useCallback((e: React.KeyboardEvent): boolean => {
-    const el = textareaRef.current
+  const handleCompletionKeyDown = useCallback((e: KeyboardEvent): boolean => {
     if (showSlash && slashResults.length > 0) {
       if (e.key === 'ArrowDown') { e.preventDefault(); setSlashIndex((i) => (i + 1) % slashResults.length); return true }
       if (e.key === 'ArrowUp') { e.preventDefault(); setSlashIndex((i) => (i - 1 + slashResults.length) % slashResults.length); return true }
@@ -253,20 +251,19 @@ export function useComposerGhost({
     }
     if (effectiveGhostSuffix) {
       if (e.key === 'Tab') { e.preventDefault(); acceptGhost(); return true }
-      if (e.key === 'ArrowRight' && el && el.selectionStart === input.length && el.selectionEnd === input.length) { e.preventDefault(); acceptGhost(); return true }
       if (e.key === 'Escape') { setIdlePrediction(''); setGhostDismissed(true); return true }
     }
     return false
-  }, [textareaRef, showSlash, slashResults, slashIndex, input, applyComposerText, handleSlashSelect, setShowSlash, slashArgCandidates, ghostDismissed, argIndex, handleSelectSlashArg, effectiveGhostSuffix, acceptGhost])
+  }, [showSlash, slashResults, slashIndex, input, applyComposerText, handleSlashSelect, setShowSlash, slashArgCandidates, ghostDismissed, argIndex, handleSelectSlashArg, effectiveGhostSuffix, acceptGhost])
 
   return {
     slashIndex, setSlashIndex, slashResults,
     argIndex, setArgIndex, slashArgCandidates,
     isComposing, setIsComposing,
     ghostDismissed, setGhostDismissed,
-    setActiveRefSuggestion, textareaScrollTop, setTextareaScrollTop,
+    setActiveRefSuggestion,
     ghostSuffix: effectiveGhostSuffix,
-    applyComposerText, syncCaret,
+    applyComposerText, syncSelection,
     handleSlashSelect, handleSelectSlashArg,
     handleCompletionKeyDown,
   }

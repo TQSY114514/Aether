@@ -318,12 +318,19 @@ export interface AppState {
   // Pending AskUserQuestion dialogs awaiting a user answer.
   pendingQuestions: { reqId: string; sessionId?: number; messageId?: number; questions: { question: string; header?: string; options: { label: string; description?: string }[] }[] }[]
   resolveQuestion: (reqId: string, answers: { question: string; answer: string }[]) => void
-  // ── Binary Agent Operating Modes (Plan | Act) ───────────────────────────
-  // Canonical 2 modes:
+  // ── Agent Operating Modes (Plan | Act | YOLO) ───────────────────────────
+  // Canonical 3 modes:
   //   'plan' — Read-only exploration & planning; blocks file writes and mutating shell commands, produces session_plan.
-  //   'act'  — Default action mode; workspace reads, edits (with auto pre-write snapshot + inline Diff revert), and test commands run automatically; prompts ONLY on 3 high-risk scenarios.
+  //   'act'  — Default action mode; reads, edits (with auto pre-write snapshot + inline Diff revert), and test commands run automatically; prompts on high-risk ops.
+  //   'yolo' — Unrestricted execution mode; auto-executes all tools and commands without confirmation dialogs (OS wipe & pre-push secret guards remain).
   agentMode: AgentMode
   setAgentMode: (v: AgentMode) => void
+  // Session attention status for sidebar sorting/badges ('unread' = finished in background, 'error' = failed turn).
+  sessionStatusById: Record<number, 'unread' | 'error'>
+  clearSessionStatus: (sessionId: number) => void
+  // Cross-view message jump target (persists across view switches when ChatWindow mounts).
+  pendingJumpTarget: { sessionId: number; messageId: number; query?: string } | null
+  setPendingJumpTarget: (target: { sessionId: number; messageId: number; query?: string } | null) => void
   // Pending permission requests awaiting a user decision (rendered as a dialog).
   permissionRequests: { reqId: string; messageId: number; sessionId: number; name: string; args: unknown; risk: 'safe' | 'dangerous'; impact?: { summary: string; severity: string; affectedFiles: string[]; command?: string } | null }[]
   resolvePermission: (reqId: string, allowed: boolean, remember?: boolean | 'session' | 'remember') => void

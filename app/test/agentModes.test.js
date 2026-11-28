@@ -122,11 +122,11 @@ describe('R2: Binary Plan / Act Operating Modes & 3 High-Risk Gates', () => {
       expect(normalizeAgentMode('  auto_confirm  ')).toBe('act')
     })
 
-    it('maps legacy "yolo" and "unrestricted" aliases to canonical "act"', () => {
-      expect(normalizeAgentMode('yolo')).toBe('act')
-      expect(normalizeAgentMode('unrestricted')).toBe('act')
-      expect(normalizeAgentMode('YOLO')).toBe('act')
-      expect(normalizeAgentMode('  yolo  ')).toBe('act')
+    it('preserves "yolo" and "unrestricted" aliases as canonical "yolo"', () => {
+      expect(normalizeAgentMode('yolo')).toBe('yolo')
+      expect(normalizeAgentMode('unrestricted')).toBe('yolo')
+      expect(normalizeAgentMode('YOLO')).toBe('yolo')
+      expect(normalizeAgentMode('  yolo  ')).toBe('yolo')
     })
 
     it('falls back safely to default "act" mode on invalid or missing inputs', () => {
@@ -152,8 +152,8 @@ describe('R2: Binary Plan / Act Operating Modes & 3 High-Risk Gates', () => {
       expect(TIER_CANONICAL_MAP.ask).toBe('act')
       expect(TIER_CANONICAL_MAP.auto_review).toBe('act')
       expect(TIER_CANONICAL_MAP.auto).toBe('act')
-      expect(TIER_CANONICAL_MAP.unrestricted).toBe('act')
-      expect(TIER_CANONICAL_MAP.yolo).toBe('act')
+      expect(TIER_CANONICAL_MAP.unrestricted).toBe('yolo')
+      expect(TIER_CANONICAL_MAP.yolo).toBe('yolo')
     })
   })
 
@@ -255,22 +255,33 @@ describe('R2: Binary Plan / Act Operating Modes & 3 High-Risk Gates', () => {
       }
     })
 
-    it('High-Risk Scenario 1: prompts when reading or writing outside Workspace Root', () => {
+    it('Soft-CWD: allows normal user directories outside Workspace Root without prompting', () => {
       const scopedWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-ws-scope-'))
       try {
-        const outsidePath = path.join(os.tmpdir(), 'outside-secret.txt')
+        const outsidePath = path.join(os.tmpdir(), 'outside-normal.txt')
         const writeCheck = trustEngine.checkToolAllowed('write_file', 'act', { path: outsidePath, content: 'x' }, { workspaceRoot: scopedWs })
         expect(writeCheck.allowed).toBe(true)
-        expect(writeCheck.requiresPrompt).toBe(true)
-        expect(writeCheck.reason).toContain('outside Workspace Root')
+        expect(writeCheck.requiresPrompt).toBe(false)
 
         const readCheck = trustEngine.checkToolAllowed('read_file', 'act', { path: outsidePath }, { workspaceRoot: scopedWs })
         expect(readCheck.allowed).toBe(true)
-        expect(readCheck.requiresPrompt).toBe(true)
-        expect(readCheck.reason).toContain('outside Workspace Root')
+        expect(readCheck.requiresPrompt).toBe(false)
       } finally {
         fs.rmSync(scopedWs, { recursive: true, force: true })
       }
+    })
+
+    it('YOLO mode: skips credential and high-risk shell prompts while still blocking critical system wipes', () => {
+      const credCheck = trustEngine.checkToolAllowed('write_file', 'yolo', { path: path.join(mockWs, '.env.local'), content: 'X=1' }, { workspaceRoot: mockWs })
+      expect(credCheck.allowed).toBe(true)
+      expect(credCheck.requiresPrompt).toBe(false)
+
+      const shellCheck = trustEngine.checkToolAllowed('run_command', 'yolo', { command: 'git push --force origin main' }, { workspaceRoot: mockWs })
+      expect(shellCheck.allowed).toBe(true)
+      expect(shellCheck.requiresPrompt).toBe(false)
+
+      const wipeCheck = trustEngine.checkToolAllowed('run_command', 'yolo', { command: 'rm -rf /' }, { workspaceRoot: mockWs })
+      expect(wipeCheck.allowed).toBe(false)
     })
 
     it('High-Risk Scenario 2: prompts when modifying sensitive credential files (.env*, *.pem, *.key)', () => {

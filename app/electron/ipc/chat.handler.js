@@ -606,21 +606,47 @@ The user is asking a quick side question about the ongoing conversation.
       if (!targetModelId && session && session.config) {
         try { targetModelId = JSON.parse(session.config)?.modelId } catch {}
       }
+      const isProvEnabled = (p) => Boolean(p) && p.enabled !== 0 && p.enabled !== false
       let model = targetModelId ? db?.getModel?.(targetModelId) : null
+      let provider = model?.provider_id ? db?.getProvider?.(model.provider_id) : null
+      if (model && !isProvEnabled(provider)) {
+        model = null
+        provider = null
+      }
       if (!model && typeof db?.getPrimaryModel === 'function') {
         const primary = db.getPrimaryModel()
-        if (primary) model = db?.getModel?.(primary.id) || primary
+        const cand = primary ? (db?.getModel?.(primary.id) || primary) : null
+        const candProv = cand?.provider_id ? db?.getProvider?.(cand.provider_id) : null
+        if (cand && isProvEnabled(candProv)) {
+          model = cand
+          provider = candProv
+        }
       }
       if (!model && typeof db?.getAllModelsMetadata === 'function') {
         const meta = db.getAllModelsMetadata() || []
-        if (meta[0]) model = db?.getModel?.(meta[0].id) || meta[0]
+        for (const item of meta) {
+          const cand = db?.getModel?.(item.id) || item
+          const candProv = cand?.provider_id ? db?.getProvider?.(cand.provider_id) : null
+          if (cand && isProvEnabled(candProv)) {
+            model = cand
+            provider = candProv
+            break
+          }
+        }
       }
       if (!model && typeof db?.getAllModels === 'function') {
-        model = (db.getAllModels() || [])[0] || null
+        for (const item of (db.getAllModels() || [])) {
+          const candProv = item?.provider_id ? db?.getProvider?.(item.provider_id) : null
+          if (item && isProvEnabled(candProv)) {
+            model = item
+            provider = candProv
+            break
+          }
+        }
       }
       if (!model || !model.provider_id) return { suggestion: '' }
-      const provider = db?.getProvider?.(model.provider_id)
-      if (!provider) return { suggestion: '' }
+      if (!provider) provider = db?.getProvider?.(model.provider_id)
+      if (!isProvEnabled(provider)) return { suggestion: '' }
 
       const prevCtrl = predictAbortControllers.get(sid)
       if (prevCtrl) {

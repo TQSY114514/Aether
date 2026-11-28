@@ -1,5 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, ShieldCheck, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle } from 'lucide-react'
+import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, ShieldCheck, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle, ExternalLink } from 'lucide-react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { cleanDiffLines, countDiffLines } from '@/utils/diff'
@@ -336,6 +336,17 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
           {tool.result != null && tool.latencyMs != null && (
             <span className="text-[10px] font-mono tabular-nums opacity-60" style={{ color: 'var(--text-muted)' }}>{tool.latencyMs < 1000 ? `[${tool.latencyMs}ms]` : `[${(tool.latencyMs/1000).toFixed(1)}s]`}</span>
           )}
+          {typeof cmdArgs.path === 'string' && cmdArgs.path.trim() && ['read_file', 'edit_file', 'write_file', 'list_dir'].includes(tool.name) && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); window.electronAPI?.system?.openPath?.(String(cmdArgs.path).trim()) }}
+              title={t('tool.open_file', '打开文件/目录')}
+              aria-label={t('tool.open_file', '打开文件/目录')}
+              className="p-0.5 rounded hover:bg-[var(--border)]/60 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+            >
+              <ExternalLink size={10.5} />
+            </button>
+          )}
           {running && elapsed != null && (
             <span className="text-[10px] font-mono tabular-nums opacity-60" style={{ color: 'var(--text-muted)' }}>[{(elapsed/1000).toFixed(1)}s]</span>
           )}
@@ -582,34 +593,17 @@ function DiffPreview({
               )
             }
             if (line.startsWith('-')) {
-              return (
-                <div key={i} className="border-l-2 border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-400 px-2 py-0.5 whitespace-pre">
-                  {line}
-                </div>
-              )
+              return <div key={i} className="border-l-2 border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-400 px-2 py-0.5 whitespace-pre">{line}</div>
             }
             if (line.startsWith('@@')) {
-              return (
-                <div key={i} className="text-[10px] text-[var(--accent)] bg-[var(--bg-secondary)] px-2 py-0.5 rounded-[2px] opacity-80 my-0.5 font-semibold whitespace-pre">
-                  {line}
-                </div>
-              )
+              return <div key={i} className="text-[10px] text-[var(--accent)] bg-[var(--bg-secondary)] px-2 py-0.5 rounded-[2px] opacity-80 my-0.5 font-semibold whitespace-pre">{line}</div>
             }
-            return (
-              <div key={i} className="border-l-2 border-transparent px-2 py-0.5 text-[var(--text-secondary)] whitespace-pre">
-                {line || ' '}
-              </div>
-            )
+            return <div key={i} className="border-l-2 border-transparent px-2 py-0.5 text-[var(--text-secondary)] whitespace-pre">{line || ' '}</div>
           })}
         </pre>
       </div>
       {isTruncated && (
-        <button
-          type="button"
-          onClick={() => setShowFull(true)}
-          className="w-full text-[10px] py-1 border-t hover:bg-[var(--border)]/40 transition-colors"
-          style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}
-        >
+        <button type="button" onClick={() => setShowFull(true)} className="w-full text-[10px] py-1 border-t hover:bg-[var(--border)]/40 transition-colors" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>
           {t('diff.expand_all_lines', cleanLines.length)}
         </button>
       )}
@@ -624,9 +618,7 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
   const [open, setOpen] = useState(false)
   return (
     <div className="rounded-[2px] border overflow-hidden" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)' }}>
-      <button onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[var(--border)] transition-colors"
-        style={{ backgroundColor: 'var(--bg-secondary)' }}>
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[var(--border)] transition-colors" style={{ backgroundColor: 'var(--bg-secondary)' }}>
         <FileText size={11} style={{ color: 'var(--text-muted)' }} />
         <span className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
           {t('tool.after_snapshot', '执行后快照')}: {snapshot.path.split('/').pop()?.split('\\').pop()}
@@ -637,8 +629,7 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
         {open ? <ChevronDown size={10} style={{ color: 'var(--text-muted)' }} /> : <ChevronRight size={10} style={{ color: 'var(--text-muted)' }} />}
       </button>
       {open && (
-        <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed"
-          style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>
+        <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>
           {snapshot.content.slice(0, 4000)}{snapshot.truncated ? '\n\n[… content truncated …]' : ''}
         </pre>
       )}

@@ -164,14 +164,48 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
       return { ok: true, buf, mime: dataMatch[1].toLowerCase() }
     }
     if (/^https?:\/\//i.test(s)) {
-      const res = await fetch(s, { signal: AbortSignal.timeout(10000) })
-      if (!res.ok) return { ok: false, error: `HTTP ${res.status}` }
-      const len = Number(res.headers.get('content-length') || 0)
-      if (len > MAX_IMAGE_BYTES) return { ok: false, error: 'remote image too large' }
-      const buf = Buffer.from(await res.arrayBuffer())
-      if (buf.length === 0 || buf.length > MAX_IMAGE_BYTES) return { ok: false, error: 'empty or oversized remote image' }
-      const ct = (res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase()
-      return { ok: true, buf, mime: ct.startsWith('image/') ? ct : 'image/png' }
+      const ctrl = new AbortController()
+      const timer = setTimeout(() => { try { ctrl.abort() } catch {} }, 10000)
+      if (typeof timer.unref === 'function') timer.unref()
+      try {
+        const res = await fetch(s, { signal: ctrl.signal })
+        if (!res.ok) return { ok: false, error: `HTTP ${res.status}` }
+        const len = Number(res.headers.get('content-length') || 0)
+        if (len > MAX_IMAGE_BYTES) {
+          try { ctrl.abort() } catch {}
+          return { ok: false, error: 'remote image too large' }
+        }
+        const chunks = []
+        let totalBytes = 0
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader()
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            const byteLen = value ? (value.byteLength ?? value.length ?? 0) : 0
+            totalBytes += byteLen
+            if (totalBytes > MAX_IMAGE_BYTES) {
+              try { await reader.cancel() } catch {}
+              try { ctrl.abort() } catch {}
+              return { ok: false, error: 'remote image too large' }
+            }
+            if (byteLen > 0) {
+              chunks.push(Buffer.from(value.buffer, value.byteOffset, byteLen))
+            }
+          }
+        } else {
+          const ab = await res.arrayBuffer()
+          if (ab.byteLength > MAX_IMAGE_BYTES) return { ok: false, error: 'remote image too large' }
+          if (ab.byteLength > 0) chunks.push(Buffer.from(ab))
+          totalBytes = ab.byteLength
+        }
+        if (totalBytes === 0) return { ok: false, error: 'empty or oversized remote image' }
+        const buf = Buffer.concat(chunks, totalBytes)
+        const ct = (res.headers.get('content-type') || 'image/png').split(';')[0].trim().toLowerCase()
+        return { ok: true, buf, mime: ct.startsWith('image/') ? ct : 'image/png' }
+      } finally {
+        clearTimeout(timer)
+      }
     }
     const localRes = resolveLocalImagePath(s)
     if (!localRes.ok) return localRes

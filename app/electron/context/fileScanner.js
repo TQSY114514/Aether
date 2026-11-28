@@ -5,6 +5,7 @@
 // ───────────────────────────────────────────────────────────────────────────
 
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
 
 const DEFAULT_IGNORE = [
@@ -15,9 +16,29 @@ const MAX_FILES = 20000
 const MAX_FILE_BYTES = 512 * 1024 // skip files > 512KB (binary/large assets)
 const DEFAULT_CACHE_TTL_MS = 8000
 const STAT_BATCH_SIZE = 32
-const DIR_CONCURRENCY = 6
+const DIR_CONCURRENCY = 8
+const MAX_SCAN_DEPTH = 20
 const MAX_CACHE_ENTRIES = 24
 const MAX_DIR_MTIME_CHECKS = 128
+
+function isGuardedRootDir(rootDir) {
+  if (!rootDir) return true
+  const resolved = path.resolve(String(rootDir))
+  const norm = process.platform === 'win32' ? resolved.toLowerCase() : resolved
+  const parsedRoot = path.parse(resolved).root
+  const normRoot = process.platform === 'win32' ? parsedRoot.toLowerCase() : parsedRoot
+  if (norm === normRoot) return true
+  try {
+    const home = path.resolve(os.homedir())
+    const normHome = process.platform === 'win32' ? home.toLowerCase() : home
+    if (norm === normHome) return true
+  } catch {}
+  try {
+    const { isDangerousRoot, isSystemCriticalDir } = require('../tools/sandbox')
+    if (isDangerousRoot(resolved) || isSystemCriticalDir(resolved)) return true
+  } catch {}
+  return false
+}
 
 const _scanCache = new Map()
 const _inFlightScans = new Map()
@@ -65,9 +86,11 @@ async function _areDirMtimesUnchanged(dirMtimes) {
  * @returns {Promise<{ relPath: string, absPath: string, size: number, ext: string, modified: number }[]>}
  */
 async function scanWorkspace(rootDir, options = {}) {
+  if (!options.allowRoot && isGuardedRootDir(rootDir)) return []
   const ignoreList = options.ignore || DEFAULT_IGNORE
   const ignore = new Set(ignoreList)
   const maxFiles = options.maxFiles || MAX_FILES
+  const maxDepth = Number.isFinite(options.maxDepth) ? options.maxDepth : MAX_SCAN_DEPTH
   const ttlMs = options.noCache ? 0 : (Number.isFinite(options.cacheTtlMs) ? options.cacheTtlMs : DEFAULT_CACHE_TTL_MS)
   const cacheKey = _makeCacheKey(rootDir, maxFiles, ignoreList)
 
@@ -96,9 +119,11 @@ async function scanWorkspace(rootDir, options = {}) {
   const runScan = async () => {
     const results = []
     const dirMtimes = []
+    const dirQueue = [{ dir: rootDir, depth: 0 }]
+    let activeWorkers = 0
 
-    async function walk(dir) {
-      if (results.length >= maxFiles) return
+    const processDir = async (dir, depth) => {
+      if (results.length >= maxFiles || depth > maxDepth) return
       let entries
       try {
         if (dirMtimes.length < MAX_DIR_MTIME_CHECKS) {
@@ -142,13 +167,38 @@ async function scanWorkspace(rootDir, options = {}) {
         }
       }
 
-      // Bounded parallel subdir traversal, stopping early once maxFiles is met.
-      for (let i = 0; i < subDirs.length && results.length < maxFiles; i += DIR_CONCURRENCY) {
-        await Promise.all(subDirs.slice(i, i + DIR_CONCURRENCY).map((d) => walk(d)))
+      if (results.length < maxFiles && depth < maxDepth) {
+        for (const sub of subDirs) {
+          dirQueue.push({ dir: sub, depth: depth + 1 })
+        }
       }
     }
 
-    await walk(rootDir)
+    // Shared bounded-concurrency dispatcher across the entire walk so subdirectories
+    // fan out up to DIR_CONCURRENCY without recursive multiplication or premature exit.
+    await new Promise((resolveAll) => {
+      const pump = () => {
+        if (results.length >= maxFiles) {
+          dirQueue.length = 0
+        }
+        while (activeWorkers < DIR_CONCURRENCY && dirQueue.length > 0 && results.length < maxFiles) {
+          const next = dirQueue.shift()
+          if (!next) break
+          activeWorkers++
+          processDir(next.dir, next.depth)
+            .catch(() => {})
+            .finally(() => {
+              activeWorkers--
+              pump()
+            })
+        }
+        if (activeWorkers === 0 && (dirQueue.length === 0 || results.length >= maxFiles)) {
+          resolveAll()
+        }
+      }
+      pump()
+    })
+
     if (ttlMs > 0) {
       if (_scanCache.size >= MAX_CACHE_ENTRIES) {
         const oldest = _scanCache.keys().next().value
@@ -173,6 +223,7 @@ module.exports = {
   scanWorkspace,
   clearScanCache,
   invalidateScanCache,
+  isGuardedRootDir,
   MAX_FILES,
   DEFAULT_IGNORE,
   DEFAULT_CACHE_TTL_MS,

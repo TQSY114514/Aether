@@ -16,7 +16,7 @@
 const fs = require('fs')
 const path = require('path')
 const { execSync, execFile } = require('child_process')
-const { scanWorkspace } = require('./fileScanner')
+const { scanWorkspace, isGuardedRootDir } = require('./fileScanner')
 const { extractFile } = require('./symbolExtractor')
 
 // Module-level cache: rootDir → { map, mtime, fileCache: Map<absPath, { mtime, extraction }> }
@@ -145,6 +145,18 @@ function buildFileTree(files, rootDir, extractionByAbs) {
  * @returns {{ rootDir: string, tree: object, files: Array<object>, stats: object, generatedAt: number }}
  */
 async function generateRepoMap(rootDir, options = {}) {
+  if (!options.allowRoot && typeof isGuardedRootDir === 'function' && isGuardedRootDir(rootDir)) {
+    return {
+      rootDir,
+      tree: { name: path.basename(String(rootDir || '')), type: 'dir', children: [] },
+      files: [],
+      gitChanged: [],
+      stats: { totalFiles: 0, indexedFiles: 0 },
+      inDegreeMap: new Map(),
+      pageRankMap: new Map(),
+      generatedAt: Date.now(),
+    }
+  }
   const maxAgeMs = Number(options.maxAgeMs) || 0
   const cachedEntry = _cache.get(rootDir)
   if (!options.force && cachedEntry?.map && maxAgeMs > 0 && (Date.now() - (cachedEntry.map.generatedAt || 0)) < maxAgeMs) {
@@ -155,7 +167,7 @@ async function generateRepoMap(rootDir, options = {}) {
     if (cached) return cached
   }
 
-  const files = await scanWorkspace(rootDir)
+  const files = await scanWorkspace(rootDir, { noCache: true })
   const entry = ensureEntry(rootDir)
   const currentAbs = new Set(files.map(f => f.absPath))
 
@@ -470,7 +482,7 @@ async function isIndexStale(rootDir) {
   const git = await getChangedFilesAsync(rootDir)
   if (git && git.changed.size === 0 && git.deleted.size === 0) return false
   try {
-    const files = await scanWorkspace(rootDir)
+    const files = await scanWorkspace(rootDir, { noCache: true })
     if (files.length === 0 && entry.map.files.length === 0) return false
     const newest = files.reduce((max, f) => Math.max(max, f.modified), 0)
     return newest > entry.mtime

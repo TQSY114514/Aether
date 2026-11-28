@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useStore } from '@/store'
 import { cn } from '@/lib/utils'
 import InputReference from '@/components/chat/InputReference'
-import { Send, Square, Paperclip, Zap, Leaf, MessageSquareDashed, ListPlus, Folder, FolderOpen, ExternalLink } from 'lucide-react'
+import { Send, Square, Paperclip, Zap, MessageSquareDashed, ListPlus } from 'lucide-react'
 import AgentTaskDeck from './AgentTaskDeck'
 import QueueDock from './QueueDock'
 import QuestionDialog from './QuestionDialog'
@@ -23,7 +23,7 @@ import EffortControl from './input/EffortControl'
 import AgentModeSelector from './input/AgentModeSelector'
 import StreamingStatusBar from './input/StreamingStatusBar'
 import SlashCommandMenu from './input/SlashCommandMenu'
-import GhostTextMirror from './input/GhostTextMirror'
+import CodeMirrorComposer, { type CodeMirrorComposerHandle } from './input/CodeMirrorComposer'
 import { useComposerGhost } from './input/useComposerGhost'
 import AttachmentBar, { type PendingAttachment, type Snippet, SENSITIVE_FILE_PATTERN } from './input/AttachmentBar'
 
@@ -92,7 +92,7 @@ export default function ChatInput() {
   const [fileError, setFileError] = useState<string | null>(null)
   const [stoppedHint, setStoppedHint] = useState(false)
   const [dragOver, setDragOver] = useState(false)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const editorRef = useRef<CodeMirrorComposerHandle>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const dropZoneRef = useRef<HTMLDivElement>(null)
 
@@ -104,7 +104,7 @@ export default function ChatInput() {
     thinkingEnabled, setThinkingEnabled,
     providers, allModels, saveSessionConfig, queuedMessages,
     modelSuggestion, agentMode, setAgentMode, sessionConfigs, scores,
-    loopingSessions, btwOpen, toggleBtw, sessions, setSessionCwd,
+    loopingSessions, btwOpen, toggleBtw,
     personas, workspaceSoul, defaultPersonaId, messages,
   } = useStore(useShallow((s) => ({
     sendMessage: s.sendMessage, enqueueMessage: s.enqueueMessage,
@@ -122,8 +122,6 @@ export default function ChatInput() {
     loopingSessions: s.loopingSessions,
     btwOpen: s.btwOpen,
     toggleBtw: s.toggleBtw,
-    sessions: s.sessions,
-    setSessionCwd: s.setSessionCwd,
     personas: s.personas,
     workspaceSoul: s.workspaceSoul,
     defaultPersonaId: s.defaultPersonaId,
@@ -139,33 +137,6 @@ export default function ChatInput() {
 
   const isArenaRunning = chatMode === 'arena' && isStreaming
   const isLooping = isStreaming && loopingSessions.has(currentSessionId ?? -1)
-  const currentSession = useMemo(() => sessions.find((s) => s.id === currentSessionId), [sessions, currentSessionId])
-  const activeCwd = currentSession?.cwd || (currentSessionId ? sessionConfigs[currentSessionId]?.workspace : null) || ''
-
-  const handlePickCwd = useCallback(async () => {
-    try {
-      const picked = await window.electronAPI?.system?.pickDirectory?.()
-      if (picked && currentSessionId) {
-        await setSessionCwd(picked)
-      }
-    } catch {}
-  }, [currentSessionId, setSessionCwd])
-
-  const handleOpenCwd = useCallback(() => {
-    if (activeCwd) {
-      window.electronAPI?.system?.openPath?.(activeCwd)
-    }
-  }, [activeCwd])
-
-  // Rotating placeholder hints when idle
-  const [hintIndex, setHintIndex] = useState(0)
-  useEffect(() => {
-    if (chatMode === 'arena' || isStreaming || isLooping || input.trim()) return
-    const timer = setInterval(() => {
-      setHintIndex((prev) => (prev + 1) % 3)
-    }, 6000)
-    return () => clearInterval(timer)
-  }, [chatMode, isStreaming, isLooping, input])
 
   // Listen for stop generation event to show stopped hint even after unmount of StreamingStatusBar
   useEffect(() => {
@@ -182,10 +153,8 @@ export default function ChatInput() {
     if (chatMode === 'arena') return t('chat.arena.placeholder')
     if (isLooping) return t('inject.placeholder')
     if (isStreaming) return t('inject.steer_placeholder')
-    if (hintIndex === 1) return t('empty.hint.slash', '输入 / 唤起快捷指令与预设任务…')
-    if (hintIndex === 2) return t('empty.hint.at', '输入 @ 关联项目文件、代码符号或知识库…')
     return t('chat.placeholder')
-  }, [chatMode, isStreaming, isLooping, hintIndex])
+  }, [chatMode, isStreaming, isLooping])
 
   const activeModelId = useMemo(() => {
     if (currentSessionId) {
@@ -250,7 +219,10 @@ export default function ChatInput() {
     const onEditLast = (e: Event) => {
       const { content } = (e as CustomEvent).detail
       setInput(content)
-      textareaRef.current?.focus()
+      requestAnimationFrame(() => {
+        editorRef.current?.focus()
+        editorRef.current?.setSelection(content.length)
+      })
     }
     const onQuoteMessage = (e: Event) => {
       const { content: quoted } = (e as CustomEvent<{ content?: string }>).detail || {}
@@ -261,15 +233,12 @@ export default function ChatInput() {
         .join('\n')
       setInput((prev) => {
         const trimmedPrev = prev.trimStart()
-        return trimmedPrev ? `${quoteBlock}\n\n${trimmedPrev}` : `${quoteBlock}\n\n`
-      })
-      requestAnimationFrame(() => {
-        const el = textareaRef.current
-        if (el) {
-          el.focus()
-          const len = el.value.length
-          el.setSelectionRange(len, len)
-        }
+        const next = trimmedPrev ? `${quoteBlock}\n\n${trimmedPrev}` : `${quoteBlock}\n\n`
+        requestAnimationFrame(() => {
+          editorRef.current?.focus()
+          editorRef.current?.setSelection(next.length)
+        })
+        return next
       })
     }
     window.addEventListener('aether:edit-last-user', onEditLast)
@@ -306,8 +275,8 @@ export default function ChatInput() {
     argIndex, setArgIndex, slashArgCandidates,
     isComposing, setIsComposing,
     ghostDismissed,
-    setActiveRefSuggestion, textareaScrollTop, setTextareaScrollTop,
-    ghostSuffix, applyComposerText, syncCaret,
+    setActiveRefSuggestion,
+    ghostSuffix, applyComposerText, syncSelection,
     handleSlashSelect, handleSelectSlashArg,
     handleCompletionKeyDown,
   } = useComposerGhost({
@@ -320,7 +289,7 @@ export default function ChatInput() {
     setSlashQuery,
     slashCommands,
     messages,
-    textareaRef,
+    editorRef,
     currentSessionId,
     activeModelId,
     isStreaming,
@@ -434,9 +403,9 @@ export default function ChatInput() {
     e.target.value = ''
   }
 
-  const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
-    const items = Array.from(e.clipboardData.items || [])
-    const files = Array.from(e.clipboardData.files || [])
+  const handlePaste = (e: ClipboardEvent) => {
+    const items = Array.from(e.clipboardData?.items || [])
+    const files = Array.from(e.clipboardData?.files || [])
     const imageFiles: File[] = []
     for (const item of items) {
       if (item.kind === 'file' && item.type.startsWith('image/')) {
@@ -476,7 +445,7 @@ export default function ChatInput() {
       return
     }
 
-    const text = e.clipboardData.getData('text')
+    const text = e.clipboardData?.getData('text')
     if (!text) return
     const lines = text.split('\n').length
     if (lines < PASTE_COLLAPSE_LINES && text.length < PASTE_COLLAPSE_CHARS) return
@@ -485,11 +454,9 @@ export default function ChatInput() {
     setSnippets(prev => [...prev, { id: Date.now() + Math.random(), content: text, preview: preview + (text.length > 40 ? '…' : '') }])
   }
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const val = e.target.value
-    const pos = e.target.selectionStart ?? val.length
+  const handleComposerChange = useCallback((val: string, pos: number) => {
     applyComposerText(val, pos)
-  }
+  }, [applyComposerText])
 
   const handleReferenceSelect = ({ prefix, replacement }: { prefix: string; query: string; replacement: string }) => {
     const before = input.slice(0, refCursor)
@@ -514,36 +481,33 @@ export default function ChatInput() {
     return () => window.removeEventListener('aether:open-file', onOpenFile)
   }, [input, refCursor, applyComposerText])
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent?.isComposing || e.keyCode === 229 || isComposing) return
-    const el = textareaRef.current
-    if (handleCompletionKeyDown(e)) return
+  const handleKeyDown = (e: KeyboardEvent): boolean => {
+    if (e.isComposing || e.keyCode === 229 || isComposing) return false
+    if (handleCompletionKeyDown(e)) return true
+    const ed = editorRef.current
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
       const key = e.key.toLowerCase()
-      if (key === 'u' && el) {
+      if (key === 'u' && ed) {
         e.preventDefault()
-        const v = el.value
-        const pos = el.selectionStart
+        const v = ed.getValue()
+        const pos = ed.getSelection().start
         const lineStart = v.lastIndexOf('\n', pos - 1) + 1
-        el.value = v.slice(0, lineStart) + v.slice(pos)
-        el.selectionStart = el.selectionEnd = lineStart
-        setInput(el.value)
-        return
+        applyComposerText(v.slice(0, lineStart) + v.slice(pos), lineStart)
+        return true
       }
-      if (key === 'enter') { e.preventDefault(); handleSubmit(); return }
-      if (key === 'a' || key === 'k' || key === 'z') return
+      if (key === 'enter') { e.preventDefault(); handleSubmit(); return true }
+      if (key === 'a' || key === 'k' || key === 'z') return false
       if (key === 'e') {
         e.preventDefault()
         useStore.getState().editLastUserMessage()
-        return
+        return true
       }
     }
     if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'c') {
       e.preventDefault()
-      const textarea = textareaRef.current
-      if (!textarea) return
-      const val = textarea.value
-      const pos = textarea.selectionStart
+      if (!ed) return true
+      const val = ed.getValue()
+      const pos = ed.getSelection().start
       const before = val.slice(0, pos)
       const after = val.slice(pos)
       const codeBlockMatch = before.match(/```[\s\S]*?$/)
@@ -554,21 +518,16 @@ export default function ChatInput() {
         const codeContent = val.slice(start, end)
         try { navigator.clipboard?.writeText(codeContent) } catch {}
       }
-      return
+      return true
     }
-    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) { e.preventDefault(); handleSubmit() }
+    if (e.key === 'Enter' && !e.shiftKey && !e.ctrlKey && !e.metaKey) {
+      e.preventDefault()
+      handleSubmit()
+      return true
+    }
     if (e.key === 'Escape') setShowSlash(false)
+    return false
   }
-
-  useEffect(() => {
-    const el = textareaRef.current
-    if (!el) return
-    const rafId = requestAnimationFrame(() => {
-      el.style.height = 'auto'
-      el.style.height = Math.min(el.scrollHeight, 200) + 'px'
-    })
-    return () => cancelAnimationFrame(rafId)
-  }, [input])
 
   const handleEditQueuedInComposer = async (item: QueuedMessageItem) => {
     if ((input.trim() && input.trim() !== item.content) || pending.length > 0 || snippets.length > 0) {
@@ -582,7 +541,10 @@ export default function ChatInput() {
     setInput(item.content)
     setPending(item.attachments ? [...item.attachments] : [])
     setSnippets(item.snippets ? [...item.snippets] : [])
-    setTimeout(() => textareaRef.current?.focus(), 50)
+    setTimeout(() => {
+      editorRef.current?.focus()
+      editorRef.current?.setSelection(item.content.length)
+    }, 50)
     return true
   }
 
@@ -620,8 +582,6 @@ export default function ChatInput() {
 
         {/* Unified Floating Composer Card */}
         <div
-          data-cwd={activeCwd || undefined}
-          title={activeCwd ? undefined : undefined}
           className={cn(
             'relative flex flex-col rounded-[10px] border px-3.5 pt-2.5 pb-2 transition-colors input-ring',
             dragOver && 'border-[var(--accent)] ring-1 ring-[var(--accent)]'
@@ -655,31 +615,17 @@ export default function ChatInput() {
           <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
 
           <div className="relative w-full">
-            <GhostTextMirror
+            <CodeMirrorComposer
+              ref={editorRef}
               value={input}
               ghostSuffix={ghostSuffix}
-              scrollTop={textareaScrollTop}
-            />
-            <textarea
-              ref={textareaRef}
-              value={input}
-              onChange={handleInputChange}
-              onSelect={(e) => syncCaret(e.target as HTMLTextAreaElement)}
-              onClick={(e) => syncCaret(e.target as HTMLTextAreaElement)}
-              onKeyUp={(e) => syncCaret(e.target as HTMLTextAreaElement)}
-              onScroll={(e) => setTextareaScrollTop((e.target as HTMLTextAreaElement).scrollTop)}
-              onCompositionStart={() => setIsComposing(true)}
-              onCompositionEnd={(e) => {
-                setIsComposing(false)
-                syncCaret(e.target as HTMLTextAreaElement)
-              }}
+              placeholder={currentPlaceholder}
+              disabled={isArenaRunning}
+              onChange={handleComposerChange}
+              onCursorChange={syncSelection}
+              onCompositionStateChange={setIsComposing}
               onKeyDown={handleKeyDown}
               onPaste={handlePaste}
-              placeholder={ghostSuffix ? '' : currentPlaceholder}
-              rows={1}
-              className="relative z-[1] w-full bg-transparent resize-none outline-none text-[13.5px] leading-[1.6] tracking-[-0.005em] py-0.5 max-h-[200px]"
-              style={{ color: 'var(--text-primary)' }}
-              disabled={isArenaRunning}
             />
           </div>
 

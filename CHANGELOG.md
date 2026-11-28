@@ -6,6 +6,10 @@ All notable changes to AetherAI are documented here.
 
 ### Added
 
+- **YOLO Mode & Soft-CWD (Unjail Workspace) Runtime (`Plan / Act / YOLO`):**
+  - `toolLoopUtils.js` 保留 `'yolo'` / `'unrestricted'` 为独立的 `'yolo'` 规范模式，`trustEngine.js`、`toolLoop.js` 与 `permissions.js` 支持显式选择 `YOLO` 后免弹窗高速执行，同时保留系统盘擦除拦截、系统关键目录保护与 `prePushGuard` 密钥扫描。
+  - 移除 `outside_workspace` 弹窗拦截，在 `sandbox.js` / `registry.js` 落地 Soft-CWD：工作区路径作为起始上下文提示，常规用户目录可无缝读写与切换，同时严格保持 `isDangerousRoot` / `isSystemCriticalDir` / `hasUnsafeWindowsPrefix` / `isSensitivePath` / `hasDangerousExtension` / `isReparsePoint` 守卫，并为 `fileScanner.js` / `repoMap.js` 增加盘符根与 `~` 目录遍历熔断。
+
 - **Composer Ghost Text, Tab Completion & Idle Prompt Prediction (输入灰字提示与 Tab 补全):**
   - 新增 `GhostTextMirror` 与 `ghostCompletion` 引擎：支持斜杠命令后缀补全、`/mode`/`/effort`/`/role` 离散参数链式补全、`@`/`#`/`!` 引用后缀预览以及当前会话历史用户消息前缀灰字复现；严格防抖竞态与中文 IME `isComposing` 保护，`Tab` / 文末 `ArrowRight` 一键采纳。
   - 新增默认关闭的 `composer.nextPromptPrediction` Feature Flag 与 `chat:predict-next` IPC：开启后在助手回复完成且输入框为空时异步预测下一轮建议提示。
@@ -16,8 +20,9 @@ All notable changes to AetherAI are documented here.
 
 ### Fixed & Hardened
 
-- **Send-Path Freeze & Core Runtime Performance (发送卡顿与主进程性能根治):**
-  - 消除每次 `chat:send` 的主线程 DPAPI 密钥解密风暴（新增有界解密缓存与非解密元数据查询），移除阻塞首字的 `autoMemory.recall` 同步等待与并发抢占，异步化 `codeUnderstanding` / `repoMap` / `checkpoints` Git 快照与 `fileScanner` 并发控制，并阻断 `ChatPage` 60fps 级联重绘。
+- **Send-Path Freeze, Runner-Up Review & Core Runtime Hardening (发送/主进程卡顿与 PR #143 审查修复):**
+  - 消除每次 `chat:send` 的主线程 DPAPI 密钥解密风暴（新增有界解密缓存与非解密元数据查询），移除阻塞首字的 `autoMemory.recall` 同步等待与并发抢占，异步化 `codeUnderstanding` / `repoMap` / `checkpoints` Git 快照、`main.js` 静态资源服务、`backgroundReview` 文件读取及 `fileScanner` 全局并发信号量控制；为 `chat:tool-stream` 增加 50ms leading 批处理，将 `mcpManager.connectAll` 改为并行连接，并在 `shadowGit.js` 合并配置写入与批量 `ls-files` 探测。
+  - 修复 `database.getRunnerUpModel` 将 embedding / reranker / whisper / tts / dall-e 等非对话模型误选为第二名复核模型的缺陷，并为 `toolLoop` 复核请求增加 8s 超时 `AbortController`；修复 `system.handler.js` 远程图片抓取改用流式字节计数越界即断、`readFileSliced` 单行 >64KB 与超长行内存边界、`getMemories`/`getMemoriesScoped` 参数化 `LIMIT ?`、`chat:predict-next` 跳过禁用 Provider、`compaction` `force=true` 严格预算裁剪、POSIX 进程组 `detached` 清理与 `runCommandStreaming` 超时兜底结算。
   - 新增 SQLite 复合索引、`db.startup_backfill_v1` 冷启动整理去重标记与 `knowledgeGraph.searchGraph` 有界查询；`checkpointManager` 改按步数/Token 增量保存。
 - **Agent Protocol, Tool & Compaction Reliability (协议、工具与压缩可靠性修复):**
   - 修复 `anthropicAdapter` 多工具并发结果未合并进单条 `user` 消息导致的 400 报错；修复 `read_file` 先截断 64KB 再切片导致的后半段不可读及 UTF-8 跨块截裂问题；为 `run_command` 绑定 `AbortSignal` 秒级 `killTree` 并标记超时 `noRetry`。

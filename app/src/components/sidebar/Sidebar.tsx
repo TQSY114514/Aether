@@ -2,7 +2,7 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useStore } from '@/store'
 import { useUI } from '@/components/ui/feedback'
-import { MessageSquare, Plus, Settings, ChevronLeft, Trash2, Search, Pin, Download, Loader2, TerminalSquare, PanelLeft, FlaskConical, Folder, FileText } from 'lucide-react'
+import { MessageSquare, Plus, Settings, ChevronLeft, Trash2, Search, Pin, Download, Loader2, TerminalSquare, PanelLeft, FlaskConical, FileText } from 'lucide-react'
 import type { Session } from '@/types'
 import { t } from '@/utils/i18n'
 import { stripChannelMarkers } from '@/utils/markdown'
@@ -12,14 +12,6 @@ import SidebarSessionRow from './SidebarSessionRow'
 
 
 const PLACEHOLDER_TITLES = new Set(['新会话', '新对话', 'New Chat'])
-
-function getDirTag(cwd: string | null | undefined): string {
-  if (!cwd) return ''
-  const clean = String(cwd).replace(/[\\/]+$/, '')
-  if (!clean) return cwd
-  const parts = clean.split(/[\\/]/).filter(Boolean)
-  return parts[parts.length - 1] || clean
-}
 
 function relativeTime(iso: string | undefined): string {
   if (!iso) return ''
@@ -37,14 +29,23 @@ function relativeTime(iso: string | undefined): string {
   return new Date(then).toLocaleDateString([], { month: 'numeric', day: 'numeric' })
 }
 
-function getSessionGroups(sessions: Session[], needsInputIds: Set<number>) {
+type SidebarGroupKind = 'needs_input' | 'running' | 'attention'
+
+function getSessionGroups(
+  sessions: Session[],
+  needsInputIds: Set<number>,
+  streamingIds: Set<number>,
+  sessionStatusById: Record<number, 'unread' | 'error'>
+) {
   const now = Date.now()
   const todayStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate()).getTime()
   const yesterdayStart = todayStart - 86400000
   const weekStart = todayStart - 7 * 86400000
   const needsInput: Session[] = []
+  const running: Session[] = []
+  const attention: Session[] = []
   const pinned: Session[] = []
-  const groups: { label: string; sessions: Session[]; count: number; kind?: 'needs_input' }[] = [
+  const groups: { label: string; sessions: Session[]; count: number; kind?: SidebarGroupKind }[] = [
     { label: t('sidebar.group.today'), sessions: [], count: 0 },
     { label: t('sidebar.group.yesterday'), sessions: [], count: 0 },
     { label: t('sidebar.group.week'), sessions: [], count: 0 },
@@ -52,6 +53,9 @@ function getSessionGroups(sessions: Session[], needsInputIds: Set<number>) {
   ]
   for (const s of sessions) {
     if (needsInputIds.has(s.id)) { needsInput.push(s); continue }
+    if (streamingIds.has(s.id)) { running.push(s); continue }
+    const st = sessionStatusById[s.id]
+    if (st === 'error' || st === 'unread') { attention.push(s); continue }
     if (s.pinned) { pinned.push(s); continue }
     const raw = s.updated_at || s.created_at || ''
     const iso = raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z'
@@ -61,11 +65,24 @@ function getSessionGroups(sessions: Session[], needsInputIds: Set<number>) {
     if (date >= weekStart) { groups[2].sessions.push(s); groups[2].count++; continue }
     groups[3].sessions.push(s); groups[3].count++
   }
-  // Needs Input first (highest attention priority), then Pinned, then date groups.
-  const result: { label: string; sessions: Session[]; count: number; kind?: 'needs_input' }[] = []
+  // Priority: Needs Input -> Running -> Unread/Error -> Pinned -> Date buckets.
+  const result: { label: string; sessions: Session[]; count: number; kind?: SidebarGroupKind }[] = []
   if (needsInput.length > 0) {
     needsInput.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
     result.push({ label: t('sidebar.group.needs_input'), sessions: needsInput, count: needsInput.length, kind: 'needs_input' })
+  }
+  if (running.length > 0) {
+    running.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+    result.push({ label: t('sidebar.group.running', '运行中'), sessions: running, count: running.length, kind: 'running' })
+  }
+  if (attention.length > 0) {
+    attention.sort((a, b) => {
+      const aErr = sessionStatusById[a.id] === 'error' ? 1 : 0
+      const bErr = sessionStatusById[b.id] === 'error' ? 1 : 0
+      if (aErr !== bErr) return bErr - aErr
+      return (b.updated_at || '').localeCompare(a.updated_at || '')
+    })
+    result.push({ label: t('sidebar.group.attention', '待查看'), sessions: attention, count: attention.length, kind: 'attention' })
   }
   if (pinned.length > 0) {
     pinned.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
@@ -83,6 +100,7 @@ export default function Sidebar() {
   const language = useStore((s) => s.language)
   const pendingQuestions = useStore((s) => s.pendingQuestions)
   const permissionRequests = useStore((s) => s.permissionRequests)
+  const sessionStatusById = useStore((s) => s.sessionStatusById)
   const activeStreamingIds = useStore((s) => {
     const keys = Object.keys(s.streamingBySession)
     return keys.length > 0 ? keys.filter(id => Boolean(s.streamingBySession[Number(id)])).join(',') : ''
@@ -99,9 +117,18 @@ export default function Sidebar() {
   const [renamingId, setRenamingId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [cwdFilter, setCwdFilter] = useState<string | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; session: Session } | null>(null)
   const lowerQuery = searchQuery.toLowerCase()
+
+  const streamingIdSet = useMemo(() => {
+    const set = new Set<number>()
+    if (!activeStreamingIds) return set
+    for (const part of activeStreamingIds.split(',')) {
+      const n = Number(part)
+      if (Number.isFinite(n) && n > 0) set.add(n)
+    }
+    return set
+  }, [activeStreamingIds])
 
   const needsInputIds = useMemo(() => {
     const ids = new Set<number>()
@@ -116,57 +143,28 @@ export default function Sidebar() {
 
   const visibleSessions = useMemo(() => {
     // Show sessions that have had at least one message or active state.
-    const streamingSet = new Set(activeStreamingIds ? activeStreamingIds.split(',') : [])
     return sessions.filter(
       (s) =>
         s.last_message ||
         (s.title && !PLACEHOLDER_TITLES.has(s.title)) ||
-        streamingSet.has(String(s.id)) ||
-        needsInputIds.has(s.id)
+        streamingIdSet.has(s.id) ||
+        needsInputIds.has(s.id) ||
+        Boolean(sessionStatusById[s.id])
     )
-  }, [sessions, activeStreamingIds, needsInputIds])
-
-  const cwdOptions = useMemo(() => {
-    const isWin = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)
-    const map = new Map<string, { cwd: string; label: string; count: number }>()
-    for (const s of visibleSessions) {
-      if (!s.cwd) continue
-      const raw = s.cwd.replace(/[\\/]+$/, '')
-      if (!raw) continue
-      const key = isWin ? raw.toLowerCase() : raw
-      const existing = map.get(key)
-      if (existing) {
-        existing.count += 1
-      } else {
-        map.set(key, { cwd: key, label: getDirTag(s.cwd), count: 1 })
-      }
-    }
-    return Array.from(map.values())
-  }, [visibleSessions])
-
-  useEffect(() => {
-    if (cwdFilter && !cwdOptions.some((o) => o.cwd === cwdFilter)) {
-      setCwdFilter(null)
-    }
-  }, [cwdFilter, cwdOptions])
+  }, [sessions, streamingIdSet, needsInputIds, sessionStatusById])
 
   const filteredSessions = useMemo(() => {
-    const isWin = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)
-    return visibleSessions.filter((s) => {
-      if (cwdFilter) {
-        const raw = (s.cwd || '').replace(/[\\/]+$/, '')
-        const key = isWin ? raw.toLowerCase() : raw
-        if (key !== cwdFilter) return false
-      }
-      if (lowerQuery && !(s.title || '').toLowerCase().includes(lowerQuery)) return false
-      return true
-    })
-  }, [visibleSessions, cwdFilter, lowerQuery])
+    if (!lowerQuery) return visibleSessions
+    return visibleSessions.filter((s) => (s.title || '').toLowerCase().includes(lowerQuery))
+  }, [visibleSessions, lowerQuery])
 
-  const groups = useMemo(() => getSessionGroups(filteredSessions, needsInputIds), [filteredSessions, needsInputIds, language])
+  const groups = useMemo(
+    () => getSessionGroups(filteredSessions, needsInputIds, streamingIdSet, sessionStatusById),
+    [filteredSessions, needsInputIds, streamingIdSet, sessionStatusById, language]
+  )
 
   type SidebarRow =
-    | { type: 'header'; key: string; label: string; count: number; kind?: 'needs_input' }
+    | { type: 'header'; key: string; label: string; count: number; kind?: SidebarGroupKind }
     | { type: 'session'; key: string; session: Session }
 
   const flatRows = useMemo<SidebarRow[]>(() => {
@@ -301,7 +299,7 @@ export default function Sidebar() {
           <div className="mt-auto flex flex-col items-center gap-1 w-full pb-2">
             <MascotCompanion compact />
             {([
-              { id: 'chat' as const, icon: MessageSquare, title: t('sidebar.nav.workspace', '工作区') },
+              { id: 'chat' as const, icon: MessageSquare, title: t('sidebar.nav.chat', '对话') },
               { id: 'arena' as const, icon: FlaskConical, title: t('sidebar.nav.arena', '竞技场') },
               { id: 'settings' as const, icon: Settings, title: t('sidebar.nav.settings', '设置') },
             ]).map(({ id, icon: ItemIcon, title }) => {
@@ -348,47 +346,11 @@ export default function Sidebar() {
             </span>
           )}
         </div>
-        {cwdOptions.length >= 2 && (
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setCwdFilter(null)}
-              className="shrink-0 h-5 px-2 rounded-[5px] border text-[10.5px] font-mono transition-colors hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-              style={
-                cwdFilter === null
-                  ? { borderColor: 'var(--accent)', backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }
-                  : { borderColor: 'var(--border)', backgroundColor: 'transparent', color: 'var(--text-muted)' }
-              }
-            >
-              {t('sidebar.filter.all')}
-            </button>
-            {cwdOptions.map((opt) => {
-              const active = cwdFilter === opt.cwd
-              return (
-                <button
-                  key={opt.cwd}
-                  type="button"
-                  onClick={() => setCwdFilter(active ? null : opt.cwd)}
-                  title={opt.cwd}
-                  className="shrink-0 h-5 px-1.5 rounded-[5px] border text-[10.5px] font-mono flex items-center gap-1 transition-colors hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer max-w-[110px]"
-                  style={
-                    active
-                      ? { borderColor: 'var(--accent)', backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }
-                      : { borderColor: 'var(--border)', backgroundColor: 'transparent', color: 'var(--text-muted)' }
-                  }
-                >
-                  <Folder size={9.5} className="shrink-0" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }} />
-                  <span className="truncate">{opt.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
       </div>
       <div ref={listScrollRef} className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce">
         {flatRows.length === 0 && ftsMsgHits.length === 0 && (
           <div className="text-center py-8 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {searchQuery || cwdFilter ? t('sidebar.no_match') : t('sidebar.no_sessions')}
+            {searchQuery ? t('sidebar.no_match') : t('sidebar.no_sessions')}
           </div>
         )}
         {flatRows.length > 0 && (
@@ -410,9 +372,24 @@ export default function Sidebar() {
                 >
                   {row.type === 'header' ? (
                     <div className="session-date flex items-center justify-between">
-                      <span className="flex items-center gap-1.5" style={row.kind === 'needs_input' ? { color: 'var(--warning)' } : undefined}>
+                      <span
+                        className="flex items-center gap-1.5"
+                        style={
+                          row.kind === 'needs_input'
+                            ? { color: 'var(--warning)' }
+                            : row.kind === 'running' || row.kind === 'attention'
+                              ? { color: 'var(--accent)' }
+                              : undefined
+                        }
+                      >
                         {row.kind === 'needs_input' && (
                           <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--warning)' }} />
+                        )}
+                        {row.kind === 'running' && (
+                          <Loader2 size={10} className="shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
+                        )}
+                        {row.kind === 'attention' && (
+                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />
                         )}
                         {row.label}
                       </span>
@@ -422,16 +399,17 @@ export default function Sidebar() {
                     (() => {
                       const session = row.session
                       const isNeedsInput = needsInputIds.has(session.id)
-                      const isStreaming = Boolean(activeStreamingIds && activeStreamingIds.split(',').includes(String(session.id)))
+                      const isStreaming = streamingIdSet.has(session.id)
+                      const sessionStatus = sessionStatusById[session.id] || null
                       return (
                         <SidebarSessionRow
                           session={session}
                           isActive={currentSessionId === session.id}
                           isNeedsInput={isNeedsInput}
                           isStreaming={isStreaming}
+                          sessionStatus={sessionStatus}
                           isRenaming={renamingId === session.id}
                           renameValue={renameValue}
-                          dirTag={getDirTag(session.cwd)}
                           timeLabel={relativeTime(session.updated_at || session.created_at)}
                           previewText={session.last_message ? previewOf(session.last_message) : ''}
                           onSelect={() => { selectSession(session.id); setCurrentView('chat') }}
@@ -471,10 +449,12 @@ export default function Sidebar() {
                 key={`fts-${hit.session_id}-${hit.id}`}
                 type="button"
                 onClick={async () => {
+                  const trimmedQuery = searchQuery.trim()
+                  useStore.getState().setPendingJumpTarget({ sessionId: hit.session_id, messageId: hit.id, query: trimmedQuery })
                   await selectSession(hit.session_id)
                   setCurrentView('chat')
                   window.dispatchEvent(new CustomEvent('aether:jump-to-message', {
-                    detail: { sessionId: hit.session_id, messageId: hit.id, query: searchQuery.trim() },
+                    detail: { sessionId: hit.session_id, messageId: hit.id, query: trimmedQuery },
                   }))
                 }}
                 className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--content-bg)] transition-colors mb-0.5 cursor-pointer"
@@ -534,7 +514,7 @@ export default function Sidebar() {
       </div>
       <MascotCompanion />
       <div className="p-1.5 space-y-0.5 shrink-0 border-t border-[var(--border)]">
-        <NavItem icon={MessageSquare} label={t('sidebar.nav.workspace', '工作区')} active={currentView === 'chat' || currentView === 'workspace'} onClick={() => setCurrentView('chat')} />
+        <NavItem icon={MessageSquare} label={t('sidebar.nav.chat', '对话')} active={currentView === 'chat' || currentView === 'workspace'} onClick={() => setCurrentView('chat')} />
         <NavItem icon={FlaskConical} label={t('sidebar.nav.arena', '竞技场')} active={currentView === 'arena'} onClick={() => setCurrentView('arena')} />
         <NavItem icon={Settings} label={t('sidebar.nav.settings', '设置')} active={currentView === 'settings'} onClick={() => setCurrentView('settings')} />
       </div>

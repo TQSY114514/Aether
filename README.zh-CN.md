@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
-  <img src="./assets/readme-hero.png" width="620" alt="Aether — 实证驱动的 AI 开发工作台" />
-</picture>
+<img src="./assets/readme-mascot.webp" width="240" alt="Aether 娘立绘 — System Operator；侧栏陪伴（Desktop Pet）可选开启。" />
 
 # Aether
 
@@ -12,7 +8,7 @@
 
 Aether 是一个连接模型实证评测、项目工作区上下文与受控智能体执行的后数字极简主义开发工作台。
 
-前缀缓存安全双层路由 · 二元 Plan/Act 守卫与写前快照一键回退 · 零打扰隐形记忆 · 极简黑白工业风。本地优先数据存储、多模型接入灵活性与纯粹的工程品格，让整个工作流始终完全受控。
+前缀缓存安全双层路由 · Plan/Act/YOLO 门禁与 Soft-CWD 写前快照一键回退 · 零打扰隐形记忆 · 极简黑白工业风。本地优先数据存储、多模型接入灵活性与纯粹的工程品格，让整个工作流始终完全受控。
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)
@@ -37,8 +33,18 @@ Aether 是一个基于 Electron、React/TypeScript 与 SQLite 构建的本地优
 1. **任务驱动的模型评测（Arena 2.0）**：让多个模型同屏并排处理同一编码任务，检查各自流式输出，并基于意图分类积累本地 ELO 战力榜与基准；支持胜者补丁一键写入工作区（`arena:apply-patch`）。
 2. **多项目工作区中心与三主线导航**：独立管理本地项目，自动追踪 Git 分支与项目规范（`AGENTS.md`），提供系统级文件管理器定位与单项目会话过滤 —— 一级导航收敛为 `Workspace`、`Arena`、`Settings` 三项主线。
 3. **前缀缓存安全（Prefix-Cache-Safe）双层工具路由**：固定 10 个顶层常驻工具 Schema（`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`），杜绝阶段切换导致的 API Prompt Prefix-Cache 抖动（缓存命中率 ~100%）；解耦子代理专属工具池，非核心工具经 `call_extended_tool` 安全网关转发。
-4. **二元 Plan / Act 执行门禁与写前快照回退**：砍掉繁琐的 6 轴权限矩阵与频繁弹窗，简化为 `Plan`（只读规划与结构化方案）与 `Act`（工作区内常规读写自动执行零打扰）。每次写操作前后台捕获轻量 Git 树对象 / 增量快照，内联红绿 Diff 卡片并支持右上角一键安全回滚；仅对工作区外越界、敏感凭证（`.env*`, `*.pem`, `*.key`）及高危 Shell 执行人工确认。
+4. **Plan / Act / YOLO 执行门禁、Soft-CWD 与写前快照回退**：砍掉繁琐的 6 轴权限矩阵与频繁弹窗，提供清晰的 `Plan`（只读规划）、`Act`（Soft-CWD 解除文件夹硬牢笼，工作区与常规用户目录默认自动执行，仅在敏感凭证 `.env*`/`*.pem`/`*.key` 与高危 Shell 时确认）与 `YOLO`（全自动免确认但保留系统擦除与推送守卫）三态切换；每次写操作前捕获轻量 Git 树对象 / 增量快照，内联红绿 Diff 卡片并支持一键安全回滚。
 5. **AutoMemory 零打扰隐形化与技能蒸馏**：SQLite WAL + FTS5 `< 2ms` 零轮次消耗即时预取。对话头部极简黑白胶囊展示 `[Memory · X hits]`，点击弹出轻量 Popover 查看注入原因（Why Injected），支持一键移除与「Pin 固定到 AGENTS.md」（符号链接防穿越校验）；自动检测重复模式并在对话底部内联提示生成 `SKILL.md`。
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
+  <img src="./assets/readme-hero.png" width="930" alt="Aether — 实证驱动的 AI 开发工作台：Arena 2.0、Plan/Act 门禁、写前回滚、AutoMemory" />
+</picture>
+
+</div>
 
 Aether 采用本地优先设计：会话、记忆、评测数据和加密后的模型提供商凭据保存在本地 SQLite 数据库中。使用托管模型服务时，发送给服务商的提示词、代码或上下文仍受该服务商的数据处理政策约束。
 
@@ -141,10 +147,10 @@ Aether 的长期记忆系统基于 SQLite（WAL 模式）、FTS5 全文索引与
 Aether 2.0 确立了工作区作为开发的第一公民，彻底解耦跨项目代码污染，消除界面控件冗余散落：
 
 - **收敛至三项主线导航**：一级导航精简为 `Workspace`（主对话 + 内联子代理 Deck + 内联 Diff 回退 + 同屏对比）、`Arena`（同屏多模型实证竞技场）与 `Settings`（统一服务商与 MCP）。
-- **侧栏一级工作区中心 (`WorkspaceHeader.tsx`)**：置于侧栏最顶端，提供项目名、仓库识别、一键秒切项目、收藏置顶（⭐）、一键在系统资源管理器中定位（Reveal in Explorer）、一键复制终端 `cd` 路径。
+- **侧栏 CWD 导航与工作区中心 (`CwdNavigator.tsx`)**：置于工作台显眼位置，提供项目名、仓库识别、一键切换 CWD/项目、收藏置顶（⭐）、资源管理器定位及终端 `cd` 路径复制。
 - **Git 状态与规则实时伴随**：自动监测 Git 当前分支与是否有未提交脏文件；识别工作区中生效的项目规则（`AGENTS.md`）。
 - **项目会话隔离筛选 (Project Scope Filter)**：支持在会话列表上方一键切换“当前项目专属会话”与“全局会话”，不同工程的会话历史互不干扰。
-- **输入框合一 HUD（4 项核心控件）**：精简为 `[Plan / Act 模式]`、`[主模型选择]`、`[思考强度 Effort]`、`[会话 Token/费用与一键快照回退]`。去伪存真，无冗余打架按钮与 AI 营销感发光特效。
+- **输入框合一 HUD（4 项核心控件）**：精简为 `[Plan / Act / YOLO 模式]`、`[主模型选择]`、`[思考强度 Effort]`、`[会话 Token/费用与一键快照回退]`。去伪存真，无冗余打架按钮与 AI 营销感发光特效。
 
 ---
 
@@ -156,36 +162,37 @@ Aether 2.0 确立了工作区作为开发的第一公民，彻底解耦跨项目
 | :--- | :--- |
 | **同屏并发盲测** | 单条提示词同时下发给 2～4 个选定模型（或同一模型的不同 Temperature / System Prompt），并排流式渲染输出。 |
 | **分意图 ELO 计分** | 系统根据提示词自动归类任务意图（`编程 Coding` / `推理 Reasoning` / `翻译写作 Translation`），投票后分别计算各领域的本地 ELO 积分。 |
-| **Starter Benchmark 基准套件** | 内置代码生成、算法实现与复杂调试自动化评测套件（`arenaStarterBenchmark.js`），支持一键重跑统计准确率、首字延迟、Token 成本与工具调用成功率。 |
+| **客观与 Agent 基准套件** | 内置代码生成、算法实现与 Agent 调试自动化评测套件（`objectiveArena.js` / `agentArena.js`），支持重跑统计准确率、首字延迟、Token 成本与工具调用成功率。 |
 | **胜者补丁一键落盘 (`Winner Patch`)** | 盲测分出胜负后，可直接点击将获胜模型的代码 Diff 无损写入当前本地工作区（`arena:apply-patch`），无需手动复制粘贴。 |
 | **报告导出** | 支持将对比结果导出为结构化 Markdown 报告或可视化对比卡片。 |
 
 ---
 
-### 四、 二元 Plan / Act 执行门禁与写前快照回退
+### 四、 Plan / Act / YOLO 执行门禁、Soft-CWD 与写前快照回退
 
-Aether 彻底告别繁琐的 6 轴权限矩阵与频繁弹窗打断，收敛为果断干脆的 `Plan` / `Act` 二元执行体系，并以即时快照作为安全护城河：
+Aether 告别繁琐的 6 轴权限矩阵与频繁弹窗打断，收敛为清晰的 `Plan` / `Act` / `YOLO` 三态执行体系与 Soft-CWD 宽松目录策略，并以写前快照作为安全护城河：
 
 | 模式 | 行为规则 | 适用场景 |
 | :--- | :--- | :--- |
 | **`Plan`（只读规划模式）** | 禁用一切写文件与状态变更命令；放行项目内代码读取、Grep/Glob 搜索与只读 Git 探路，输出结构化 `session_plan` | 架构探讨、代码走读、改动前方案评估 |
-| **`Act`（行动执行模式 · 默认）** | 工作区内部的常规代码搜索、读取、常规编辑与构建测试命令**默认自动执行，不再弹出确认卡片打断流式循环**。每轮 Turn 写操作前后台自动捕获轻量快照（`git stash create` 树对象或 `.aether/snapshots/<turnId>`），内联红绿 Diff 卡片并提供右上角 `[Revert / 一键撤回]` 按钮。 | 日常编码协作、自动化重构与功能实现 |
+| **`Act`（行动执行模式 · 默认）** | 工作区及常规用户目录（Soft-CWD）的读写、常规编辑与构建测试命令**默认自动执行，不再弹窗打断**。每轮 Turn 写操作前捕获轻量快照（`git stash create` 树对象或 `.aether/snapshots/<turnId>`），内联红绿 Diff 卡片并提供 `[Revert / 一键撤回]` 按钮。 | 日常编码协作、自动化重构与功能实现 |
+| **`YOLO`（全自主免打扰模式）** | 显式开启后跳过所有高危交互弹窗以换取极致执行流，同时继续保留系统关键目录擦除拦截与敏感凭证推送守卫（`prePushGuard`）。 | 高度信任的自动化脚本与快速原型冲刺 |
 
-#### 仅保留 3 种真正高危操作的拦截门禁（Act 模式）
+#### 仅保留 2 类真正高危操作的拦截门禁（Act 模式）
 
-在 `Act` 模式下，仅遇到以下 3 种高危操作时触发人工确认卡片，杜绝误操作风险：
-1. **越界访问**：尝试读写项目工作区根目录（Workspace Root）以外的路径；
-2. **敏感凭证**：修改敏感凭据文件（`.env*`, `*.pem`, `*.key`）；
-3. **破坏性命令**：执行破坏性或高风险 Shell（包含 `rm -rf`, `git reset --hard`, `git push --force`, 或未知外部脚本管道下载执行）。
+在 `Act` 模式下，常规用户路径畅通无阻，仅遇到以下高危操作时触发人工确认卡片：
+1. **敏感凭证**：修改敏感凭据文件（`.env*`, `*.pem`, `*.key`）；
+2. **破坏性命令**：执行破坏性或高风险 Shell（包含 `rm -rf`, `git reset --hard`, `git push --force`, 或未知外部脚本管道下载执行）。
 
 ```mermaid
 flowchart LR
   Input["用户输入"] --> Router["前缀缓存安全 Router<br/>(10 个固定顶层 Schema, ~100% 缓存命中)"]
-  Router --> ModeCheck{"Plan / Act 门禁"}
+  Router --> ModeCheck{"Plan / Act / YOLO 门禁"}
   ModeCheck -- "Plan 模式" --> ReadOnly["只读/检索工具<br/>+ 结构化 session_plan"]
-  ModeCheck -- "Act 模式" --> RiskCheck{"3 大高危门禁检测<br/>(越界/凭证/破坏性Shell)"}
+  ModeCheck -- "Act 模式" --> RiskCheck{"高危门禁检测<br/>(凭证/破坏性Shell)"}
+  ModeCheck -- "YOLO 模式" --> Snap["写前轻量快照<br/>(Git 树对象 / 增量备份)"]
   RiskCheck -- "存在高危操作" --> Confirm["人工确认卡片"]
-  RiskCheck -- "工作区安全" --> Snap["写前轻量快照<br/>(Git 树对象 / 增量备份)"]
+  RiskCheck -- "安全 / Soft-CWD" --> Snap
   Confirm -- "批准执行" --> Snap
   Snap --> Exec["执行后端<br/>(Local / Docker / SSH)"]
   Exec --> InlineDiff["内联红绿 Diff 卡片<br/>+ 一键 [Revert] 撤回"]
@@ -230,15 +237,15 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 ### Agent 运行时与编程 Harness
 - **[Claude Code](https://claude.ai/code) (Anthropic)** — 级联 `AGENTS.md` 指令发现（`projectInstructions.js`）、压缩后核心文件再水合（`compaction.js`）、自动测试验证闭环（`debugAgent.js`）、10 点生命周期钩子规范（`hooks.js`）、权限阶梯模型（`trustEngine.js`）、`Ctrl+T` 任务面板、`ask_user` 结构化交互及文件修改行内 Diff 预审（`toolImpact.js`）。
 - **[OpenAI Codex CLI](https://github.com/openai/codex)** — 基于测试与 Git Diff 证据的验证闭环（`toolLoop.js`）、级联指令发现规范、TUI 紧凑运行计时器、单键权限直达（`y/s/a/n`）与快照回退（`rewind`）交互。
-- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI 表现层与 LLM 传输层解耦抽象（`agentMessage.js`）、统一事件流遥测架构（`agentEvents.js`）、运行中动态指令转向（`steering.js`）及超大输出落盘 `$TMPDIR` 并返回尾部切片（`toolResultMiddleware.js`）。
+- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI 表现层与 LLM 传输层解耦抽象、统一事件流遥测架构（`agentEvents.js`）、运行中动态指令转向（`steering.js`）及超大输出落盘 `$TMPDIR` 并返回尾部切片（`toolResultMiddleware.js`）。
 - **[OpenCode](https://github.com/sst/opencode)** — 终端 TUI 键盘状态机与 Timed Leader Key（`keyHandlers.js`）、`DialogSelect` 窗口化列表、编译期 Prompt 缓存策略（`cachePolicy.js`）及上下文预算管理器（`contextBudget.js`）。
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [roboomp](https://github.com/roboomp)** — 终端 AI 编程 Harness、roboomp 自动化 Triage 与 PR 机器人、哈希锚定代码编辑（`patchEngine.js` 中的 Hashline Edits 防并发冲突与行号漂移）、LSP/DAP 符号级代码智能与多 Worktree 子代理并发编排。
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — 终端 AI 编程 Harness、`robomp` 自动化 Triage 与 PR 机器人、`omp-edit` 哈希锚定代码编辑（`patchEngine.js` 中的 Hashline Edits 防并发冲突与行号漂移）、`tools.commands` 前缀缓存 Schema 裁剪与 `advisor` 回合复核架构（`toolLoop.js`）、`pi-mnemopi` 记忆检索灵感、LSP/DAP 符号级代码智能与多 Worktree 子代理并发编排。
 - **[Aider](https://github.com/Aider-AI/aider)** — `<<<<<<< SEARCH ... >>>>>>> REPLACE` 容错补丁解析引擎（`patchEngine.js`）、Git 工作流集成与压缩交接提示词设计。
 - **[ZCode](https://github.com/zai-org/ZCode) (Z.ai)** — 8 级级联模糊代码编辑匹配器（`editMatchers.js`）、写前只读时间戳防覆盖哨兵（`sessionContext.js` `readFileState`）、后台任务 `branchGeneration` 隔离与通知批次合并（`backgroundTasks.js`）、内置多 Agent 角色与工作流编排模板（`.aether/agents`、`.aether/workflows`）及 GitHub URL / `owner/repo` 技能一键安装（`skills.js`）。
 - **[Gemini CLI](https://github.com/google-gemini/gemini-cli) & [aichat](https://github.com/sigoden/aichat)** — 上下文 Token 预算估算（`contextBudget.js`）、审批模式切换及 50ms 事件流防抖聚合渲染（`runSession.js`）。
 - **[Cline](https://github.com/cline/cline)、[Roo Code](https://github.com/RooVetGit/Roo-Code) & [Continue](https://github.com/continuedev/continue)** — 冗余工具输出折叠裁剪（`compaction.js`）、可见子步骤任务追踪与声明式配置即代码规范（`.aether/config.json`）。
 - **[Cursor](https://cursor.com) & [Trae](https://trae.ai)** — 剪贴板图片直接粘贴（`Ctrl+V`）、多图拖拽吸附与自适应气泡富媒体预览交互规范（`MessageBubble.tsx`）。
-- **[Google DeepMind Antigravity](https://deepmind.google)** — 原生多模态图片双击全屏 Lightbox 模态放大与无 Slop 弹簧动效（`MessageBubble.tsx`），以及端到端自主 Agent 工作流编排与代码库持续重构协作伙伴。
+- **[Crush](https://github.com/charmbracelet/crush) (Charmbracelet)** — 开箱即用的 LSP 语义雷达（`lsp_definition`、`lsp_references`、`lsp_diagnostics` 及其 ripgrep/正则优雅降级）、零外部依赖内存语法看门狗 `fastSyntaxCheck`、结构化进程崩溃提取器（`processTap.js`）与低噪音终端输出人机工程。
 - **[Search](https://github.com/driceroland/Search) (`driceroland/Search`)** — 多粒度本地代码仓库检索与上下文感知搜索管线灵感（`registry.js`、`repoMap.js`）。
 - **[Warp Agent CLI](https://www.warp.dev/agent-cli)** — 声明式任务级模型路由规则（`projectConfig.js` 中的 `routingRules`、`chat-send.handler.js`）与自定义正则敏感信息脱敏（`toolResultMiddleware.js` 中的 `redactPatterns`）。
 
@@ -254,7 +261,7 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 - **[LMSYS Chatbot Arena](https://chat.lmsys.org/) & [SWE-bench](https://www.swebench.com/)** — 内置本地模型双盲竞技场（`arena.handler.js`）、成对盲测 ELO 积分排名与代码能力自动化基准体系。
 - **[Paperclip](https://github.com/paperclipai/paperclip)** — Agent 运行时控制平面治理设计（`AgentSettings.tsx`）、多 Agent 角色权限隔离与交叉验证机制（`securityAudit.js` 中 `Hunter != Verifier`、`agentRoles.js`）及计划步骤自动推进（`planning.js`）。
 - **[OpenHands](https://github.com/All-Hands-AI/OpenHands) (All-Hands AI)** — 多执行后端抽象（`backend.js`、`dockerBackend.js`、`sshBackend.js`）与全自主 Sandbox 隔离执行工作流。
-- **[Jules](https://jules.google.com)** (Google Labs)、**[Grok Build](https://x.ai)**、**[Amp](https://ampcode.com)** & **[Devin Desktop (Windsurf)](https://windsurf.com)** — 异步后台编码 Agent、专门化子 Agent 角色划分（`agentRoles.js`）、长程任务执行状态机（`longRunningTask.js`）与运行时间线抽屉灵感。
+- **[Jules](https://jules.google.com)** (Google Labs)、**[Grok Build](https://x.ai)**、**[Amp](https://ampcode.com)** & **[Devin Desktop (Windsurf)](https://windsurf.com)** — 异步后台编码 Agent、专门化子 Agent 角色划分（`agentRoles.js`）、后台任务执行状态机（`backgroundTasks.js`）与运行时间线抽屉灵感。
 - **[Kiro](https://aws.amazon.com/q/developer/)** — 推理深度多档位自适应控制（`reasoning.js` / `EffortControl.tsx`）与行内子代理执行视图（`SubagentDeck.tsx`）。
 - **[DS4](https://gist.github.com/antirez) (Salvatore Sanfilippo)** & **[Evolver](https://github.com/EvoMap/evolver)** — 执行前层次化任务分解（`planning.js`）与基因组进化协议 (GEP) 策略反思架构。
 - **[CodeRabbit](https://coderabbit.ai), [Sourcery](https://sourcery.ai) & [Greptile](https://greptile.com)** — 自动化 PR 逐行代码审查、附件反序列化归一化防御（`normalizeLoadedMessages`）、AST/上下文感知高危 API 拦截（`.coderabbit.yaml`）、实时代码异味重构建议与全仓库架构级语义图谱回归防御。
@@ -265,7 +272,7 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 - **测试与验证生态**：[Vitest](https://vitest.dev) · [Playwright](https://playwright.dev)。
 - **UI 与内容渲染管线**：[Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
 - **组件与协议设计**：[Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api)。
-- **自主 Agent 协作伙伴**：[Google DeepMind Antigravity](https://deepmind.google) — 端到端自主 Agent 编程、复杂任务编排与代码库持续重构协作伙伴。
+- **自主 Agent 协作伙伴**：[Google DeepMind Antigravity](https://deepmind.google) — 原生多模态图片双击全屏 Lightbox 模态放大与无 Slop 弹簧动效（`MessageBubble.tsx`）、端到端自主 Agent 编程、复杂任务编排与代码库持续重构协作伙伴。
 
 ---
 

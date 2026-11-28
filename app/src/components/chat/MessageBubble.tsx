@@ -8,7 +8,6 @@ import { handleMarkdownContainerClick, useLocalImageFallback } from '@/utils/mar
 import { stripMarkdownToPlainText, parseInlineTextAttachments } from '@/utils/exportMarkdown'
 import { t } from '@/utils/i18n'
 import ToolCallBlock from './ToolCallBlock'
-import AgentPlanTrace from './AgentPlanTrace'
 import TaskCard from './TaskCard'
 import ThinkingBlock from './ThinkingBlock'
 import AgentTimeline from './AgentTimeline'
@@ -120,12 +119,12 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
   const bubbleWidth = useStore(s => s.bubbleWidth)
   const toolCalls = useStore(s => s.toolCallsByMessage[message.id])
   const planSteps = useStore(s => s.planStepsByMessage[message.id])
+  const planSnapshot = useStore(s => s.planSnapshotsByMessage[message.id])
   const todos = useStore(s => s.todosByMessage[message.id])
   const subagents = useStore(s => s.subagentsByMessage[message.id])
   const thinkingBlocks = useStore(s => s.thinkingBlocksByMessage[message.id]) || message.thinking_content
   const thinkingDuration = useStore(s => s.thinkingDurationsByMessage[message.id]) ?? (message.thinking_duration_ms != null ? message.thinking_duration_ms / 1000 : undefined)
   const thinkingStartedAt = useStore(s => s.thinkingStartsByMessage[message.id])
-  const statusLines = useStore(s => s.statusLinesByMessage[message.id])
   const fileSummary = useStore(s => s.fileSummariesByMessage[message.id])
 
   const regenerate = useStore(s => s.regenerate)
@@ -502,7 +501,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
               isError ? 'p-3.5 rounded-lg bg-red-50/50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400' : ''
             }`}
           >
-            {(thinkingBlocks || (toolCalls && toolCalls.length > 0) || (planSteps && planSteps.length > 0)) && (
+            {(thinkingBlocks || (toolCalls && toolCalls.length > 0) || (planSteps && planSteps.length > 0) || Boolean(planSnapshot?.tasks?.length)) && (
               <AgentTimeline
                 thinkingText={thinkingBlocks || undefined}
                 thinkingStreaming={isThinkingStreaming}
@@ -510,6 +509,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
                 thinkingStartedAt={thinkingStartedAt}
                 toolCalls={toolCalls && toolCalls.length > 0 ? toolCalls : undefined}
                 planSteps={planSteps || undefined}
+                planSnapshot={planSnapshot || null}
               />
             )}
             {subagents && subagents.length > 0 && (

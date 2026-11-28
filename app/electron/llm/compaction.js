@@ -527,17 +527,38 @@ async function maybeCompact({ provider, model, messages, budget, signal, session
       const tailMsgs = [...chronologicalKeep, ...recent]
       const fbSummaryMsg = buildBudgetedSystemMessage(baseTruncated, { errorBlock, rehydrationBlock, planBlock, tailMsgs })
       let fbResult = [...systemMsgs, fbSummaryMsg, ...chronologicalKeep, ...recent]
-      if (fbResult.length >= messages.length) {
-        const maxKeep = Math.max(0, messages.length - systemMsgs.length - 2)
-        let trimmedKeep = chronologicalKeep.slice(Math.max(0, chronologicalKeep.length - maxKeep))
-        while (trimmedKeep.length > 0 && trimmedKeep[0].role === 'tool') trimmedKeep.shift()
-        const forcedSummaryMsg = buildBudgetedSystemMessage(baseTruncated, {
-          errorBlock,
-          rehydrationBlock,
-          planBlock,
-          tailMsgs: [...trimmedKeep, ...recent],
-        })
-        fbResult = [...systemMsgs, forcedSummaryMsg, ...trimmedKeep, ...recent]
+      const needsLengthTrim = fbResult.length >= messages.length
+      const needsBudgetTrim = force && estimateMessagesTokens(fbResult, provider, model) > budget
+      if (needsLengthTrim || needsBudgetTrim) {
+        let trimmedKeep = chronologicalKeep.slice()
+        if (needsLengthTrim) {
+          const maxKeep = Math.max(0, messages.length - systemMsgs.length - 2)
+          trimmedKeep = trimmedKeep.slice(Math.max(0, trimmedKeep.length - maxKeep))
+          while (trimmedKeep.length > 0 && trimmedKeep[0].role === 'tool') trimmedKeep.shift()
+        }
+        const buildWithTail = (keepArr, recentArr) => {
+          const msg = buildBudgetedSystemMessage(baseTruncated, {
+            errorBlock,
+            rehydrationBlock,
+            planBlock,
+            tailMsgs: [...keepArr, ...recentArr],
+          })
+          return [...systemMsgs, msg, ...keepArr, ...recentArr]
+        }
+        fbResult = buildWithTail(trimmedKeep, recent)
+        if (force) {
+          while (trimmedKeep.length > 0 && estimateMessagesTokens(fbResult, provider, model) > budget) {
+            trimmedKeep.shift()
+            while (trimmedKeep.length > 0 && trimmedKeep[0].role === 'tool') trimmedKeep.shift()
+            fbResult = buildWithTail(trimmedKeep, recent)
+          }
+          let trimmedRecent = recent.slice()
+          while (trimmedRecent.length > 1 && estimateMessagesTokens(fbResult, provider, model) > budget) {
+            trimmedRecent.shift()
+            while (trimmedRecent.length > 1 && trimmedRecent[0].role === 'tool') trimmedRecent.shift()
+            fbResult = buildWithTail(trimmedKeep, trimmedRecent)
+          }
+        }
       }
       if (force && fbResult.length >= messages.length) return null
       return fbResult
