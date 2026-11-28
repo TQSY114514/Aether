@@ -30,8 +30,8 @@ Aether 是一个基于 Electron、React/TypeScript 与 SQLite 构建的本地优
 
 它围绕五项互补核心能力构建：
 
-1. **任务驱动的模型评测（Arena 2.0）**：让多个模型同屏并排处理同一编码任务，检查各自流式输出，并基于意图分类积累本地 ELO 战力榜与基准；支持胜者补丁一键写入工作区（`arena:apply-patch`）。
-2. **多项目工作区中心与三主线导航**：独立管理本地项目，自动追踪 Git 分支与项目规范（`AGENTS.md`），提供系统级文件管理器定位与单项目会话过滤 —— 一级导航收敛为 `Workspace`、`Arena`、`Settings` 三项主线。
+1. **任务驱动的模型评测（Arena 2.0）**：让多个模型同屏并排处理同一编码任务，检查各自流式输出，并基于意图分类积累本地 ELO 战力榜与基准；支持胜者补丁一键写入磁盘（`arena:apply-patch`）。
+2. **类终端 Soft-CWD、跨目录自由跳转与智能输入台**：告别强绑定工作区牢笼，保留轻量当前起点目录并支持任意用户目录浏览与消息内文件路径直达跳转；侧栏按「待确认 → 运行中 → 待处理/未读 → 置顶」智能排序，内置 CodeMirror 6 行内灰字补全、流式实时子代理与计划展开，以及可选侧栏桌面伙伴 **Aether 娘**（`ux.mascotCompanion`）—— 一级导航收敛为 `Chat`、`Arena`、`Settings` 三项主线。
 3. **前缀缓存安全（Prefix-Cache-Safe）双层工具路由**：固定 10 个顶层常驻工具 Schema（`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`），杜绝阶段切换导致的 API Prompt Prefix-Cache 抖动（缓存命中率 ~100%）；解耦子代理专属工具池，非核心工具经 `call_extended_tool` 安全网关转发。
 4. **Plan / Act / YOLO 执行门禁、Soft-CWD 与写前快照回退**：砍掉繁琐的 6 轴权限矩阵与频繁弹窗，提供清晰的 `Plan`（只读规划）、`Act`（Soft-CWD 解除文件夹硬牢笼，工作区与常规用户目录默认自动执行，仅在敏感凭证 `.env*`/`*.pem`/`*.key` 与高危 Shell 时确认）与 `YOLO`（全自动免确认但保留系统擦除与推送守卫）三态切换；每次写操作前捕获轻量 Git 树对象 / 增量快照，内联红绿 Diff 卡片并支持一键安全回滚。
 5. **AutoMemory 零打扰隐形化与技能蒸馏**：SQLite WAL + FTS5 `< 2ms` 零轮次消耗即时预取。对话头部极简黑白胶囊展示 `[Memory · X hits]`，点击弹出轻量 Popover 查看注入原因（Why Injected），支持一键移除与「Pin 固定到 AGENTS.md」（符号链接防穿越校验）；自动检测重复模式并在对话底部内联提示生成 `SKILL.md`。
@@ -142,15 +142,15 @@ Aether 的长期记忆系统基于 SQLite（WAL 模式）、FTS5 全文索引与
 
 ---
 
-### 二、 Workspace Hub · 多项目工作区中心与三主线极简布局
+### 二、 类终端 Soft-CWD、CodeMirror 灰字补全与极简工作台
 
-Aether 2.0 确立了工作区作为开发的第一公民，彻底解耦跨项目代码污染，消除界面控件冗余散落：
+Aether 采用类终端的 Soft-CWD 策略（告别繁琐的工作区隔离与目录筛选负担），让文件跳转、实时状态感知与输入体验直接对齐一线编码 Agent：
 
-- **收敛至三项主线导航**：一级导航精简为 `Workspace`（主对话 + 内联子代理 Deck + 内联 Diff 回退 + 同屏对比）、`Arena`（同屏多模型实证竞技场）与 `Settings`（统一服务商与 MCP）。
-- **侧栏 CWD 导航与工作区中心 (`CwdNavigator.tsx`)**：置于工作台显眼位置，提供项目名、仓库识别、一键切换 CWD/项目、收藏置顶（⭐）、资源管理器定位及终端 `cd` 路径复制。
-- **Git 状态与规则实时伴随**：自动监测 Git 当前分支与是否有未提交脏文件；识别工作区中生效的项目规则（`AGENTS.md`）。
-- **项目会话隔离筛选 (Project Scope Filter)**：支持在会话列表上方一键切换“当前项目专属会话”与“全局会话”，不同工程的会话历史互不干扰。
-- **输入框合一 HUD（4 项核心控件）**：精简为 `[Plan / Act / YOLO 模式]`、`[主模型选择]`、`[思考强度 Effort]`、`[会话 Token/费用与一键快照回退]`。去伪存真，无冗余打架按钮与 AI 营销感发光特效。
+- **收敛至三项主线导航**：一级导航精简为 `Chat`（主对话 + 流式实时 `<SubagentDeck>` 与 `<AgentPlanTrace>` + 内联 Diff 回退）、`Arena`（同屏多模型实证竞技场）与 `Settings`（统一服务商、Feature Flags 与 MCP）。
+- **Soft-CWD 与跨目录自由跳转 (`CwdNavigator.tsx` / `FileTree.tsx`)**：保留轻量当前目录起点（支持收藏 ⭐、资源管理器定位与 `cd` 复制），解除文件树锁死，可沿上级目录或任意路径自由浏览，点击消息/工具块中的文件路径即可直达跳转。
+- **侧栏优先级排序与全文检索**：左侧会话按 **待确认 (`needsInput`) → 运行中 (`running`) → 报错/未读 (`attention`) → 置顶 (`pinned`) → 日期分组** 智能置顶排序，配合 `@tanstack/react-virtual` 虚拟滚动与 FTS5 全局消息搜索（`Ctrl+K`）。
+- **CodeMirror 6 行内灰字与 Tab 补全**：以原生 `Decoration.widget` 实现零错位行内灰字，具备中文输入法 `isComposing` 保护、斜杠离散参数链式补全（`/mode`、`/effort`、`/role`）、`@`/`#`/`!` 引用预览，以及默认关闭的空闲下一句预测开关（`composer.nextPromptPrediction`）。
+- **合一 HUD 与可选桌面伙伴 Aether 娘**：底栏聚焦 `[Plan / Act / YOLO 模式]`、`[主模型]`、`[思考强度 Effort]`、`[Token/费用与回退]` 四项核心控件；可在设置中开启可选侧栏陪伴角色 **Aether 娘**（`ux.mascotCompanion`）。
 
 ---
 

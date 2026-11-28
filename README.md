@@ -31,7 +31,7 @@ Aether is a local-first desktop AI development workbench built with Electron, Re
 It is built around five complementary capabilities:
 
 1. **Task-based model evaluation (Arena 2.0)**: Compare multiple models on identical coding tasks with concurrent streaming, empirical ELO leaderboards, and 1-click winner patch disk apply (`arena:apply-patch`).
-2. **Workspace Hub & 3-Item Navigation**: First-class project workspace management with Git branch tracking, automatic project instructions discovery (`AGENTS.md`), native explorer integration, and project-scoped session filtering — organized cleanly across `Workspace`, `Arena`, and `Settings`.
+2. **Soft-CWD Workbench, Free File Jumping & Live Composer**: Terminal-style Soft-CWD starting context (no folder-jail lockouts, free cross-directory file tree & message path jumping), priority-sorted chat sidebar (`needsInput` → `running` → `attention` → `pinned`), CodeMirror 6 inline ghost text & Tab completion, live streaming subagent/plan views, and optional sidebar desktop companion (**Aether-chan**, `ux.mascotCompanion`) — organized cleanly across `Chat`, `Arena`, and `Settings`.
 3. **Prefix-Cache-Safe Two-Layer Tool Routing**: 10 fixed top-level schemas (`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`) that eliminate stage-switch prompt cache misses (~100% prefix cache reuse), backed by specialized subagent pools and secondary gateway calls (`call_extended_tool`).
 4. **Plan / Act / YOLO Execution Gate, Soft-CWD & Pre-Write Snapshots**: Clean three-mode control. `Plan` enforces read-only exploration and structured plans; `Act` auto-executes normal reads/writes/commands across workspace and normal user directories (Soft-CWD) backed by pre-write Git-tree/incremental snapshots, inline red/green Diff cards, and 1-click revert (prompting only on sensitive credential files `.env*`, `*.pem`, `*.key` and destructive shell commands); `YOLO` skips confirmation prompts altogether for trusted autonomous runs while keeping critical system-wipe & pre-push guards.
 5. **AutoMemory Zero-Disturbance Invisibility**: SQLite WAL + FTS5 `< 2ms` zero-roundtrip prefetch. Unobtrusive `[Memory · X hits]` capsule in assistant headers, explainable Why-Injected popovers with 1-click AGENTS.md pinning (symlink traversal safe), and inline suggestions to distill recurring workflows into `SKILL.md`.
@@ -142,15 +142,15 @@ Instead of storing memories in a flat YAML/JSON file that requires full-file rew
 
 ---
 
-### 2. Workspace Hub & Decluttered Desktop Workbench
+### 2. Soft-CWD Workbench, Ghost Composer & Decluttered UI
 
-Aether 2.0 establishes the Workspace as a first-class citizen, decoupling cross-project context and eliminating interface redundancy:
+Aether adopts a terminal-style Soft-CWD model (no heavy workspace lock-ins) while keeping project awareness fast and distraction-free:
 
-- **3-Item Primary Navigation**: Streamlined into `Workspace` (Main chat + inline Subagent Deck + inline Diff & 1-click Rollback + Split Run), `Arena` (empirical multi-model comparison), and `Settings` (unified Providers & MCP).
-- **Sidebar CWD & Workspace Hub (`CwdNavigator.tsx`)**: Mounted prominently in the workbench, providing instant CWD/project switching, favorites (`⭐`), one-click Reveal in File Explorer, and terminal `cd` command copying.
-- **Live Git & Rules Telemetry**: Automatically tracks the active Git branch and dirty working-tree state, and surfaces active project governance rules (`AGENTS.md`).
-- **Project Scope Filter**: One-click toggling between "Current Project Sessions" and "All Sessions", keeping chat histories organized and unpolluted across separate codebases.
-- **Unified 4-Control Composer HUD**: Per-turn execution controls are consolidated directly below the input prompt: `[Plan / Act / YOLO Mode]`, `[Model Selector]`, `[EffortControl Reasoning Depth]`, and `[Session Tokens & Quick Pre-Write Rollback]`. No visual clutter or duplicate buttons.
+- **3-Item Primary Navigation**: Streamlined into `Chat` (Main conversation + live streaming `<SubagentDeck>` & `<AgentPlanTrace>` + inline Diff & 1-click Rollback), `Arena` (empirical multi-model comparison), and `Settings` (unified Providers, Feature Flags & MCP).
+- **Soft-CWD & Free Cross-Directory File Jumping (`CwdNavigator.tsx` / `FileTree.tsx`)**: Pick or change your starting `cwd` anytime (`favorites`, Explorer reveal, `cd` copy) while freely browsing parent/arbitrary user directories and clicking file paths in chat or tool cards to jump straight to them.
+- **Priority-Sorted Virtualized Sidebar & Live Status**: Sessions surface automatically in priority order — `needsInput` (pending question/approval) → `running` (active streams) → `attention` (errors/unread completions) → `pinned` → date groups — backed by `@tanstack/react-virtual` and full-text FTS5 global search (`Ctrl+K`).
+- **CodeMirror 6 Inline Ghost Text & Tab Completion**: Native `Decoration.widget` ghost hints with IME composition safety, discrete slash argument chaining (`/mode`, `/effort`, `/role`), `@`/`#`/`!` references, and opt-in idle next-prompt prediction (`composer.nextPromptPrediction`).
+- **Unified 4-Control Composer HUD & Optional Desktop Companion**: Per-turn controls sit cleanly below the composer (`[Plan / Act / YOLO Mode]`, `[Model Selector]`, `[EffortControl]`, `[Session Tokens & Rollback]`), with an optional **Aether-chan** sidebar desktop companion (`ux.mascotCompanion` in Settings).
 
 ---
 
