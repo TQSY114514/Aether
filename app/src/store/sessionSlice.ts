@@ -269,8 +269,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         msgIds.forEach(mid => delete n[mid])
         return n
       }
+      const nextTurnStarts = { ...s.turnStartsBySession }
+      delete nextTurnStarts[id]
       return {
         streamingBySession: nextStream,
+        turnStartsBySession: nextTurnStarts,
         sessionConfigs: nextConfigs,
         sessionStatusById: nextStatus,
         queuedMessages: s.queuedMessages.filter(m => m.sessionId !== id),
@@ -280,6 +283,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         thinkingBlocksByMessage: cleanMap(s.thinkingBlocksByMessage),
         statusLinesByMessage: cleanMap(s.statusLinesByMessage),
         fileSummariesByMessage: cleanMap(s.fileSummariesByMessage || {}),
+        turnDurationsByMessage: cleanMap(s.turnDurationsByMessage || {}),
         ...(currentSessionId === id ? { currentSessionId: null, messages: [] } : {}),
       }
     })

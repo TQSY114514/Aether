@@ -14,11 +14,9 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import ArenaResultsDeck from '@/components/arena/ArenaResultsDeck'
 import ThinkingBlock from './ThinkingBlock'
 import ToolCallBlock from './ToolCallBlock'
-import TaskCard from './TaskCard'
 import AgentRunTimeline from './AgentRunTimeline'
 import AgentTimeline from './AgentTimeline'
 import SubagentDeck, { type SubagentItem } from './SubagentDeck'
-import type { PlanStepItem, PlanSnapshotItem } from './AgentPlanTrace'
 
 const EMPTY_ARRAY: any[] = []
 
@@ -27,6 +25,7 @@ const EMPTY_ARRAY: any[] = []
 // Splits markdown into immutable finalized blocks (appended once) + an active
 // trailing block so long responses render in O(1) per update without O(N^2) churn.
 function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBottom: boolean }) {
+  const activeMessageId = useStore((s) => s.streamingBySession[sessionId]?.messageId ?? null)
   const ref = useRef<HTMLDivElement>(null)
   const committedRef = useRef<HTMLDivElement>(null)
   const tailRef = useRef<HTMLDivElement>(null)
@@ -44,8 +43,9 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const lastDurRef = useRef<number | null>(null)
   const lastStartRef = useRef<number | null>(null)
   const lastToolCallsRef = useRef<any[]>(EMPTY_ARRAY)
-  const lastPlanStepsRef = useRef<PlanStepItem[]>(EMPTY_ARRAY)
-  const lastPlanSnapshotRef = useRef<PlanSnapshotItem | null>(null)
+  const lastPlanStepsRef = useRef<any[]>(EMPTY_ARRAY)
+  const lastTodosRef = useRef<any[]>(EMPTY_ARRAY)
+  const lastStatusLinesRef = useRef<string[]>(EMPTY_ARRAY)
   const lastSubagentsRef = useRef<SubagentItem[]>(EMPTY_ARRAY)
   const lastThinkingTextRef = useRef<string>('')
   const lastThinkingStreamingRef = useRef<boolean>(false)
@@ -56,8 +56,12 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const [thinkingDuration, setThinkingDuration] = useState<number | null>(null)
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null)
   const [toolCalls, setToolCalls] = useState<any[]>(EMPTY_ARRAY)
-  const [planSteps, setPlanSteps] = useState<PlanStepItem[]>(EMPTY_ARRAY)
-  const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshotItem | null>(null)
+  const [planSteps, setPlanSteps] = useState<any[]>(EMPTY_ARRAY)
+  const [todos, setTodos] = useState<any[]>(EMPTY_ARRAY)
+  const [statusLines, setStatusLines] = useState<string[]>(EMPTY_ARRAY)
+  const [turnStartedAt, setTurnStartedAt] = useState<number | null>(
+    () => useStore.getState().turnStartsBySession?.[sessionId] ?? Date.now()
+  )
   const [subagents, setSubagents] = useState<SubagentItem[]>(EMPTY_ARRAY)
   const [lightboxState, setLightboxState] = useState<{ images: LightboxImage[]; index: number } | null>(null)
 
@@ -97,7 +101,8 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     lastStartRef.current = null
     lastToolCallsRef.current = EMPTY_ARRAY
     lastPlanStepsRef.current = EMPTY_ARRAY
-    lastPlanSnapshotRef.current = null
+    lastTodosRef.current = EMPTY_ARRAY
+    lastStatusLinesRef.current = EMPTY_ARRAY
     lastSubagentsRef.current = EMPTY_ARRAY
     committedCountRef.current = 0
     setThinkingText('')
@@ -106,7 +111,9 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     setThinkingStartedAt(null)
     setToolCalls(EMPTY_ARRAY)
     setPlanSteps(EMPTY_ARRAY)
-    setPlanSnapshot(null)
+    setTodos(EMPTY_ARRAY)
+    setStatusLines(EMPTY_ARRAY)
+    setTurnStartedAt(useStore.getState().turnStartsBySession?.[sessionId] ?? Date.now())
     setSubagents(EMPTY_ARRAY)
     lastLenRef.current = 0
     lastMdRenderTimeRef.current = 0
@@ -164,8 +171,10 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         if (tc !== lastToolCallsRef.current) { lastToolCallsRef.current = tc; setToolCalls(tc) }
         const ps = initialState.planStepsByMessage[initMid] || EMPTY_ARRAY
         if (ps !== lastPlanStepsRef.current) { lastPlanStepsRef.current = ps; setPlanSteps(ps) }
-        const psnap = initialState.planSnapshotsByMessage[initMid] ?? null
-        if (psnap !== lastPlanSnapshotRef.current) { lastPlanSnapshotRef.current = psnap; setPlanSnapshot(psnap) }
+        const td = initialState.todosByMessage[initMid] || EMPTY_ARRAY
+        if (td !== lastTodosRef.current) { lastTodosRef.current = td; setTodos(td) }
+        const sl = initialState.statusLinesByMessage[initMid] || EMPTY_ARRAY
+        if (sl !== lastStatusLinesRef.current) { lastStatusLinesRef.current = sl; setStatusLines(sl) }
         const sa = (initialState.subagentsByMessage[initMid] as SubagentItem[] | undefined) || EMPTY_ARRAY
         if (sa !== lastSubagentsRef.current) { lastSubagentsRef.current = sa; setSubagents(sa) }
       }
@@ -233,10 +242,15 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
           lastPlanStepsRef.current = ps
           setPlanSteps(ps)
         }
-        const psnap = s.planSnapshotsByMessage[mid] ?? null
-        if (psnap !== lastPlanSnapshotRef.current) {
-          lastPlanSnapshotRef.current = psnap
-          setPlanSnapshot(psnap)
+        const td = s.todosByMessage[mid] || EMPTY_ARRAY
+        if (td !== lastTodosRef.current) {
+          lastTodosRef.current = td
+          setTodos(td)
+        }
+        const sl = s.statusLinesByMessage[mid] || EMPTY_ARRAY
+        if (sl !== lastStatusLinesRef.current) {
+          lastStatusLinesRef.current = sl
+          setStatusLines(sl)
         }
         const sa = (s.subagentsByMessage[mid] as SubagentItem[] | undefined) || EMPTY_ARRAY
         if (sa !== lastSubagentsRef.current) {
@@ -284,13 +298,17 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         {/* Assistant Content Stream — Quiet Precision typography without clunky [AI] box */}
         <div className="w-full text-[13.5px] leading-[1.7] tracking-[-0.005em] break-words relative">
           <AgentTimeline
+            messageId={activeMessageId}
+            sessionId={sessionId}
             thinkingText={thinkingText || undefined}
             thinkingStreaming={thinkingStreaming}
             thinkingDuration={thinkingDuration}
             thinkingStartedAt={thinkingStartedAt}
             toolCalls={toolCalls.length > 0 ? toolCalls : undefined}
             planSteps={planSteps.length > 0 ? planSteps : undefined}
-            planSnapshot={planSnapshot}
+            todos={todos.length > 0 ? todos : undefined}
+            statusLines={statusLines.length > 0 ? statusLines : undefined}
+            turnStartedAt={turnStartedAt}
             streaming
           />
           {subagents.length > 0 && (

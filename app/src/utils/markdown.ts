@@ -439,7 +439,7 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
   const linkTokens: string[] = []
   t = t.replace(RE_LINK, (_, label, url) => {
     const s = safeUrl(url)
-    const html = s ? `<a href="${s}" target="_blank" rel="noreferrer noopener">${label}</a>` : label
+    const html = s ? `<a href="${escapeAttr(s)}" target="_blank" rel="noreferrer noopener">${label}</a>` : label
     const ph = `\x00L${linkTokens.length}\x00`
     linkTokens.push(html)
     return ph

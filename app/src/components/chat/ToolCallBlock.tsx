@@ -1,38 +1,16 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, ShieldCheck, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle, ExternalLink } from 'lucide-react'
+import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle, ExternalLink } from 'lucide-react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { cleanDiffLines, countDiffLines } from '@/utils/diff'
 import { showConfirm } from '@/components/ui/feedback'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import MessageImageGrid from './MessageImageGrid'
+import { stripAnsi, detectCommandFailure, deriveCompactFailureBadge, formatToolLabel, type ToolEntry } from './timelineHelpers'
 
-export function stripAnsi(text: string): string {
-  if (!text) return ''
-  return String(text).replace(/[\u001B\u009B][[\]()#;?]*(?:(?:(?:[a-zA-Z\d]*(?:;[-a-zA-Z\d\/#&.:=?%@~_]*)*)?\u0007)|(?:(?:\d{1,4}(?:;\d{0,4})*)?[\dA-PR-TZcf-ntqry=><~]))/g, '')
-}
+export { stripAnsi } from './timelineHelpers'
 
-type ToolCall = {
-  name: string
-  args: unknown
-  result: string | null
-  error: string | null
-  failureKind?: string | null
-  recoveryHint?: { action?: string; hint?: string } | null
-  risk?: string | null
-  latencyMs?: number | null
-  startedAt?: number | null
-  checkpointId?: number | null
-  diff?: string | null
-  afterSnapshot?: { path: string; content: string; truncated: boolean } | null
-  liveOutput?: string
-  liveOutputDone?: boolean
-  exitCode?: number | null
-  commandFailed?: boolean
-  timedOut?: boolean
-  added?: number | null
-  removed?: number | null
-}
+type ToolCall = ToolEntry
 
 const FAILURE_LABELS: Record<string, string> = {
   timeout: 'tool.failure.timeout',
@@ -44,82 +22,24 @@ const FAILURE_LABELS: Record<string, string> = {
   unknown: 'tool.failure.unknown',
 }
 
-function detectCommandFailure(tool: ToolCall): { failed: boolean; exitCode?: number; reason: string } {
-  if (tool.name !== 'run_command' && !tool.name.includes('exec') && !tool.name.includes('terminal')) {
-    return { failed: false, reason: '' }
-  }
-  if (tool.exitCode != null && tool.exitCode !== 0) {
-    return { failed: true, exitCode: tool.exitCode, reason: `exit ${tool.exitCode}` }
-  }
-  const text = (tool.error || tool.result || '') + ''
-  const exitMatch = text.match(/(?:\[FAILED:\s*exit\s+|exit\s+code:\s*)(-?\d+)/i)
-  if (exitMatch) {
-    const code = parseInt(exitMatch[1], 10)
-    if (code !== 0) return { failed: true, exitCode: code, reason: `exit ${code}` }
-  }
-  if (text.includes('[TIMED OUT]') || tool.timedOut) {
-    return { failed: true, reason: 'timeout' }
-  }
-  if (text.includes('[COMMAND NOT FOUND]')) {
-    return { failed: true, exitCode: 127, reason: 'command not found' }
-  }
-  if (tool.commandFailed) {
-    return { failed: true, reason: 'failed' }
-  }
-  return { failed: false, reason: '' }
-}
-
-// Human-phrased status label for a tool call: "Reading api.md", "Searching the
-// web for …", "Running git status", etc. Falls back to the raw tool name when
-// there is no specific phrasing or the primary arg is missing. The raw name is
-// kept as the title attribute so it's still discoverable.
-function toolLabel(tool: ToolCall): string {
-  const a = (tool.args && typeof tool.args === 'object' ? tool.args : {}) as any
-  const basename = (p: string) => { try { return String(p).replace(/\\/g, '/').split('/').pop() } catch { return p } }
-  const first = (s: string, n = 40) => { const x = String(s || '').trim().replace(/\s+/g, ' '); return x.length > n ? x.slice(0, n) + '…' : x }
-  switch (tool.name) {
-    case 'read_file': return a.path ? `${t('tool.read_file')} ${basename(a.path)}` : t('tool.read_file')
-    case 'list_dir': return a.path ? `${t('tool.list_dir')} ${basename(a.path)}` : t('tool.list_dir')
-    case 'glob_find': return a.pattern ? `${t('tool.glob_find')} ${first(a.pattern, 30)}` : t('tool.glob_find')
-    case 'grep_search': return a.pattern ? `${t('tool.grep_search')} ${first(a.pattern, 30)}` : t('tool.grep_search')
-    case 'web_search': return a.query ? `${t('tool.web_search')} ${first(a.query)}` : t('tool.web_search')
-    case 'web_fetch': return a.url ? `${t('tool.web_fetch')} ${first(a.url, 40)}` : t('tool.web_fetch')
-    case 'agent_browser': {
-      const act = a.action ? `[${a.action}]` : ''
-      const target = a.url ? ` ${first(a.url, 35)}` : (a.ref ? ` ${a.ref}` : (a.selector ? ` ${first(a.selector, 25)}` : ''))
-      return `${t('tool.agent_browser') || 'Browser'} ${act}${target}`.trim()
-    }
-    case 'write_file': return a.path ? `${t('tool.write_file')} ${basename(a.path)}` : t('tool.write_file')
-    case 'edit_file': return a.path ? `${t('tool.edit_file')} ${basename(a.path)}` : t('tool.edit_file')
-    case 'run_command': return a.command ? `${t('tool.run_command')} ${first((a.command + '').split(' ').slice(0, 3).join(' '), 30)}` : t('tool.run_command')
-    case 'git_status': return t('tool.git_status')
-    case 'git_diff': return t('tool.git_diff')
-    case 'git_log': return a.count ? `${t('tool.git_log')} (${a.count})` : t('tool.git_log')
-    case 'git_commit': return a.message ? `${t('tool.git_commit')}: ${first(a.message, 30)}` : t('tool.git_commit')
-    case 'memory_save': return t('tool.memory_save')
-    case 'memory_list': return t('tool.memory_list')
-    case 'use_skill': return a.name ? `${t('tool.use_skill')} ${first(a.name, 30)}` : t('tool.use_skill')
-    case 'ask_user': return t('tool.ask_user')
-    case 'history_search': return a.query ? `${t('tool.history_search')}: ${first(a.query, 30)}` : t('tool.history_search')
-    case 'todo_write': return t('tool.todo_write')
-    default: return tool.name
-  }
-}
-
 function argsCount(args: unknown): number {
   return (args && typeof args === 'object' && !Array.isArray(args) ? Object.keys(args as Record<string, unknown>).length : 0)
 }
 
-// Renders one tool invocation as a collapsible block: a human status label,
-// expandable to show the arguments the model supplied and the result we got back.
-// Shows a risk badge (dangerous vs safe), failure type, recovery hint, and the elapsed time when available.
-export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
+function toneStyle(tone: 'error' | 'success' | 'warning', kind: 'chip' | 'diff') {
+  const token = `var(--${tone})`
+  return {
+    borderColor: kind === 'chip' ? `color-mix(in srgb, ${token} 35%, transparent)` : token,
+    backgroundColor: `color-mix(in srgb, ${token} 10%, transparent)`,
+    color: token,
+  }
+}
+
+// One tool invocation: collapsible block (or compact row inside AgentTimeline).
+export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCall; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [rollbackState, setRollbackState] = useState<'idle' | 'running' | 'done' | 'error'>('idle')
   const running = tool.result == null && tool.error == null
-  // Live elapsed timer while the tool is running (Feature C). Only ticks when a
-  // startedAt timestamp is present; once the tool completes we fall back to the
-  // server-reported latencyMs, so this state is just for the running phase.
   const [elapsed, setElapsed] = useState<number | null>(null)
   useEffect(() => {
     const started = tool.startedAt
@@ -128,8 +48,6 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
     const iv = setInterval(() => setElapsed(Math.max(0, Date.now() - started)), 500)
     return () => clearInterval(iv)
   }, [running, tool.startedAt])
-  // Long results default to a collapsed single line with a click-to-expand
-  // toggle (Feature C2). Short results render fully as before.
   const [collapsed, setCollapsed] = useState(true)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const rawRes = tool.result as any
@@ -161,9 +79,12 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
     : { icon: Wrench, color: 'var(--text-muted)', label: t('tool.status.running') }
   const StatusIcon = status.icon
   const dangerous = tool.risk === 'dangerous'
-  const label = toolLabel(tool)
-  // Auto-expand when there's an error or command failure so the user can see what went wrong.
-  useEffect(() => { if (tool.error || cmdFailure.failed) setOpen(true) }, [tool.error, cmdFailure.failed])
+  const label = formatToolLabel(tool, t)
+  // Auto-expand when there's an error in standalone mode; compact mode keeps a
+  // single-line failure badge inline and expands full details on click.
+  useEffect(() => {
+    if (!compact && (tool.error || cmdFailure.failed)) setOpen(true)
+  }, [compact, tool.error, cmdFailure.failed])
   const rollback = async (e?: React.MouseEvent) => {
     e?.stopPropagation()
     if (!tool.checkpointId || rollbackState === 'running' || rollbackState === 'done') return
@@ -232,15 +153,57 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
   const diffAdded = tool.added ?? fallbackDiffCounts.added
   const diffRemoved = tool.removed ?? fallbackDiffCounts.removed
   const isElevated = open || isFailed || dangerous || Boolean(tool.diff) || Boolean(tool.afterSnapshot)
+  const compactFailureBadge = deriveCompactFailureBadge(tool, isCommand, t)
+
+  if (compact && !open && !tool.diff && !tool.afterSnapshot) {
+    const compactText = isCommand ? (cmdString ? `${label} · ${cmdString}` : label) : label
+    return (
+      <div className="py-0.5">
+        <button
+          type="button"
+          aria-expanded={false}
+          onClick={() => setOpen(true)}
+          title={cmdString || tool.name}
+          className="inline-flex items-center gap-1.5 max-w-full py-0.5 px-1 -mx-1 rounded-[6px] text-[12px] hover:bg-[var(--bg-secondary)]/70 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer select-none text-left"
+        >
+          <span
+            className="truncate"
+            style={{ color: isFailed ? 'var(--error)' : 'var(--text-secondary)' }}
+          >
+            {compactText}
+          </span>
+          {compactFailureBadge && (
+            <span
+              className={`shrink-0 text-[11px] ${isCommand ? 'font-mono' : ''}`}
+              style={{ color: 'var(--error)' }}
+            >
+              · {compactFailureBadge}
+            </span>
+          )}
+          {(diffAdded > 0 || diffRemoved > 0) && (
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] shrink-0">
+              {diffAdded > 0 && <span style={{ color: 'var(--success)' }}>+{diffAdded}</span>}
+              {diffRemoved > 0 && <span style={{ color: 'var(--error)' }}>−{diffRemoved}</span>}
+            </span>
+          )}
+          <ChevronRight size={12} className="shrink-0 opacity-60" style={{ color: 'var(--text-muted)' }} />
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div
       className={isElevated
-        ? 'rounded-[8px] border mb-1.5 overflow-hidden transition-colors text-xs'
-        : 'rounded-[6px] border border-transparent hover:bg-[var(--bg-secondary)]/70 mb-0.5 overflow-hidden transition-colors text-xs group/tool'
+        ? 'rounded-[8px] border mb-1.5 overflow-hidden transition-colors motion-reduce:transition-none text-xs'
+        : 'rounded-[6px] border border-transparent hover:bg-[var(--bg-secondary)]/70 mb-0.5 overflow-hidden transition-colors motion-reduce:transition-none text-xs group/tool'
       }
       style={isElevated ? {
-        borderColor: dangerous ? 'rgba(217,119,6,0.35)' : isFailed ? 'rgba(239,68,68,0.35)' : 'var(--border)',
+        borderColor: dangerous
+          ? 'color-mix(in srgb, var(--warning) 35%, var(--border))'
+          : isFailed
+          ? 'color-mix(in srgb, var(--error) 35%, var(--border))'
+          : 'var(--border)',
         backgroundColor: 'var(--bg-secondary)',
       } : {}}
     >
@@ -249,14 +212,18 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
           type="button"
           aria-expanded={open}
           onClick={() => setOpen(!open)}
-          className="flex-1 flex items-center gap-1.5 min-w-0 px-1.5 py-1 text-xs transition-colors cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-[5px] text-left"
+          className="flex-1 flex items-center gap-1.5 min-w-0 px-1.5 py-1 text-xs transition-colors motion-reduce:transition-none active:opacity-80 cursor-pointer select-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-[5px] text-left"
           title={cmdString || tool.name}
         >
         {open ? <ChevronDown size={11} className="text-[var(--text-muted)] shrink-0" /> : <ChevronRight size={11} className="text-[var(--text-muted)] shrink-0 opacity-70 group-hover/tool:opacity-100" />}
         {isCommand ? (
-          <Terminal size={11.5} className={isFailed ? "text-red-500 shrink-0" : running ? "text-amber-500 shrink-0" : "text-[var(--text-muted)] shrink-0"} />
+          <Terminal
+            size={11.5}
+            className="shrink-0"
+            style={{ color: isFailed ? 'var(--error)' : running ? 'var(--warning)' : 'var(--text-muted)' }}
+          />
         ) : dangerous ? (
-          <ShieldAlert size={11.5} className="text-amber-500 shrink-0" />
+          <ShieldAlert size={11.5} className="shrink-0" style={{ color: 'var(--warning)' }} />
         ) : null}
         <span
           className={`truncate text-left text-[11.5px] ${isCommand ? 'font-mono' : ''}`}
@@ -271,28 +238,46 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
           </span>
         )}
         {dangerous && (
-          <span className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400">{t('tool.risk.dangerous')}</span>
+          <span
+            className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
+            style={toneStyle('warning', 'chip')}
+          >
+            {t('tool.risk.dangerous')}
+          </span>
         )}
         {isCommand && cmdFailure.exitCode != null && (
-          <span className={`text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border ${cmdFailure.exitCode === 0 ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400'}`}>
+          <span
+            className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
+            style={toneStyle(cmdFailure.exitCode === 0 ? 'success' : 'error', 'chip')}
+          >
             exit {cmdFailure.exitCode}
           </span>
         )}
-        {failureKey && tool.error && !isCommand && (
-          <span className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400">{t(failureKey)}</span>
+        {failureKey && tool.error && !cmdFailure.exitCode && (
+          <span
+            className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
+            style={toneStyle('error', 'chip')}
+          >
+            {t(failureKey)}
+          </span>
         )}
         {cmdFailure.failed && !tool.error && !cmdFailure.exitCode && (
-          <span className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400">{cmdFailure.reason || t('tool.failure.command_failed')}</span>
+          <span
+            className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
+            style={toneStyle('error', 'chip')}
+          >
+            {cmdFailure.reason || t('tool.failure.command_failed')}
+          </span>
         )}
         {(diffAdded > 0 || diffRemoved > 0) && (
           <span className="flex items-center gap-1 font-mono text-[10px] font-semibold shrink-0 ml-1">
             {diffAdded > 0 && (
-              <span className="px-1 py-0.2 rounded text-emerald-600 dark:text-emerald-400 bg-emerald-500/10">
+              <span className="px-1 py-0.2 rounded" style={toneStyle('success', 'chip')}>
                 +{diffAdded}
               </span>
             )}
             {diffRemoved > 0 && (
-              <span className="px-1 py-0.2 rounded text-rose-600 dark:text-rose-400 bg-rose-500/10">
+              <span className="px-1 py-0.2 rounded" style={toneStyle('error', 'chip')}>
                 −{diffRemoved}
               </span>
             )}
@@ -305,9 +290,11 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
               type="button"
               onClick={handleCleanCopy}
               title={t('tool.clean_copy')}
-              className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-primary)] hover:bg-[var(--border)]/40 transition-colors"
+              className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-primary)] hover:bg-[var(--border)]/40 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer"
             >
-              {copied ? <Check size={10} className="text-emerald-500" /> : <Copy size={10} className="text-[var(--text-muted)]" />}
+              {copied
+                ? <Check size={10} style={{ color: 'var(--success)' }} />
+                : <Copy size={10} className="text-[var(--text-muted)]" />}
               <span className="hidden sm:inline">{copied ? t('tool.clean_copied') : t('tool.clean_copy')}</span>
             </button>
           )}
@@ -317,7 +304,8 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                 type="button"
                 onClick={handleExplain}
                 title={t('tool.explain_error')}
-                className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors"
+                className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity motion-reduce:transition-none cursor-pointer"
+                style={toneStyle('error', 'chip')}
               >
                 <HelpCircle size={10} />
                 <span className="hidden sm:inline">{t('tool.explain_error')}</span>
@@ -326,7 +314,8 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                 type="button"
                 onClick={handleQuickFix}
                 title={t('tool.quick_fix.tooltip')}
-                className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-400 hover:bg-red-500/20 transition-colors"
+                className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity motion-reduce:transition-none cursor-pointer"
+                style={toneStyle('error', 'chip')}
               >
                 <Sparkles size={10} />
                 <span className="hidden sm:inline">{t('tool.quick_fix')}</span>
@@ -369,7 +358,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
         </div>
       )}
       <div
-        className="transition-[grid-template-rows] duration-250 ease-out"
+        className="transition-[grid-template-rows] duration-250 ease-out motion-reduce:transition-none"
         style={{
           display: 'grid',
           gridTemplateRows: open ? '1fr' : '0fr',
@@ -388,17 +377,17 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
               <div className="rounded-[2px] border overflow-hidden" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)' }}>
                 <div className="flex items-center justify-between px-2 py-1 text-[10px] font-mono border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
                   <span className="flex items-center gap-1.5 truncate">
-                    <Terminal size={10} className="text-emerald-400" />
-                    <span className="font-semibold text-emerald-400">$</span>
+                    <Terminal size={10} style={{ color: 'var(--accent)' }} />
+                    <span className="font-semibold" style={{ color: 'var(--accent)' }}>$</span>
                     <span className="truncate text-[var(--text-primary)]">{cmdString || tool.name}</span>
                   </span>
                   <button
                     type="button"
                     onClick={handleCleanCopy}
-                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[var(--text-secondary)] hover:bg-[var(--border)] transition-colors"
+                    className="flex items-center gap-1 px-1.5 py-0.5 rounded text-[var(--text-secondary)] hover:bg-[var(--border)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer"
                     title={t('tool.clean_copy')}
                   >
-                    {copied ? <Check size={10} className="text-emerald-400" /> : <Copy size={10} />}
+                    {copied ? <Check size={10} style={{ color: 'var(--success)' }} /> : <Copy size={10} />}
                     <span>{copied ? t('tool.clean_copied') : t('tool.clean_copy')}</span>
                   </button>
                 </div>
@@ -406,7 +395,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                   {stripAnsi(running && !tool.liveOutputDone
                     ? (tool.liveOutput || tool.result || tool.error || '')
                     : (tool.error || tool.result || tool.liveOutput || ''))}
-                  {running && !tool.liveOutputDone && <span className="animate-pulse text-emerald-400">▋</span>}
+                  {running && !tool.liveOutputDone && <span className="animate-pulse motion-reduce:animate-none" style={{ color: 'var(--accent)' }}>▋</span>}
                 </pre>
               </div>
             )}
@@ -416,9 +405,9 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                 <div className="flex items-center gap-1.5 text-[10px] font-mono mb-0.5" style={{ color: 'var(--text-muted)' }}>
                   <Terminal size={10} />
                   <span>stdout</span>
-                  {running && !tool.liveOutputDone && <span className="animate-pulse" style={{ color: 'var(--accent)' }}>▋</span>}
+                  {running && !tool.liveOutputDone && <span className="animate-pulse motion-reduce:animate-none" style={{ color: 'var(--accent)' }}>▋</span>}
                 </div>
-                <pre className="text-[11px] font-mono p-2 rounded-[2px] border whitespace-pre-wrap break-all max-h-48 overflow-y-auto leading-relaxed" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)', borderColor: 'var(--border)' }}>{tool.liveOutput}{running && !tool.liveOutputDone && <span className="animate-pulse" style={{ color: 'var(--accent)' }}>▋</span>}</pre>
+                <pre className="text-[11px] font-mono p-2 rounded-[2px] border whitespace-pre-wrap break-all max-h-48 overflow-y-auto leading-relaxed" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)', borderColor: 'var(--border)' }}>{tool.liveOutput}{running && !tool.liveOutputDone && <span className="animate-pulse motion-reduce:animate-none" style={{ color: 'var(--accent)' }}>▋</span>}</pre>
               </div>
             )}
             {!isCommand && tool.result != null && (
@@ -430,7 +419,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                     <button
                       type="button"
                       onClick={() => setCollapsed(false)}
-                      className="inline-flex items-center gap-1 mt-1 text-[10px] hover:text-[var(--text-primary)]"
+                      className="inline-flex items-center gap-1 mt-1 text-[10px] hover:text-[var(--text-primary)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded cursor-pointer"
                       style={{ color: 'var(--text-muted)' }}
                     >
                       <ChevronDown size={10} />{t('tool.result.expand')}
@@ -443,7 +432,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                       <button
                         type="button"
                         onClick={() => setCollapsed(true)}
-                        className="inline-flex items-center gap-1 mt-1 text-[10px] hover:text-[var(--text-primary)]"
+                        className="inline-flex items-center gap-1 mt-1 text-[10px] hover:text-[var(--text-primary)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded cursor-pointer"
                         style={{ color: 'var(--text-muted)' }}
                       >
                         <ChevronRight size={10} />{t('tool.result.collapse')}
@@ -477,7 +466,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                     type="button"
                     onClick={rollback}
                     disabled={rollbackState === 'running' || rollbackState === 'done'}
-                    className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[11px] disabled:opacity-60 transition-colors"
+                    className="inline-flex items-center gap-1 rounded-[2px] border px-2 py-1 text-[11px] hover:bg-[var(--bg-secondary)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-60 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none cursor-pointer"
                     style={{ borderColor: 'var(--border)', color: rollbackState === 'error' ? 'var(--error)' : 'var(--text-secondary)' }}
                   >
                     <RotateCcw size={12} />
@@ -488,7 +477,8 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
                   <button
                     type="button"
                     onClick={handleQuickFix}
-                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[2px] border transition-colors bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/20 active:scale-[0.98]"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[2px] border hover:opacity-90 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity motion-reduce:transition-none cursor-pointer"
+                    style={toneStyle('error', 'chip')}
                     title={t('tool.quick_fix.tooltip')}
                   >
                     <Sparkles size={11} />
@@ -553,15 +543,15 @@ function DiffPreview({
         </span>
         <div className="ml-auto flex items-center gap-2 shrink-0">
           <span className="text-[10px] font-mono flex items-center gap-1">
-            {addedCount > 0 && <span className="text-emerald-600 dark:text-emerald-400">+{addedCount}</span>}
-            {removedCount > 0 && <span className="text-rose-600 dark:text-rose-400">−{removedCount}</span>}
+            {addedCount > 0 && <span style={{ color: 'var(--success)' }}>+{addedCount}</span>}
+            {removedCount > 0 && <span style={{ color: 'var(--error)' }}>−{removedCount}</span>}
           </span>
           {checkpointId && onRevert && (
             <button
               type="button"
               onClick={onRevert}
               disabled={rollbackState === 'running' || rollbackState === 'done'}
-              className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[10px] font-medium transition-colors duration-150 motion-reduce:transition-none active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-60 hover:bg-[var(--bg-primary)]"
+              className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[10px] font-medium transition-colors duration-150 motion-reduce:transition-none active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-60 disabled:cursor-not-allowed hover:bg-[var(--bg-primary)] cursor-pointer"
               style={{
                 borderColor: rollbackState === 'done' ? 'var(--success)' : rollbackState === 'error' ? 'var(--error)' : 'var(--border)',
                 color: rollbackState === 'done' ? 'var(--success)' : rollbackState === 'error' ? 'var(--error)' : 'var(--text-primary)',
@@ -587,13 +577,17 @@ function DiffPreview({
           {displayLines.map((line: string, i: number) => {
             if (line.startsWith('+')) {
               return (
-                <div key={i} className="border-l-2 border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 px-2 py-0.5 whitespace-pre">
+                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={toneStyle('success', 'diff')}>
                   {line}
                 </div>
               )
             }
             if (line.startsWith('-')) {
-              return <div key={i} className="border-l-2 border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-400 px-2 py-0.5 whitespace-pre">{line}</div>
+              return (
+                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={toneStyle('error', 'diff')}>
+                  {line}
+                </div>
+              )
             }
             if (line.startsWith('@@')) {
               return <div key={i} className="text-[10px] text-[var(--accent)] bg-[var(--bg-secondary)] px-2 py-0.5 rounded-[2px] opacity-80 my-0.5 font-semibold whitespace-pre">{line}</div>
@@ -603,7 +597,12 @@ function DiffPreview({
         </pre>
       </div>
       {isTruncated && (
-        <button type="button" onClick={() => setShowFull(true)} className="w-full text-[10px] py-1 border-t hover:bg-[var(--border)]/40 transition-colors" style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}>
+        <button
+          type="button"
+          onClick={() => setShowFull(true)}
+          className="w-full text-[10px] py-1 border-t hover:bg-[var(--border)]/40 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer"
+          style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}
+        >
           {t('diff.expand_all_lines', cleanLines.length)}
         </button>
       )}
@@ -618,7 +617,12 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
   const [open, setOpen] = useState(false)
   return (
     <div className="rounded-[2px] border overflow-hidden" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)' }}>
-      <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[var(--border)] transition-colors" style={{ backgroundColor: 'var(--bg-secondary)' }}>
+      <button
+        type="button"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        className="w-full flex items-center gap-1.5 px-2.5 py-1.5 hover:bg-[var(--border)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer"
+        style={{ backgroundColor: 'var(--bg-secondary)' }}>
         <FileText size={11} style={{ color: 'var(--text-muted)' }} />
         <span className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
           {t('tool.after_snapshot', '执行后快照')}: {snapshot.path.split('/').pop()?.split('\\').pop()}
