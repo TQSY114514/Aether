@@ -308,15 +308,26 @@ export async function applyTodoStepWithRollback(params: {
   const updated = todos.map((item, i) => (i === stepIndex ? { ...item, status: nextStatus } : item))
   setTodosForMessage(messageId, updated)
 
+  // Roll back only this step, and only if it still holds our optimistic value:
+  // another step's edit may have landed while this IPC call was in flight.
+  const revertStep = () => {
+    const latest = getTodosForMessage(messageId)
+    if (!latest || !latest[stepIndex] || latest[stepIndex].status !== nextStatus) return
+    setTodosForMessage(
+      messageId,
+      latest.map((item, i) => (i === stepIndex ? { ...item, status: prevTodos[stepIndex]?.status ?? item.status } : item))
+    )
+  }
+
   try {
     const ok = await ipcAction(current)
     if (!ok) {
-      setTodosForMessage(messageId, prevTodos)
+      revertStep()
       return false
     }
     return true
   } catch {
-    setTodosForMessage(messageId, prevTodos)
+    revertStep()
     return false
   }
 }

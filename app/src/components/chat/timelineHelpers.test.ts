@@ -201,6 +201,32 @@ describe('timelineHelpers', () => {
       expect(store[10]).toEqual(initial)
     })
 
+    it('keeps newer edits to other steps when a failed request rolls back', async () => {
+      const initial: TodoItem[] = [
+        { id: 1, content: 'Step 1', status: 'pending' },
+        { id: 2, content: 'Step 2', status: 'pending' },
+      ]
+      const store: Record<number, TodoItem[]> = { 10: initial }
+
+      await applyTodoStepWithRollback({
+        sessionId: 1,
+        messageId: 10,
+        stepIndex: 0,
+        nextStatus: 'completed',
+        todos: store[10],
+        getTodosForMessage: (mid) => store[mid],
+        setTodosForMessage: (mid, list) => { store[mid] = list },
+        ipcAction: async () => {
+          // A second step lands while the first request is still pending.
+          store[10] = store[10].map((item, i) => (i === 1 ? { ...item, status: 'completed' } : item))
+          return false
+        },
+      })
+
+      expect(store[10][0].status).toBe('pending')
+      expect(store[10][1].status).toBe('completed')
+    })
+
     it('refuses mutation when sessionId or messageId is null', async () => {
       let called = false
       const todos: TodoItem[] = [{ id: 1, content: 'Step 1', status: 'pending' }]
