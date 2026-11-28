@@ -2,9 +2,12 @@
 
 All notable changes to AetherAI are documented here.
 
-## [Unreleased]
+## [1.2.0] - 2026-11-28
 
 ### Added
+
+- **Unified Inline Steps Card & Collapsible Activity Timeline (#142):**
+  - 智能体执行过程收敛为统一的 `AgentTimeline` + `InlineStepsCard`：流式内联步骤卡、`Worked for Xm` 折叠摘要、完成/失败状态与逐步跳过/重试，时间线内工具结果支持多图画廊与键盘放大；移除 `AgentTaskDeck` / `TaskCard` / `AgentPlanTrace` 旧组件。
 
 - **YOLO Mode & Soft-CWD (Unjail Workspace) Runtime (`Plan / Act / YOLO`):**
   - `toolLoopUtils.js` 保留 `'yolo'` / `'unrestricted'` 为独立的 `'yolo'` 规范模式，`trustEngine.js`、`toolLoop.js` 与 `permissions.js` 支持显式选择 `YOLO` 后免弹窗高速执行，同时保留系统盘擦除拦截、系统关键目录保护与 `prePushGuard` 密钥扫描。
@@ -19,6 +22,10 @@ All notable changes to AetherAI are documented here.
   - 侧边栏会话列表接入 `@tanstack/react-virtual` 虚拟滚动；设置页新增 Feature Flag 安全模式/完整模式预设面板，拍平嵌套滚动并补全 `FirstRunWizard` 交互式默认模式选择与多语言本地化。
 
 ### Fixed & Hardened
+
+- **CWD Roaming & Persona Settings Review Fixes (#139):**
+  - 会话目录切换与 Persona 写入改为先校验/提交目录再落库，失败不再留下「前端已切换、后端仍旧」的半写状态；删除 Persona 时先清理默认引用，删除失败可恢复，删除成功后的列表刷新失败不再写回已删 ID。
+  - `@`/`#`/`!` 引用补全对含空格名称自动加引号；POSIX 路径比较不再把尾部反斜杠吞掉；补齐会话切换期间的 SOUL 加载竞态保护与对应单测。
 
 - **Send-Path Freeze, Runner-Up Review & Core Runtime Hardening (发送/主进程卡顿与 PR #143 审查修复):**
   - 消除每次 `chat:send` 的主线程 DPAPI 密钥解密风暴（新增有界解密缓存与非解密元数据查询），移除阻塞首字的 `autoMemory.recall` 同步等待与并发抢占，异步化 `codeUnderstanding` / `repoMap` / `checkpoints` Git 快照、`main.js` 静态资源服务、`backgroundReview` 文件读取及 `fileScanner` 全局并发信号量控制；为 `chat:tool-stream` 增加 50ms leading 批处理，将 `mcpManager.connectAll` 改为并行连接，并在 `shadowGit.js` 合并配置写入与批量 `ls-files` 探测。
