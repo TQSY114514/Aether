@@ -316,7 +316,7 @@ export default function FirstRunWizard({ onDone }: { onDone: () => void }) {
                     type="button"
                     onClick={() => setSelectedMode(m.key)}
                     aria-pressed={isSelected}
-                    className="w-full text-left px-3 py-2.5 rounded-lg border transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+                    className="w-full text-left px-3 py-2.5 rounded-lg border transition-colors motion-reduce:transition-none hover:border-[var(--accent)] hover:bg-[var(--bg-secondary)] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
                     style={{
                       borderColor: isSelected ? 'var(--accent)' : 'var(--border)',
                       backgroundColor: isSelected ? 'var(--bg-secondary)' : 'transparent',

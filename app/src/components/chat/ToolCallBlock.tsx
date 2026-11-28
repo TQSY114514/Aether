@@ -342,7 +342,7 @@ export default function ToolCallBlock({ tool }: { tool: ToolCall }) {
               onClick={(e) => { e.stopPropagation(); window.electronAPI?.system?.openPath?.(String(cmdArgs.path).trim(), { sessionId: useStore.getState().currentSessionId }) }}
               title={t('tool.open_file', '打开文件/目录')}
               aria-label={t('tool.open_file', '打开文件/目录')}
-              className="p-0.5 rounded hover:bg-[var(--border)]/60 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer"
+              className="p-0.5 rounded hover:bg-[var(--border)]/60 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors motion-reduce:transition-none active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
             >
               <ExternalLink size={10.5} />
             </button>

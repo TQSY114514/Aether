@@ -295,7 +295,7 @@ export default function FileTree({
                 }}
                 title={t('filetree.parent_dir', '上级目录')}
                 aria-label={t('filetree.parent_dir', '上级目录')}
-                className="p-0.5 rounded hover:bg-[var(--bg-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer"
+                className="p-0.5 rounded hover:bg-[var(--bg-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] shrink-0 cursor-pointer transition-colors motion-reduce:transition-none active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               >
                 <ArrowUp size={11} />
               </button>
