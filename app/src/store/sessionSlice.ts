@@ -108,7 +108,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         const next = [resolved, ...prev.filter((p) => p && !samePath(p, resolved))].slice(0, 8)
         localStorage.setItem('aether:recent_cwds', JSON.stringify(next))
       } catch {}
-      await get().loadWorkspaceSoul(resolved)
+      // The user may have switched sessions while setCwd was in flight; never
+      // load this directory's SOUL into a different active session.
+      if (get().currentSessionId === currentSessionId) {
+        await get().loadWorkspaceSoul(resolved)
+      }
       return resolved
     } catch (e) {
       log.error("setSessionCwd failed", e)
