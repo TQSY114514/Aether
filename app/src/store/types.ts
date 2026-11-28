@@ -257,6 +257,9 @@ export interface AppState {
   // map rather than relying on the global `sending` flag, so one session's stream
   // never blocks another session's input.
   streamingBySession: Record<number, { content: string; messageId: number | null }>
+  // Per-session turn start timestamp (ms) and per-message settled turn duration (ms).
+  turnStartsBySession: Record<number, number>
+  turnDurationsByMessage: Record<number, number>
   sending: boolean
   appendArenaResult: (sessionId: number, result: ArenaResult) => void
   // Per-message tool-call invocations, keyed by the assistant messageId the

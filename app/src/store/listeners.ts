@@ -92,6 +92,9 @@ export function ensureChunkListener() {
     if (!buf && !done) {
       getStore().setState((s) => ({
         streamingBySession: { ...s.streamingBySession, [sessionId]: { content: delta, messageId } },
+        turnStartsBySession: s.turnStartsBySession?.[sessionId] != null
+          ? s.turnStartsBySession
+          : { ...s.turnStartsBySession, [sessionId]: Date.now() },
       }))
       return
     }
@@ -117,10 +120,19 @@ export function ensureChunkListener() {
       const finishedMsgId = messageId || (buf && buf.messageId) || null
       if (finishedMsgId != null) {
         getStore().setState((s) => {
-          if (!s.thinkingActiveByMessage?.[finishedMsgId]) return s
-          const next = { ...s.thinkingActiveByMessage }
-          delete next[finishedMsgId]
-          return { thinkingActiveByMessage: next }
+          const startedAt = s.turnStartsBySession?.[sid]
+          const hasThinkingActive = Boolean(s.thinkingActiveByMessage?.[finishedMsgId])
+          if (!hasThinkingActive && startedAt == null) return s
+          const nextThinking = hasThinkingActive
+            ? (() => { const n = { ...s.thinkingActiveByMessage }; delete n[finishedMsgId]; return n })()
+            : s.thinkingActiveByMessage
+          const nextDurations = startedAt != null && s.turnDurationsByMessage?.[finishedMsgId] == null
+            ? { ...s.turnDurationsByMessage, [finishedMsgId]: Math.max(1, Date.now() - startedAt) }
+            : s.turnDurationsByMessage
+          return {
+            thinkingActiveByMessage: nextThinking,
+            turnDurationsByMessage: nextDurations,
+          }
         })
       }
       requestAnimationFrame(() => {
@@ -159,37 +171,40 @@ export function ensureChunkListener() {
             if (s) getStore().getState().notifyComplete(sid, s.title || "Chat")
           }).catch(() => {})
         }
+        const clearSessionStream = (s: AppState) => {
+          const next = { ...s.streamingBySession }
+          delete next[sid]
+          const nextTurnStarts = { ...s.turnStartsBySession }
+          delete nextTurnStarts[sid]
+          return { next, nextTurnStarts }
+        }
         if (st.currentSessionId === sid && !isStopping) {
           window.electronAPI.message.list(sid).then(msgs => {
             if (getStore().getState().currentSessionId === sid) {
               getStore().setState((s) => {
-                const next = { ...s.streamingBySession }
-                delete next[sid]
+                const { next, nextTurnStarts } = clearSessionStream(s)
                 const filtered = s.chatMode === "arena"
                   ? msgs.filter((m) => !m.arena_model || m.arena_model === "")
                   : msgs
                 const { messages: reconciled } = reconcileMessages(s.messages, filtered)
-                return { messages: reconciled, streamingBySession: next, sending: Object.keys(next).length > 0 }
+                return { messages: reconciled, streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
               })
             } else {
               getStore().setState((s) => {
-                const next = { ...s.streamingBySession }
-                delete next[sid]
-                return { streamingBySession: next, sending: Object.keys(next).length > 0 }
+                const { next, nextTurnStarts } = clearSessionStream(s)
+                return { streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
               })
             }
           }).catch(() => {
             getStore().setState((s) => {
-              const next = { ...s.streamingBySession }
-              delete next[sid]
-              return { streamingBySession: next, sending: Object.keys(next).length > 0 }
+              const { next, nextTurnStarts } = clearSessionStream(s)
+              return { streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
             })
           })
         } else if (!isStopping) {
           getStore().setState((s) => {
-            const next = { ...s.streamingBySession }
-            delete next[sid]
-            return { streamingBySession: next, sending: Object.keys(next).length > 0 }
+            const { next, nextTurnStarts } = clearSessionStream(s)
+            return { streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
           })
         }
         getStore().getState().pinSession(sid, 0).catch(() => {})
@@ -244,9 +259,13 @@ export function ensureToolCallListener() {
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
+      let nextTurnStarts = s.turnStartsBySession
       if (sid) {
         if (!nextStreaming[sid]) {
           nextStreaming[sid] = { content: "", messageId }
+          if (nextTurnStarts?.[sid] == null) {
+            nextTurnStarts = { ...nextTurnStarts, [sid]: Date.now() }
+          }
         } else if (messageId && nextStreaming[sid].messageId !== messageId) {
           nextStreaming[sid] = { ...nextStreaming[sid], messageId }
         }
@@ -259,6 +278,7 @@ export function ensureToolCallListener() {
       }
       return {
         streamingBySession: nextStreaming,
+        turnStartsBySession: nextTurnStarts,
         toolCallsByMessage: { ...s.toolCallsByMessage, [messageId]: nextCalls },
       }
     })
@@ -285,8 +305,12 @@ export function ensurePlanStepListener() {
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
+      let nextTurnStarts = s.turnStartsBySession
       if (sid && !nextStreaming[sid]) {
         nextStreaming[sid] = { content: "", messageId }
+        if (nextTurnStarts?.[sid] == null) {
+          nextTurnStarts = { ...nextTurnStarts, [sid]: Date.now() }
+        }
       }
       const existing = s.planStepsByMessage[messageId] || []
       const idx = existing.findIndex(e => e.step === step.step && e.depth === step.depth)
@@ -298,6 +322,7 @@ export function ensurePlanStepListener() {
       }
       return {
         streamingBySession: nextStreaming,
+        turnStartsBySession: nextTurnStarts,
         planStepsByMessage: { ...s.planStepsByMessage, [messageId]: nextSteps },
       }
     })
@@ -435,15 +460,20 @@ export function ensureThinkingListener() {
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
+      let nextTurnStarts = s.turnStartsBySession
       if (sid) {
         if (!nextStreaming[sid]) {
           nextStreaming[sid] = { content: "", messageId }
+          if (nextTurnStarts?.[sid] == null) {
+            nextTurnStarts = { ...nextTurnStarts, [sid]: Date.now() }
+          }
         } else if (nextStreaming[sid].messageId !== messageId) {
           nextStreaming[sid] = { ...nextStreaming[sid], messageId }
         }
       }
       return {
         streamingBySession: nextStreaming,
+        turnStartsBySession: nextTurnStarts,
         thinkingStartsByMessage: {
           ...s.thinkingStartsByMessage,
           [messageId]: now,
