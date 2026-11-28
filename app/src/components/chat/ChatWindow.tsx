@@ -25,6 +25,7 @@ const EMPTY_ARRAY: any[] = []
 // Splits markdown into immutable finalized blocks (appended once) + an active
 // trailing block so long responses render in O(1) per update without O(N^2) churn.
 function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBottom: boolean }) {
+  const activeMessageId = useStore((s) => s.streamingBySession[sessionId]?.messageId ?? null)
   const ref = useRef<HTMLDivElement>(null)
   const committedRef = useRef<HTMLDivElement>(null)
   const tailRef = useRef<HTMLDivElement>(null)
@@ -297,6 +298,8 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         {/* Assistant Content Stream — Quiet Precision typography without clunky [AI] box */}
         <div className="w-full text-[13.5px] leading-[1.7] tracking-[-0.005em] break-words relative">
           <AgentTimeline
+            messageId={activeMessageId}
+            sessionId={sessionId}
             thinkingText={thinkingText || undefined}
             thinkingStreaming={thinkingStreaming}
             thinkingDuration={thinkingDuration}

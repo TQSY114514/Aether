@@ -507,6 +507,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
           >
             {(thinkingBlocks || (toolCalls && toolCalls.length > 0) || (planSteps && planSteps.length > 0) || Boolean(todos && todos.length > 0) || Boolean(statusLines && statusLines.length > 0)) && (
               <AgentTimeline
+                messageId={message.id} sessionId={message.session_id}
                 thinkingText={thinkingBlocks || undefined}
                 thinkingStreaming={isThinkingStreaming}
                 thinkingDuration={thinkingDuration}
