@@ -112,7 +112,7 @@ export default function Sidebar() {
   const toggleSidebar = useStore((s) => s.toggleSidebar)
   const sidebarOpen = useStore((s) => s.sidebarOpen)
   const loadSessions = useStore((s) => s.loadSessions)
-  const { confirm } = useUI()
+  const { confirm, toast } = useUI()
 
   const [renamingId, setRenamingId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
@@ -214,20 +214,37 @@ export default function Sidebar() {
   }, [ctxMenu])
 
   const [ftsMsgHits, setFtsMsgHits] = useState<Array<{ id: number; session_id: number; role: string; content: string; session_title?: string }>>([])
+  const [ftsQuery, setFtsQuery] = useState('')
+  const [ftsLoading, setFtsLoading] = useState(false)
+  const [ftsFailed, setFtsFailed] = useState(false)
 
   useEffect(() => {
     const trimmed = searchQuery.trim()
     if (!sidebarOpen || trimmed.length < 2) {
       setFtsMsgHits([])
+      setFtsQuery('')
+      setFtsLoading(false)
+      setFtsFailed(false)
       return
     }
     let cancelled = false
+    setFtsLoading(true)
     const timer = setTimeout(async () => {
       try {
         const res = await window.electronAPI?.search?.messages?.(trimmed)
-        if (!cancelled) setFtsMsgHits(Array.isArray(res) ? res.slice(0, 10) : [])
+        if (!cancelled) {
+          setFtsMsgHits(Array.isArray(res) ? res.slice(0, 10) : [])
+          setFtsQuery(trimmed)
+          setFtsFailed(false)
+        }
       } catch {
-        if (!cancelled) setFtsMsgHits([])
+        if (!cancelled) {
+          setFtsMsgHits([])
+          setFtsQuery(trimmed)
+          setFtsFailed(true)
+        }
+      } finally {
+        if (!cancelled) setFtsLoading(false)
       }
     }, 200)
     return () => {
@@ -237,17 +254,25 @@ export default function Sidebar() {
   }, [sidebarOpen, searchQuery])
 
   const exportSession = async (session: Session) => {
-    const msgs = await window.electronAPI.message.list(session.id)
-    const data = { session, messages: msgs }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 20)}.json`
-    a.click(); URL.revokeObjectURL(a.href)
+    try {
+      const msgs = await window.electronAPI.message.list(session.id)
+      const data = { session, messages: msgs }
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 20)}.json`
+      a.click(); URL.revokeObjectURL(a.href)
+    } catch {
+      toast(t('sidebar.export_failed', '导出失败，请重试'), { type: 'error' })
+    }
   }
 
   const exportSessionMarkdown = async (session: Session) => {
-    const msgs = await window.electronAPI.message.list(session.id)
-    const md = formatSessionAsMarkdown(session, msgs)
-    downloadMarkdownFile(`aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 24)}`, md)
+    try {
+      const msgs = await window.electronAPI.message.list(session.id)
+      const md = formatSessionAsMarkdown(session, msgs)
+      downloadMarkdownFile(`aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 24)}`, md)
+    } catch {
+      toast(t('sidebar.export_failed', '导出失败，请重试'), { type: 'error' })
+    }
   }
 
   return (
@@ -350,7 +375,13 @@ export default function Sidebar() {
       <div ref={listScrollRef} className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce">
         {flatRows.length === 0 && ftsMsgHits.length === 0 && (
           <div className="text-center py-8 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {searchQuery ? t('sidebar.no_match') : t('sidebar.no_sessions')}
+            {searchQuery
+              ? ftsLoading
+                ? t('sidebar.searching', '搜索中…')
+                : ftsFailed
+                  ? t('sidebar.search_failed', '搜索失败，请重试')
+                  : t('sidebar.no_match')
+              : t('sidebar.no_sessions')}
           </div>
         )}
         {flatRows.length > 0 && (
@@ -438,7 +469,7 @@ export default function Sidebar() {
             })}
           </div>
         )}
-        {lowerQuery.length >= 2 && ftsMsgHits.length > 0 && (
+        {lowerQuery.length >= 2 && ftsMsgHits.length > 0 && ftsQuery === searchQuery.trim() && (
           <div className="mt-2 pt-1.5 border-t border-[var(--border)]">
             <div className="session-date flex items-center justify-between">
               <span>{t('cmd.group.messages', '消息历史')}</span>

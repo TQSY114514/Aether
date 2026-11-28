@@ -515,11 +515,15 @@ ipcMain.handle('chat:complete', handleChatComplete)
         const mtimeMs = st && st.isFile() ? st.mtimeMs : null
         if (mtimeMs != null && _memoryFileMtimeCache.get(wsRoot) !== mtimeMs) {
           const prev = memoryProjector.getLastProjectedContent?.(wsRoot)
-          memoryProjector.syncMemoryFileToDb(db, wsRoot, {
+          const syncRes = memoryProjector.syncMemoryFileToDb(db, wsRoot, {
             deleteMissing: false,
             baselineContent: prev || null,
           })
-          _memoryFileMtimeCache.set(wsRoot, mtimeMs)
+          // Cache the mtime only after a successful sync; a transient DB failure
+          // must be retried on the next send.
+          if (!syncRes || syncRes.success !== false) {
+            _memoryFileMtimeCache.set(wsRoot, mtimeMs)
+          }
         }
       } catch {}
     }

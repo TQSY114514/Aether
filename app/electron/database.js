@@ -1268,6 +1268,20 @@ function getMessages(sessionId) {
     .all(sessionId);
 }
 // Lightweight history fetch for LLM context assembly (skips attachment blobs and UI metadata).
+function getRecentChatMessages(sessionId, limit = 6) {
+  const safeLim = Math.max(1, Math.min(50, Number(limit) || 6))
+  try {
+    const rows = db
+      .prepare(
+        "SELECT id, session_id, role, content FROM message WHERE session_id = ? AND role IN ('user','assistant') AND TRIM(COALESCE(content,'')) <> '' ORDER BY id DESC LIMIT ?",
+      )
+      .all(sessionId, safeLim)
+    return rows.reverse()
+  } catch {
+    return []
+  }
+}
+
 function getMessagesForContext(sessionId) {
   return db
     .prepare("SELECT id, session_id, role, content FROM message WHERE session_id = ? ORDER BY id ASC")
@@ -1907,6 +1921,24 @@ function getMemoriesScoped(scopeKey, limit = null) {
     )
     .all(String(scopeKey));
 }
+function getMemoriesByTypeScoped(type, scopeKey, limit = 5) {
+  const safeLim = Math.max(1, Math.min(20, Number(limit) || 5))
+  try {
+    if (scopeKey == null) {
+      return db
+        .prepare("SELECT * FROM memory WHERE type = ? AND workspace IS NULL ORDER BY created_at DESC, id DESC LIMIT ?")
+        .all(String(type), safeLim)
+    }
+    return db
+      .prepare(
+        "SELECT * FROM memory WHERE type = ? AND (workspace IS NULL OR workspace = ?) ORDER BY (workspace IS NULL) ASC, created_at DESC, id DESC LIMIT ?",
+      )
+      .all(String(type), String(scopeKey), safeLim)
+  } catch {
+    return []
+  }
+}
+
 function addMemory({ content, type, source_session_id, workspace }) {
   // 手动添加与自动写入共用同一条去重入口（Hermes 式：重复在写入时拦截）。
   // source_session_id / workspace 为可选透传：undo 重建与 JSON 导入需要把
@@ -2083,6 +2115,10 @@ function mergeDuplicateMemories() {
           );
           txRemoved++;
         }
+        // Redirecting a deleted row's conflicts may point the keeper at itself.
+        db.prepare(
+          "UPDATE memory SET conflicts_with = NULL WHERE id = ? AND conflicts_with = ?",
+        ).run(g.keep_id, g.keep_id);
       }
     });
     mergeTx();
@@ -2828,6 +2864,7 @@ module.exports = {
   setSessionCwd,
   getMessages,
   getMessagesForContext,
+  getRecentChatMessages,
   getRecentUserImageAttachments,
   getMessage,
   addMessage,
@@ -2869,6 +2906,7 @@ module.exports = {
   setSessionConfig,
   getMemories,
   getMemoriesScoped,
+  getMemoriesByTypeScoped,
   addMemory,
   addMemoryWithProvenance,
   addMemoriesBatch,

@@ -4,7 +4,7 @@ import type { Message } from '@/types'
 import { cn } from '@/lib/utils'
 import { Copy, Check, RefreshCw, Pencil, Play, GitFork, Brain, Pin, X, Quote, FileText } from 'lucide-react'
 import { renderMarkdown, sanitizeHtml, getHighlightVersion, subscribeHighlightReady } from '@/utils/markdown'
-import { handleMarkdownContainerClick, useLocalImageFallback } from '@/utils/markdownDom'
+import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import { stripMarkdownToPlainText, parseInlineTextAttachments } from '@/utils/exportMarkdown'
 import { t } from '@/utils/i18n'
 import ToolCallBlock from './ToolCallBlock'
@@ -171,15 +171,23 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
   const hlRe = useMemo(() => searchHighlight ? new RegExp(`(${escapeRegex(searchHighlight)})`, 'gi') : null, [searchHighlight])
 
   const handleCopy = useCallback(async () => {
-    try { await navigator.clipboard.writeText(message.content) } catch {}
-    setCopied(true)
-    setTimeout(() => setCopied(false), 2000)
+    try {
+      await navigator.clipboard.writeText(message.content)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      useStore.getState().triggerToast(t('chat.copy_failed', '复制失败'), 'error')
+    }
   }, [message.content])
 
   const handleCopyPlain = useCallback(async () => {
-    try { await navigator.clipboard.writeText(stripMarkdownToPlainText(message.content)) } catch {}
-    setCopiedPlain(true)
-    setTimeout(() => setCopiedPlain(false), 2000)
+    try {
+      await navigator.clipboard.writeText(stripMarkdownToPlainText(message.content))
+      setCopiedPlain(true)
+      setTimeout(() => setCopiedPlain(false), 2000)
+    } catch {
+      useStore.getState().triggerToast(t('chat.copy_failed', '复制失败'), 'error')
+    }
   }, [message.content])
 
   const handleQuote = useCallback(() => {
@@ -217,14 +225,11 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
 
   useLocalImageFallback(assistantBodyRef, message.content)
 
-  const onBubbleClick = useCallback((e: React.MouseEvent) => {
-    handleMarkdownContainerClick(
-      e,
-      assistantBodyRef.current,
-      (images, index) => setLightboxState({ images, index }),
-      imageList
-    )
-  }, [imageList])
+  const openLightbox = useCallback((images: LightboxImage[], index: number) => setLightboxState({ images, index }), [])
+  const onBubbleClick = useCallback(
+    (e: React.MouseEvent) => handleMarkdownContainerClick(e, assistantBodyRef.current, openLightbox, imageList),
+    [imageList, openLightbox]
+  )
 
   const { attachments: inlineAttachments, rest: userDisplayText } = useMemo(
     () => (isUser ? parseInlineTextAttachments(message.content) : { attachments: [], rest: message.content }),
@@ -497,6 +502,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
           <div
             ref={assistantBodyRef}
             onClick={onBubbleClick}
+            onKeyDown={(e) => handleMarkdownContainerKeyDown(e, assistantBodyRef.current, openLightbox, imageList)}
             className={`w-full text-[13.5px] leading-[1.7] tracking-[-0.005em] break-words relative ${
               isError ? 'p-3.5 rounded-lg bg-red-50/50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400' : ''
             }`}

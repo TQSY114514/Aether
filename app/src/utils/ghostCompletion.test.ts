@@ -145,6 +145,15 @@ describe('ghostCompletion engine', () => {
       slashResults: [SAMPLE_COMMANDS[2]],
     })
     expect(midCursor.ghostSuffix).toBe('')
+    expect(midCursor.slashArgCandidates).toEqual([])
+
+    const midArg = computeGhostCompletion({
+      input: '/mode p\nkeep this tail',
+      cursorPos: 7,
+      selectionEnd: 7,
+      slashCommands: SAMPLE_COMMANDS,
+    })
+    expect(midArg.slashArgCandidates).toEqual([])
 
     const selectionRange = computeGhostCompletion({
       input: '/comp',

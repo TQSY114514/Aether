@@ -116,8 +116,8 @@ export default function MessageImageGrid({
                   <div
                     className="absolute inset-0 flex items-center justify-center font-mono font-semibold text-base"
                     style={{
-                      backgroundColor: 'rgba(0, 0, 0, 0.65)',
-                      color: '#FFFFFF',
+                      backgroundColor: 'var(--image-overlay-bg)',
+                      color: 'var(--image-overlay-text)',
                     }}
                   >
                     +{remainingCount}

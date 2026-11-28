@@ -17,6 +17,7 @@ import type { Message } from "@/types"
 import type { AppState, AgentMode } from "./types"
 import { decodeDataUrlText } from "./types"
 import { t } from "@/utils/i18n"
+import { chooseCodeFence } from "@/utils/exportMarkdown"
 import log from "@/utils/logger"
 import { ensureChunkListener, ensureToolCallListener, ensurePlanStepListener, ensurePlanSnapshotListener, ensureStatusListener, ensureTodoListener, ensureSubagentListener, ensureThinkingListener, ensureLoopStateListener, ensureUsageListener, ensureTurnSummaryListener, setStoppingSessionId } from "./listeners"
 
@@ -286,7 +287,8 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           imageAttachments.push({ name: a.name, mime: a.mime, dataUrl: a.dataUrl })
         } else if (a.kind === "text" && a.dataUrl) {
           const text = decodeDataUrlText(a.dataUrl)
-          textBlocks.push("[File: " + a.name + "]:\n```\n" + text + "\n```")
+          const fence = chooseCodeFence(text)
+          textBlocks.push("[File: " + a.name + "]:\n" + fence + "\n" + text + "\n" + fence)
         }
       }
       if (textBlocks.length > 0) {

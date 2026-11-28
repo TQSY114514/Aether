@@ -117,8 +117,8 @@ export default function MascotCompanion({ compact = false }: MascotCompanionProp
         onClick={handleClick}
         title={`Aether · ${stateLabel}`}
         aria-label={`Aether · ${stateLabel}`}
-        className="relative w-8 h-8 rounded-[6px] border overflow-hidden shrink-0 transition-colors active:scale-[0.97] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer hover:bg-[var(--content-bg)]"
-        style={{ borderColor, backgroundColor: 'var(--bg-primary)' }}
+        className="relative w-8 h-8 rounded-[6px] border overflow-hidden shrink-0 transition-colors active:scale-[0.97] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer bg-[var(--bg-primary)] hover:bg-[var(--content-bg)]"
+        style={{ borderColor }}
       >
         <img
           src={avatarSrc}
@@ -141,8 +141,8 @@ export default function MascotCompanion({ compact = false }: MascotCompanionProp
         onClick={handleClick}
         title={`Aether · ${stateLabel}`}
         aria-label={`Aether · ${stateLabel}`}
-        className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-[8px] border text-left transition-colors active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer hover:bg-[var(--content-bg)]"
-        style={{ borderColor, backgroundColor: 'var(--bg-primary)' }}
+        className="w-full flex items-center gap-2.5 px-2 py-1.5 rounded-[8px] border text-left transition-colors active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer bg-[var(--bg-primary)] hover:bg-[var(--content-bg)]"
+        style={{ borderColor }}
       >
         <div
           className="relative w-8 h-8 rounded-[6px] overflow-hidden border shrink-0"
@@ -179,7 +179,7 @@ export default function MascotCompanion({ compact = false }: MascotCompanionProp
             </span>
           </div>
           <p className="text-[10px] truncate mt-0.5" style={{ color: 'var(--text-muted)' }}>
-            {poked ? pokeMessage : 'Plan · Act · Observe · Verify'}
+            {poked ? pokeMessage : t('mascot.caption.mode_loop', 'Plan · Act · Observe · Verify')}
           </p>
         </div>
       </button>

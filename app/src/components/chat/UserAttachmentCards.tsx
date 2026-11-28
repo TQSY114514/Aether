@@ -35,7 +35,7 @@ export default function UserAttachmentCards({ attachments }: UserAttachmentCards
                 type="button"
                 onClick={() => setExpanded((prev) => ({ ...prev, [idx]: !isOpen }))}
                 aria-expanded={isOpen}
-                className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-xs hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded cursor-pointer"
+                className="flex-1 min-w-0 flex items-center gap-1.5 text-left text-xs hover:opacity-90 transition-colors motion-reduce:transition-none active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded cursor-pointer"
                 style={{ color: 'var(--text-primary)' }}
               >
                 {isOpen ? (
@@ -59,7 +59,7 @@ export default function UserAttachmentCards({ attachments }: UserAttachmentCards
                     setTimeout(() => setCopiedIdx((cur) => (cur === idx ? null : cur)), 1500)
                   } catch {}
                 }}
-                className="p-1 rounded hover:bg-[var(--bg-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer shrink-0"
+                className="p-1 rounded hover:bg-[var(--bg-secondary)] text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors motion-reduce:transition-none active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer shrink-0"
                 title={t('chat.copy', 'Copy')}
                 aria-label={t('chat.copy', 'Copy')}
               >

@@ -5,7 +5,7 @@ import AgentPlanTrace, { type PlanSnapshotItem, type PlanStepItem } from './Agen
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import { t } from '@/utils/i18n'
 import { renderMarkdown } from '@/utils/markdown'
-import { handleMarkdownContainerClick, useLocalImageFallback } from '@/utils/markdownDom'
+import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 
 type ToolEntry = {
   name: string
@@ -223,6 +223,11 @@ function AgentTimeline({ thinkingText, thinkingStreaming, thinkingDuration, thin
                         style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                         onClick={(e) =>
                           handleMarkdownContainerClick(e, timelineRef.current, (images, index) =>
+                            setLightboxState({ images, index })
+                          )
+                        }
+                        onKeyDown={(e) =>
+                          handleMarkdownContainerKeyDown(e, timelineRef.current, (images, index) =>
                             setLightboxState({ images, index })
                           )
                         }

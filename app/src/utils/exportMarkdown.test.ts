@@ -112,6 +112,21 @@ describe('exportMarkdown utilities', () => {
     expect(out).toBe('Check this:\n\n[Snippet 1]:\n```\nlet a = 1\n```')
   })
 
+  it('uses a longer fence when the snippet itself contains a code fence', () => {
+    const snippet = '```js\nconst a = 1\n```'
+    const out = composePromptWithSnippets('', [{ content: snippet }], (i) => `Snippet ${i}`)
+    expect(out).toContain('````\n' + snippet + '\n````')
+    const parsed = parseInlineTextAttachments(out)
+    expect(parsed.attachments).toHaveLength(1)
+    expect(parsed.attachments[0].body).toBe(snippet)
+  })
+
+  it('does not apply Markdown de-formatting inside code blocks', () => {
+    const md = '```ts\nconst s = "**keep**"\n```'
+    const plain = stripMarkdownToPlainText(md)
+    expect(plain).toContain('const s = "**keep**"')
+  })
+
   it('safely matches multimodal array tool results and thinking content in messageMatchesSearch', () => {
     const msg = { content: 'See screenshot below', thinking_content: 'Checking browser page' }
     const multimodalCalls = [

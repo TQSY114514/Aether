@@ -415,7 +415,7 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
     if (!img) return '<span>[image blocked]</span>'
     const localAttr = img.localPath ? ` data-local-path="${img.localPath}"` : ''
     const safeAlt = escapeAttr(alt)
-    return `<img src="${img.src}"${localAttr} alt="${safeAlt}" class="mc-zoomable-img" style="max-width:100%;max-height:400px;object-fit:contain;cursor:zoom-in">`
+    return `<img src="${img.src}"${localAttr} alt="${safeAlt}" tabindex="0" role="button" aria-label="${safeAlt || 'image'}" class="mc-zoomable-img" style="max-width:100%;max-height:400px;object-fit:contain;cursor:zoom-in">`
   })
   t = t.replace(RE_H5, '<h5>$1</h5>')
   t = t.replace(RE_H4, '<h4>$1</h4>')

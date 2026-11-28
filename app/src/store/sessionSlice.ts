@@ -132,7 +132,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       }
     }
     let msgs: Message[] = []
-    try { msgs = await window.electronAPI.message.list(id) } catch (e) { log.error("preload", e) }
+    let msgsLoaded = false
+    try {
+      msgs = await window.electronAPI.message.list(id)
+      msgsLoaded = true
+    } catch (e) { log.error("preload", e) }
     const thinkingBlocks: Record<number, string> = {}
     const thinkingDurations: Record<number, number> = {}
     const loadedMemoryHits: Record<number, any> = {}
@@ -175,7 +179,9 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       return {
         currentSessionId: id,
         messages: msgs,
-        lastMessagesLoaded: { sessionId: id, at: Date.now() },
+        // Only mark the session as loaded on success, so a transient read
+        // failure does not suppress the next attempt in ChatWindow.
+        ...(msgsLoaded ? { lastMessagesLoaded: { sessionId: id, at: Date.now() } } : {}),
         arenaResults: [],
         sessionStatusById: nextStatus,
         thinkingBlocksByMessage: boundedThinkingBlocks,

@@ -163,14 +163,31 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
   const handleQuickRollback = useCallback(
     async (e: React.MouseEvent) => {
       e.stopPropagation()
-      if (!latestCheckpointId || rollingBack) {
+      if (rollingBack) return
+      if (sessionId == null) {
+        setCheckpointsOpen(true)
+        return
+      }
+      // Fetch the freshest checkpoint: a new one may have been written since the
+      // badge last refreshed, and rolling back an older id conflicts in main.
+      let targetId: number | null = latestCheckpointId ?? null
+      try {
+        const list = await window.electronAPI.agentCheckpoint?.list?.({ sessionId })
+        if (Array.isArray(list)) {
+          const newest = list
+            .filter((cp: { rolled_back_at?: unknown }) => !cp.rolled_back_at)
+            .reduce((max: number, cp: { id: number }) => Math.max(max, Number(cp.id) || 0), 0)
+          if (newest > 0) targetId = newest
+        }
+      } catch {}
+      if (!targetId) {
         setCheckpointsOpen(true)
         return
       }
       setRollingBack(true)
       try {
         const res = await window.electronAPI.agentCheckpoint.rollback({
-          id: latestCheckpointId,
+          id: targetId,
         })
         if (res.success) {
           useStore.getState().triggerToast(t('hud.rollback_success'), 'success')
@@ -183,7 +200,7 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
         setRollingBack(false)
       }
     },
-    [latestCheckpointId, rollingBack, setCheckpointsOpen]
+    [latestCheckpointId, rollingBack, sessionId, setCheckpointsOpen]
   )
 
   const tooltipText = t('hud.context_usage', formatTokens(usedTokens), formatTokens(contextWindow), pct)

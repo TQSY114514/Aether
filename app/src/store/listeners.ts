@@ -237,6 +237,9 @@ export function ensureToolCallListener() {
   if (_toolCallListenerInstalled) return
   _toolCallListenerInstalled = true
   window.electronAPI.chat.onToolCall(({ messageId, sessionId, tool }) => {
+    // Attribute buffered stdout to the still-running call before this new entry
+    // lands, otherwise a cancelled/failed tool's output can leak or be dropped.
+    flushToolStreamUpdates()
     const entry = { name: tool.name, args: tool.args, result: tool.result, error: tool.error, failureKind: tool.failure_kind ?? null, recoveryHint: tool.recovery_hint ?? null, risk: tool.risk, latencyMs: tool.latencyMs ?? null, checkpointId: tool.checkpointId ?? null, diff: tool.diff ?? null, afterSnapshot: tool.after_snapshot ?? null, startedAt: tool.startedAt ?? null }
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId

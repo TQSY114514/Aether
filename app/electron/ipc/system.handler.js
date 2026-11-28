@@ -90,6 +90,17 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
     '.svg': 'image/svg+xml',
   }
   const MAX_IMAGE_BYTES = 20 * 1024 * 1024
+  const IMAGE_MIME_EXT = {
+    'image/png': '.png',
+    'image/jpeg': '.jpg',
+    'image/gif': '.gif',
+    'image/webp': '.webp',
+    'image/bmp': '.bmp',
+    'image/x-icon': '.ico',
+    'image/vnd.microsoft.icon': '.ico',
+    'image/avif': '.avif',
+    'image/svg+xml': '.svg',
+  }
 
   function isPathInsideDir(parentDir, targetPath) {
     const path = require('path')
@@ -101,7 +112,9 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
       process.platform === 'win32' ? realParent.toLowerCase() : realParent,
       process.platform === 'win32' ? targetPath.toLowerCase() : targetPath
     )
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
+    // Reject real parent traversal only: a directory literally named `..images`
+    // is still inside the authorized root.
+    return rel === '' || (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel))
   }
 
   function resolveLocalImagePath(rawPath) {
@@ -210,6 +223,10 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
     const localRes = resolveLocalImagePath(s)
     if (!localRes.ok) return localRes
     const buf = await fs.promises.readFile(localRes.real)
+    // Re-check after the async read: the file may have grown since stat().
+    if (!buf || buf.length === 0 || buf.length > MAX_IMAGE_BYTES) {
+      return { ok: false, error: 'image too large or empty' }
+    }
     return { ok: true, buf, mime: localRes.mime }
   }
 
@@ -219,6 +236,9 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
       const resolved = resolveLocalImagePath(targetPath)
       if (!resolved.ok) return { ok: false, error: resolved.error }
       const buf = await fs.promises.readFile(resolved.real)
+      if (!buf || buf.length === 0 || buf.length > MAX_IMAGE_BYTES) {
+        return { ok: false, error: 'image too large or empty' }
+      }
       return { ok: true, dataUrl: `data:${resolved.mime};base64,${buf.toString('base64')}` }
     } catch (e) {
       return { ok: false, error: e && e.message ? e.message : String(e) }
@@ -246,17 +266,13 @@ function registerSystemHandlers(ipcMain, app, getWebContents, db) {
       const { dialog } = require('electron')
       const res = await resolveImageBuffer(source)
       if (!res.ok) return { ok: false, error: res.error }
-      const fallbackExt = res.mime === 'image/jpeg' ? '.jpg'
-        : res.mime === 'image/webp' ? '.webp'
-        : res.mime === 'image/gif' ? '.gif'
-        : res.mime === 'image/svg+xml' ? '.svg'
-        : '.png'
+      const fallbackExt = IMAGE_MIME_EXT[res.mime] || '.png'
       const rawName = path.basename(String(defaultName || `image${fallbackExt}`).replace(/[<>:"/\\|?*]+/g, '_'))
       const safeName = path.extname(rawName) ? rawName : `${rawName}${fallbackExt}`
       const picked = await dialog.showSaveDialog({
         defaultPath: safeName,
         filters: [
-          { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'svg'] },
+          { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp', 'ico', 'avif', 'svg'] },
           { name: 'All Files', extensions: ['*'] },
         ],
       })

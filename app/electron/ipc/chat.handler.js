@@ -593,12 +593,11 @@ The user is asking a quick side question about the ongoing conversation.
         return { suggestion: '' }
       }
       const sid = Number(rawSid) || rawSid
-      const msgs = (typeof db?.getMessagesForContext === 'function'
-        ? db.getMessagesForContext(sid)
-        : db?.getMessages?.(sid)) || []
-      const recent = msgs
-        .filter(m => (m.role === 'user' || m.role === 'assistant') && m.content)
-        .slice(-6)
+      const recent = (typeof db?.getRecentChatMessages === 'function'
+        ? db.getRecentChatMessages(sid, 6)
+        : ((db?.getMessagesForContext?.(sid) || db?.getMessages?.(sid) || [])
+            .filter(m => (m.role === 'user' || m.role === 'assistant') && m.content)
+            .slice(-6))) || []
       if (recent.length === 0) return { suggestion: '' }
 
       const session = db?.getSession?.(sid) || null

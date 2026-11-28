@@ -58,6 +58,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   const [q, setQ] = useState('')
   const [sel, setSel] = useState(0)
   const [ftsHits, setFtsHits] = useState<FtsHit[]>([])
+  const [ftsQuery, setFtsQuery] = useState('')
   const [searching, setSearching] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -80,6 +81,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       setQ('')
       setSel(0)
       setFtsHits([])
+      setFtsQuery('')
       setSearching(false)
       setTimeout(() => inputRef.current?.focus(), 0)
     }
@@ -90,6 +92,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     const trimmed = q.trim()
     if (!open || trimmed.length < 2) {
       setFtsHits([])
+      setFtsQuery('')
       setSearching(false)
       return
     }
@@ -100,13 +103,22 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
         const searchApi = window.electronAPI?.search
         if (searchApi?.unified) {
           const res = await searchApi.unified(trimmed, { limit: 12 })
-          if (!cancelled) setFtsHits(Array.isArray(res?.messages) ? res.messages : [])
+          if (!cancelled) {
+            setFtsHits(Array.isArray(res?.messages) ? res.messages : [])
+            setFtsQuery(trimmed)
+          }
         } else if (searchApi?.messages) {
           const msgs = await searchApi.messages(trimmed)
-          if (!cancelled) setFtsHits(Array.isArray(msgs) ? msgs.slice(0, 12) : [])
+          if (!cancelled) {
+            setFtsHits(Array.isArray(msgs) ? msgs.slice(0, 12) : [])
+            setFtsQuery(trimmed)
+          }
         }
       } catch {
-        if (!cancelled) setFtsHits([])
+        if (!cancelled) {
+          setFtsHits([])
+          setFtsQuery(trimmed)
+        }
       } finally {
         if (!cancelled) setSearching(false)
       }
@@ -171,12 +183,12 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     const base = !trimmed
       ? commands
       : commands
-          .map(c => ({ c, s: Math.max(fuzzy(c.label, trimmed), fuzzy(c.group, trimmed)) }))
+          .map(c => ({ c, s: Math.max(fuzzy(c.label, trimmed.toLowerCase()), fuzzy(c.group, trimmed.toLowerCase())) }))
           .filter(x => x.s >= 0)
           .sort((a, b) => b.s - a.s)
           .map(x => x.c)
 
-    if (trimmed.length < 2 || ftsHits.length === 0) return base
+    if (trimmed.length < 2 || ftsHits.length === 0 || ftsQuery !== trimmed) return base
     const hitCmds: Cmd[] = ftsHits.map((m) => ({
       id: `fts-msg-${m.session_id}-${m.id}`,
       label: buildSnippet(m.content, trimmed) || `#${m.id}`,
@@ -197,7 +209,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
       },
     }))
     return [...base, ...hitCmds]
-  }, [q, commands, ftsHits, selectSession, onClose])
+  }, [q, commands, ftsHits, ftsQuery, selectSession, onClose])
 
   useEffect(() => { setSel(0) }, [q])
   useEffect(() => {

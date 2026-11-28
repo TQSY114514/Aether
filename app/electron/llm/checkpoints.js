@@ -20,11 +20,28 @@ function clearGitRootCache() {
   _gitRootCache.clear()
 }
 
+function _hasRepoBoundaryBetween(cwd, root) {
+  const norm = (p) => {
+    const r = path.resolve(p)
+    return process.platform === 'win32' ? r.toLowerCase() : r
+  }
+  const target = norm(root)
+  let cur = norm(cwd)
+  while (cur !== target) {
+    if (fs.existsSync(path.join(cur, '.git'))) return true
+    const parent = path.dirname(cur)
+    if (parent === cur) return false
+    cur = parent
+  }
+  return false
+}
+
 function _getCachedGitRoot(cwd) {
   const key = process.platform === 'win32' ? path.resolve(cwd).toLowerCase() : path.resolve(cwd)
   const hit = _gitRootCache.get(key)
   if (!hit) return null
-  if (Date.now() > hit.expiresAt || !fs.existsSync(hit.root)) {
+  // A repo may have been initialized between the cached root and this dir.
+  if (Date.now() > hit.expiresAt || !fs.existsSync(hit.root) || _hasRepoBoundaryBetween(cwd, hit.root)) {
     _gitRootCache.delete(key)
     return null
   }

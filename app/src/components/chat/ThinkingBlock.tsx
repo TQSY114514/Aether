@@ -136,10 +136,13 @@ export default function ThinkingBlock({
     return () => clearTimeout(timer)
   }, [text, streaming, needsFormattedBody])
 
-  const cleanText = useMemo(
-    () => (needsFormattedBody ? separateGluedReasoningBlocks(throttledText) : text),
-    [throttledText, text, needsFormattedBody]
+  // Formatting only depends on the throttled snapshot; the raw `text` is used
+  // as-is when formatting is disabled, so streaming tokens don't re-run regexes.
+  const formattedText = useMemo(
+    () => (needsFormattedBody ? separateGluedReasoningBlocks(throttledText) : ''),
+    [throttledText, needsFormattedBody]
   )
+  const cleanText = needsFormattedBody ? formattedText : text
 
   // Auto-scroll to bottom only if user hasn't scrolled up to read earlier thoughts
   useEffect(() => {

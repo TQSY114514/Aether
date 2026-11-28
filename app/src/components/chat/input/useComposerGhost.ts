@@ -53,6 +53,7 @@ export function useComposerGhost({
   const [ghostDismissed, setGhostDismissed] = useState(false)
   const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 })
   const [idlePrediction, setIdlePrediction] = useState('')
+  const [predictionAnchor, setPredictionAnchor] = useState<string | null>(null)
   const predSeqRef = useRef(0)
   const lastPredictedAnchorRef = useRef<string | null>(null)
   const liveStateRef = useRef({ input, currentSessionId, isStreaming, isArenaRunning, nextPromptEnabled })
@@ -107,8 +108,9 @@ export function useComposerGhost({
   // Stage 2 idle next-prompt prediction (feature-flagged, guarded by req seq + live session/input)
   useEffect(() => {
     if (input !== '' || isStreaming || isArenaRunning || !nextPromptEnabled) {
+      // Keep the text: it is only shown when the live anchor matches, so a
+      // session switch hides it and returning to the chat restores it.
       predSeqRef.current += 1
-      setIdlePrediction('')
       return
     }
     const gate = canRequestIdlePrediction({
@@ -141,6 +143,7 @@ export function useComposerGhost({
           return
         }
         lastPredictedAnchorRef.current = anchorKey
+        setPredictionAnchor(anchorKey)
         setIdlePrediction((res?.suggestion || '').trim())
       } catch {
         // Silent fallback on prediction failure
@@ -150,10 +153,20 @@ export function useComposerGhost({
   }, [nextPromptEnabled, input, isStreaming, isArenaRunning, currentSessionId, activeModelId, messages])
 
   const cursorAtEnd = selection.start === input.length && selection.end === input.length
+  const liveAnchor = canRequestIdlePrediction({
+    enabled: nextPromptEnabled,
+    input,
+    isStreaming,
+    isArenaRunning,
+    sessionId: currentSessionId,
+    modelId: activeModelId,
+    messages,
+  }).anchorKey
   const effectiveGhostSuffix = resolveEffectiveGhostSuffix({
     input,
     deterministicGhost: ghost.ghostSuffix,
-    idlePrediction,
+    // A prediction belongs to the anchor it was generated for.
+    idlePrediction: predictionAnchor && predictionAnchor === liveAnchor ? idlePrediction : '',
     isComposing,
     dismissed: ghostDismissed,
     cursorAtEnd,

@@ -378,7 +378,12 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         danger: true,
       })
       if (!ok) return
-      await window.electronAPI.message.deleteAfter(sid, 0).catch(() => {})
+      try {
+        await window.electronAPI.message.deleteAfter(sid, 0)
+      } catch {
+        showToast(t('slash.clear_failed', '删除失败，请重试'), { type: 'error' })
+        return
+      }
       await useStore.getState().loadMessages(sid)
       showToast(t('slash.clear_done', '已清空会话历史'), { type: 'info' })
     },
@@ -499,9 +504,21 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         pinned: 0,
         updated_at: new Date().toISOString(),
       }
-      const msgs = store.messages.length > 0
-        ? store.messages
-        : await window.electronAPI.message.list(sid).catch(() => [])
+      // Only reuse the store cache when every message belongs to this session;
+      // a late loadMessages response from a previous session must not leak here.
+      const cached = store.messages
+      const cacheBelongs = cached.length > 0 && cached.every((m) => m.session_id === sid)
+      let msgs: typeof cached
+      if (cacheBelongs) {
+        msgs = cached
+      } else {
+        try {
+          msgs = await window.electronAPI.message.list(sid)
+        } catch {
+          showToast(t('slash.export_failed', '读取会话失败，未导出'), { type: 'error' })
+          return
+        }
+      }
       const md = formatSessionAsMarkdown(sess, msgs, store.toolCallsByMessage)
       downloadMarkdownFile(`aether-session-${sid}-${(sess.title || 'chat').slice(0, 24)}`, md)
       showToast(t('slash.export_done', '已导出 Markdown 会话记录'), { type: 'success' })

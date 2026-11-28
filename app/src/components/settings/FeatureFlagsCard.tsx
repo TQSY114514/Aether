@@ -34,15 +34,25 @@ export default function FeatureFlagsCard() {
 
   const applyFullPreset = async () => {
     if (busy) return
+    if (nonDebugFlags.length === 0) {
+      toast(t('settings.flags.not_loaded', '特性列表尚未加载，请稍后重试'), { type: 'error' })
+      return
+    }
     setBusy(true)
     try {
+      let failed = 0
       for (const f of nonDebugFlags) {
         if (!f.enabled) {
-          await setFeatureFlag(f.key, true)
+          const ok = await setFeatureFlag(f.key, true)
+          if (!ok) failed++
         }
       }
       await refreshFeatureFlags()
-      toast(t('settings.flags.full_applied', '已开启完整模式（所有非调试特性已启用）'), { type: 'success' })
+      if (failed > 0) {
+        toast(t('settings.flags.partial_failed', '部分特性开关更新失败（{0} 项）', failed), { type: 'error' })
+      } else {
+        toast(t('settings.flags.full_applied', '已开启完整模式（所有非调试特性已启用）'), { type: 'success' })
+      }
     } catch {
       toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
     } finally {
@@ -52,15 +62,25 @@ export default function FeatureFlagsCard() {
 
   const resetToSafeDefaults = async () => {
     if (busy) return
+    if (flags.length === 0) {
+      toast(t('settings.flags.not_loaded', '特性列表尚未加载，请稍后重试'), { type: 'error' })
+      return
+    }
     setBusy(true)
     try {
+      let failed = 0
       for (const f of flags) {
         if (f.enabled !== f.default) {
-          await setFeatureFlag(f.key, f.default)
+          const ok = await setFeatureFlag(f.key, f.default)
+          if (!ok) failed++
         }
       }
       await refreshFeatureFlags()
-      toast(t('settings.flags.defaults_restored', '已恢复为默认安全特性配置'), { type: 'info' })
+      if (failed > 0) {
+        toast(t('settings.flags.partial_failed', '部分特性开关更新失败（{0} 项）', failed), { type: 'error' })
+      } else {
+        toast(t('settings.flags.defaults_restored', '已恢复为默认安全特性配置'), { type: 'info' })
+      }
     } catch {
       toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
     } finally {
@@ -171,16 +191,18 @@ export default function FeatureFlagsCard() {
                 type="button"
                 role="switch"
                 aria-checked={flag.enabled}
+                aria-label={flag.key}
                 disabled={busy}
                 onClick={async () => {
                   setBusy(true)
                   try {
-                    await setFeatureFlag(flag.key, !flag.enabled)
+                    const ok = await setFeatureFlag(flag.key, !flag.enabled)
+                    if (!ok) toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
                   } finally {
                     setBusy(false)
                   }
                 }}
-                className="relative w-9 h-4.5 rounded-full transition-colors motion-reduce:transition-none shrink-0 cursor-pointer disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                className="relative w-9 h-4.5 rounded-full transition-colors motion-reduce:transition-none shrink-0 cursor-pointer hover:brightness-110 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                 style={{ backgroundColor: flag.enabled ? 'var(--accent)' : 'var(--border)' }}
               >
                 <span

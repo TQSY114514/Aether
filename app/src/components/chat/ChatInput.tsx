@@ -538,6 +538,9 @@ export default function ChatInput() {
       })
       if (!ok) return false
     }
+    // The current turn may have ended while the confirm dialog was open and
+    // the queue may have auto-sent this item already.
+    if (!useStore.getState().queuedMessages.some((m) => m.id === item.id)) return false
     setInput(item.content)
     setPending(item.attachments ? [...item.attachments] : [])
     setSnippets(item.snippets ? [...item.snippets] : [])
@@ -744,7 +747,7 @@ export default function ChatInput() {
                     <ListPlus size={12} />
                     <span className="hidden sm:inline">{t('queue.add_button', '排队')}</span>
                   </button>
-                  {input.trim() && (
+                  {input.trim() && pending.length === 0 && snippets.length === 0 && (
                     <button
                       type="button"
                       onClick={() => handleSubmit()}

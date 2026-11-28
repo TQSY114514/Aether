@@ -95,6 +95,7 @@ function SidebarSessionRow({
           value={renameValue}
           onChange={(e) => onRenameChange(e.target.value)}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return
             if (e.key === 'Enter') onRenameSubmit()
             if (e.key === 'Escape') onRenameCancel()
           }}

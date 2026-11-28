@@ -3,7 +3,7 @@ import { useStore } from '@/store'
 import MessageBubble from './MessageBubble'
 import EmptyState from './EmptyState'
 import { renderMarkdown, renderMarkdownTail, splitMarkdownBlocks, getHighlightVersion } from '@/utils/markdown'
-import { handleMarkdownContainerClick, useLocalImageFallback } from '@/utils/markdownDom'
+import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import { messageMatchesSearch } from '@/utils/exportMarkdown'
 import { t } from '@/utils/i18n'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
@@ -304,6 +304,11 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
                 setLightboxState({ images, index })
               )
             }
+            onKeyDown={(e) =>
+              handleMarkdownContainerKeyDown(e, ref.current, (images, index) =>
+                setLightboxState({ images, index })
+              )
+            }
           >
             <div ref={committedRef} />
             <div ref={tailRef} className="typing-cursor" />
@@ -484,6 +489,9 @@ export default function ChatWindow() {
   }, [setMessageSearchQuery])
 
   const pendingJumpRef = useRef<{ sessionId: number; messageId: number; query?: string } | null>(null)
+  // Target message of the next query application, so the match counter follows
+  // the jumped-to message instead of resetting to the first hit.
+  const jumpTargetIdRef = useRef<number | null>(null)
 
   // Reload messages when switching sessions unless selectSession/createSession
   // already populated this exact session within the last second.
@@ -497,7 +505,11 @@ export default function ChatWindow() {
         loadMessages(currentSessionId)
       }
     }
-    if (!pendingJumpRef.current || pendingJumpRef.current.sessionId !== currentSessionId) {
+    const storePending = useStore.getState().pendingJumpTarget
+    const hasPendingJump =
+      (pendingJumpRef.current && pendingJumpRef.current.sessionId === currentSessionId) ||
+      (storePending && storePending.sessionId === currentSessionId)
+    if (!hasPendingJump) {
       clearSearch()
       setTimeout(() => scrollToBottom(false), 50)
     }
@@ -545,7 +557,17 @@ export default function ChatWindow() {
   }
   // When the debounced query changes, jump to the first match so the counter
   // is live (only fires after the 200ms debounce).
-  useEffect(() => { if (matchIds.length > 0) { setMatchIdx(0); setActiveMsgId(matchIds[0]); scrollToMsg(matchIds[0]) } /* eslint-disable-next-line */ }, [debouncedQuery])
+  useEffect(() => {
+    if (matchIds.length === 0) return
+    const targetId = jumpTargetIdRef.current
+    jumpTargetIdRef.current = null
+    const targetIdx = targetId != null ? matchIds.indexOf(targetId) : -1
+    const idx = targetIdx >= 0 ? targetIdx : 0
+    setMatchIdx(idx)
+    setActiveMsgId(matchIds[idx])
+    scrollToMsg(matchIds[idx])
+    /* eslint-disable-next-line */
+  }, [debouncedQuery])
 
   // Header & keyboard triggers for on-demand conversation search and timeline
   useEffect(() => {
@@ -570,6 +592,8 @@ export default function ChatWindow() {
       if (!detail || !detail.messageId) return
       pendingJumpRef.current = detail
       if (detail.query) {
+        if (debounceTimer.current) { clearTimeout(debounceTimer.current); debounceTimer.current = null }
+        jumpTargetIdRef.current = detail.messageId
         setMessageSearchQuery(detail.query)
         setDebouncedQuery(detail.query)
         setSearchOpen(true)
@@ -604,6 +628,8 @@ export default function ChatWindow() {
     pendingJumpRef.current = null
     if (pendingJumpTarget) setPendingJumpTarget(null)
     if (pending.query) {
+      if (debounceTimer.current) { clearTimeout(debounceTimer.current); debounceTimer.current = null }
+      jumpTargetIdRef.current = pending.messageId
       setMessageSearchQuery(pending.query)
       setDebouncedQuery(pending.query)
       setSearchOpen(true)
@@ -743,7 +769,7 @@ export default function ChatWindow() {
               sessions keep streaming in the background but their output is not
               shown here, preventing double-output when switching chats. */}
           {chatMode !== 'arena' && isCurrentStreaming && currentSessionId != null && (
-            <StreamingBubble sessionId={currentSessionId} isAtBottom={isAtBottom} />
+            <StreamingBubble key={currentSessionId} sessionId={currentSessionId} isAtBottom={isAtBottom} />
           )}
 
           {/* Arena results */}

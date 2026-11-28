@@ -117,7 +117,9 @@ export function computeGhostCompletion(opts: GhostCompletionInput): GhostComplet
     return {
       ghostSuffix: '',
       source: 'none',
-      slashArgCandidates: isComposing ? [] : argCtx.candidates,
+      // Argument candidates replace the last line; only offer them at the end
+      // of the input, otherwise Tab would overwrite unrelated trailing text.
+      slashArgCandidates: [],
       activeSlashCommandId: argCtx.command?.id ?? null,
     }
   }

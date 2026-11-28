@@ -193,6 +193,21 @@ function prefetchWithDetails(db, userMessage, scopeOrCwd) {
     pool = []
   }
 
+  // The recent-200 window can exclude older digests and every global memory
+  // (workspace rows sort first). Add them back through bounded queries.
+  try {
+    if (typeof db.getMemoriesByTypeScoped === 'function') {
+      const extras = [
+        ...(db.getMemoriesByTypeScoped('digest', scopeKey, 5) || []),
+        ...(typeof db.getMemoriesScoped === 'function' ? (db.getMemoriesScoped(null, 50) || []) : []),
+      ]
+      const seen = new Set(pool.map((m) => m.id))
+      for (const m of extras) {
+        if (m && !seen.has(m.id)) { seen.add(m.id); pool.push(m) }
+      }
+    }
+  } catch {}
+
   if (!pool || pool.length === 0) return { text: '', hits: [] }
 
   const trusted = pool.filter(m => m.origin !== 'external')

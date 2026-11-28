@@ -74,6 +74,58 @@ function parentDirForJump(filePath: string): string | null {
   return /^[a-zA-Z]:$/.test(parent) ? parent + '\\' : parent
 }
 
+// Local image bytes are expensive to fetch (IPC + fs + base64) and streaming
+// replaces the nodes every frame, so cache successes and share in-flight reads.
+const _localImageCache = new Map<string, string>()
+const _localImagePending = new Map<string, Promise<string | null>>()
+const LOCAL_IMAGE_CACHE_MAX = 200
+
+function getLocalImageDataUrl(localPath: string): Promise<string | null> {
+  const cached = _localImageCache.get(localPath)
+  if (cached) return Promise.resolve(cached)
+  const pending = _localImagePending.get(localPath)
+  if (pending) return pending
+  const req = (async () => {
+    try {
+      const res = await window.electronAPI?.system?.readLocalImage?.(localPath)
+      if (res?.ok && res.dataUrl) {
+        if (_localImageCache.size >= LOCAL_IMAGE_CACHE_MAX) {
+          const first = _localImageCache.keys().next().value
+          if (first !== undefined) _localImageCache.delete(first)
+        }
+        _localImageCache.set(localPath, res.dataUrl)
+        return res.dataUrl
+      }
+    } catch {
+      // Missing file or unauthorized path — leave unresolved until next mount.
+    }
+    return null
+  })().finally(() => { _localImagePending.delete(localPath) })
+  _localImagePending.set(localPath, req)
+  return req
+}
+
+/**
+ * Keyboard equivalent of the image click path: Enter/Space on a focused
+ * zoomable image opens the same lightbox.
+ */
+export function handleMarkdownContainerKeyDown(
+  e: React.KeyboardEvent,
+  root: HTMLElement | null,
+  onOpenImages: (images: LightboxImage[], index: number) => void,
+  prefixImages: LightboxImage[] = []
+): boolean {
+  if (e.key !== 'Enter' && e.key !== ' ') return false
+  const target = e.target as HTMLElement | null
+  const img = target ? (target.closest('.mc img') as HTMLImageElement | null) : null
+  if (!img) return false
+  e.preventDefault()
+  e.stopPropagation()
+  const { images, index } = collectMarkdownImages(root, img, prefixImages)
+  if (images.length > 0) onOpenImages(images, index)
+  return true
+}
+
 /**
  * Unified click delegation for rendered markdown containers (`.mc`):
  * handles `.code-fold`, `.code-copy`, `.mc img` lightbox opening, and file-path jumps.
@@ -176,14 +228,8 @@ export function useLocalImageFallback(containerRef: React.RefObject<HTMLElement 
         const localPath = img.dataset.localPath
         if (!localPath || !img.isConnected) continue
         img.dataset.localResolved = '1'
-        try {
-          const res = await window.electronAPI?.system?.readLocalImage?.(localPath)
-          if (res?.ok && res.dataUrl && img.isConnected) {
-            img.src = res.dataUrl
-          }
-        } catch {
-          // Ignore if file is missing or outside authorized directories
-        }
+        const dataUrl = await getLocalImageDataUrl(localPath)
+        if (dataUrl && img.isConnected) img.src = dataUrl
       }
     }
 
@@ -193,14 +239,8 @@ export function useLocalImageFallback(containerRef: React.RefObject<HTMLElement 
       const localPath = target.dataset.localPath
       if (!localPath || target.dataset.localResolved) return
       target.dataset.localResolved = '1'
-      try {
-        const res = await window.electronAPI?.system?.readLocalImage?.(localPath)
-        if (res?.ok && res.dataUrl && target.isConnected) {
-          target.src = res.dataUrl
-        }
-      } catch {
-        // Ignore if file is missing or outside authorized directories
-      }
+      const dataUrl = await getLocalImageDataUrl(localPath)
+      if (dataUrl && target.isConnected) target.src = dataUrl
     }
 
     hydrate()

@@ -54,6 +54,7 @@ export default function MemoryEvolutionDomain() {
         <button
           type="button"
           onClick={() => setSection('evolution')}
+          aria-pressed={section === 'evolution'}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           style={
             section === 'evolution'
@@ -67,6 +68,7 @@ export default function MemoryEvolutionDomain() {
         <button
           type="button"
           onClick={() => setSection('store')}
+          aria-pressed={section === 'store'}
           className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           style={
             section === 'store'

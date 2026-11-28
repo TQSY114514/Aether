@@ -892,6 +892,34 @@ Reply in this format:
       } catch {}
     }
 
+    // Per-round context budget guard: long tool runs can outgrow the window
+    // between the initial chat-send compaction and the next request.
+    try {
+      const cw = Number(activeModel?.context_window) || 0
+      if (cw > 0) {
+        const estimated = compaction.estimateMessagesTokens(convo, activeProvider, activeModel)
+        if (estimated > Math.floor(cw * 0.9)) {
+          const compacted = await compaction.maybeCompact({
+            provider: activeProvider,
+            model: activeModel,
+            messages: convo,
+            budget: cw,
+            signal,
+            sessionId,
+            db,
+            wsRoot,
+          })
+          if (Array.isArray(compacted) && compacted.length > 0 && compacted !== convo) {
+            const before = convo.length
+            convo.splice(0, convo.length, ...compacted)
+            try { onStatus?.({ kind: 'compaction', text: `🗜 压缩上下文 ${before} → ${convo.length} 条消息` }) } catch {}
+          }
+        }
+      }
+    } catch (err) {
+      try { log.warn('[toolLoop] per-round compaction failed:', err && err.message) } catch {}
+    }
+
     let msg
     let hasStreamedThinking = false
     try {

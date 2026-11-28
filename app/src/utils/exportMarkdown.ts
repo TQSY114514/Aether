@@ -54,6 +54,16 @@ export function messageMatchesSearch(
 }
 
 /**
+ * Pick a backtick fence longer than any run in `text`, so pasted code that
+ * already contains ``` cannot close the wrapper early.
+ */
+export function chooseCodeFence(text: string): string {
+  const runs = text.match(/`+/g)
+  const longest = runs ? Math.max(...runs.map((r) => r.length)) : 0
+  return '`'.repeat(Math.max(3, longest + 1))
+}
+
+/**
  * Append pasted snippet blocks cleanly after user prompt text.
  */
 export function composePromptWithSnippets(
@@ -63,7 +73,10 @@ export function composePromptWithSnippets(
 ): string {
   if (!snippets || snippets.length === 0) return content
   const snippetBlocks = snippets
-    .map((s, i) => `[${labelFn(i + 1)}]:\n\`\`\`\n${s.content}\n\`\`\``)
+    .map((s, i) => {
+      const fence = chooseCodeFence(s.content)
+      return `[${labelFn(i + 1)}]:\n${fence}\n${s.content}\n${fence}`
+    })
     .join('\n\n')
   return content ? `${content}\n\n${snippetBlocks}` : snippetBlocks
 }
@@ -141,16 +154,18 @@ export function parseInlineTextAttachments(content: string): {
 export function stripMarkdownToPlainText(md: string): string {
   if (!md) return ''
   let text = stripChannelMarkers(md)
-  // Unwrap fenced code blocks while preserving inner code lines
-  text = text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm, '$2')
+  // Protect code from the Markdown-to-text formatting below: unwrap fenced
+  // blocks and inline code, stash the raw body, restore it at the end.
+  const codeStore: string[] = []
+  const stash = (code: string) => `\x00C${codeStore.push(code) - 1}\x00`
+  text = text.replace(/^[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)^[ \t]*\1[ \t]*$/gm, (_, __, code: string) => stash(code))
+  text = text.replace(/`([^`\n]+)`/g, (_, code: string) => stash(code))
   // Images -> [Image: alt] or [Image]
   text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt: string) => (alt.trim() ? `[Image: ${alt.trim()}]` : '[Image]'))
   // Links -> label (url)
   text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label: string, url: string) =>
     label.trim() === url.trim() ? label : `${label} (${url})`
   )
-  // Inline code
-  text = text.replace(/`([^`\n]+)`/g, '$1')
   // ATX headings & blockquotes
   text = text.replace(/^[ \t]{0,3}#{1,6}[ \t]+/gm, '')
   text = text.replace(/^[ \t]*>[ \t]?/gm, '')
@@ -162,8 +177,10 @@ export function stripMarkdownToPlainText(md: string): string {
   text = text.replace(/(^|[^\w*])\*([^*\n]+)\*([^\w*]|$)/g, '$1$2$3')
   text = text.replace(/(^|[^\w_])_([^_\n]+)_([^\w_]|$)/g, '$1$2$3')
   text = text.replace(/~~([^~]+)~~/g, '$1')
-  // Clean trailing spaces and collapse excessive blank lines
-  return text.replace(/\n{3,}/g, '\n\n').trim()
+  text = text.replace(/\x00C(\d+)\x00/g, (_, i: string) => codeStore[Number(i)] ?? '')
+  // Clean trailing spaces and collapse structural blank lines only between
+  // formatted blocks; message bodies keep their intentional line breaks.
+  return text.replace(/[ \t]+$/gm, '').trim()
 }
 
 /**
@@ -214,7 +231,7 @@ export function formatSessionAsMarkdown(
     }
   }
 
-  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n'
+  return lines.join('\n').trimEnd() + '\n'
 }
 
 /**

@@ -49,14 +49,6 @@ function save(db, sessionId, turnId, stepIndex, messages, toolTrace = [], meta =
   try {
     const payload = JSON.stringify(messages)
     const trace = JSON.stringify(toolTrace.slice(-20)) // keep last 20 entries
-    try {
-      if (sessionId != null) {
-        _lastAutoCheckpoint.set(sessionId, {
-          stepIndex: Number(stepIndex) || 0,
-          tokens: estimateMessagesTokens(messages || []),
-        })
-      }
-    } catch {}
     let info = null
     if (typeof db.prepare === 'function') {
       info = db.prepare(`INSERT INTO ${TABLE} (session_id, turn_id, step_index, messages, tool_trace, checkpoint_meta) VALUES (?, ?, ?, ?, ?, ?)`).run(
@@ -78,8 +70,21 @@ function save(db, sessionId, turnId, stepIndex, messages, toolTrace = [], meta =
       } catch {}
     }
     if (typeof db.saveDatabase === 'function') db.saveDatabase()
-    if (info && info.lastInsertRowid != null) return Number(info.lastInsertRowid)
-    return typeof db.lastId === 'function' ? db.lastId() : null
+    const savedId = info && info.lastInsertRowid != null
+      ? Number(info.lastInsertRowid)
+      : (typeof db.lastId === 'function' ? db.lastId() : null)
+    if (savedId == null) return null
+    // Only a persisted checkpoint may move the throttle baseline; a failed
+    // write must not suppress the next attempt.
+    try {
+      if (sessionId != null) {
+        _lastAutoCheckpoint.set(sessionId, {
+          stepIndex: Number(stepIndex) || 0,
+          tokens: estimateMessagesTokens(messages || []),
+        })
+      }
+    } catch {}
+    return savedId
   } catch (e) {
     return null
   }

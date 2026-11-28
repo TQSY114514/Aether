@@ -103,19 +103,22 @@ export function UIProvider({ children }: { children: ReactNode }) {
     })
   }, [])
 
-  const closeConfirm = (val: boolean) => {
+  const closeConfirm = useCallback((val: boolean) => {
     if (confirmState) {
       confirmState.resolve(val)
       setConfirmState(null)
     }
-  }
+  }, [confirmState])
 
-  const closePrompt = (val: string | null) => {
+  const closePrompt = useCallback((val: string | null) => {
     if (promptState) {
       promptState.resolve(val)
       setPromptState(null)
     }
-  }
+  }, [promptState])
+
+  const onConfirmYes = useCallback(() => closeConfirm(true), [closeConfirm])
+  const onConfirmNo = useCallback(() => closeConfirm(false), [closeConfirm])
 
   useEffect(() => {
     globalUI = { toast, confirm, prompt }
@@ -126,7 +129,7 @@ export function UIProvider({ children }: { children: ReactNode }) {
     <UICtx.Provider value={{ toast, confirm, prompt }}>
       {children}
       <Toaster />
-      <ConfirmHost state={confirmState} onConfirm={() => closeConfirm(true)} onCancel={() => closeConfirm(false)} />
+      <ConfirmHost state={confirmState} onConfirm={onConfirmYes} onCancel={onConfirmNo} />
       <PromptHost state={promptState} onSubmit={closePrompt} />
     </UICtx.Provider>
   )
@@ -310,10 +313,14 @@ function ConfirmHost({ state, onConfirm, onCancel }: { state: ConfirmState; onCo
 function PromptHost({ state, onSubmit }: { state: PromptState; onSubmit: (val: string | null) => void }) {
   const [value, setValue] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const onSubmitRef = useRef(onSubmit)
+  onSubmitRef.current = onSubmit
 
   useEffect(() => {
     if (!state) return
     setValue(state.defaultValue || '')
+    const previouslyFocused = document.activeElement as HTMLElement | null
     const timer = setTimeout(() => {
       inputRef.current?.focus()
       inputRef.current?.select()
@@ -321,15 +328,36 @@ function PromptHost({ state, onSubmit }: { state: PromptState; onSubmit: (val: s
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        onSubmit(null)
+        onSubmitRef.current(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => {
       clearTimeout(timer)
       window.removeEventListener('keydown', onKey)
+      previouslyFocused?.focus?.()
     }
-  }, [state, onSubmit])
+  }, [state])
+
+  const trapTab = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab' || !formRef.current) return
+    const nodes = Array.from(
+      formRef.current.querySelectorAll<HTMLElement>(
+        'input, button, [href], select, textarea, [tabindex]:not([tabindex="-1"])',
+      ),
+    ).filter((el) => !el.hasAttribute('disabled') && el.offsetParent !== null)
+    if (nodes.length === 0) return
+    const first = nodes[0]
+    const last = nodes[nodes.length - 1]
+    const active = document.activeElement
+    if (e.shiftKey && active === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
 
   if (!state) return null
 
@@ -337,9 +365,11 @@ function PromptHost({ state, onSubmit }: { state: PromptState; onSubmit: (val: s
     <div className="fixed inset-0 z-[101] flex items-center justify-center p-4">
       <div className="absolute inset-0 bg-black/50" onClick={() => onSubmit(null)} />
       <form
+        ref={formRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="prompt-dialog-title"
+        onKeyDown={trapTab}
         onSubmit={(e) => {
           e.preventDefault()
           onSubmit(value)
