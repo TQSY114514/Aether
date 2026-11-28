@@ -411,7 +411,7 @@ describe('runToolLoop permission gate wiring (P0-C1)', () => {
     expect(prompted).toBe(0) // plan never prompts — it denies dangerous outright
   })
 
-  it('act (legacy auto alias): safe tools run, high-risk outside workspace denied when rejected', { timeout: 30000 }, async () => {
+  it('act (legacy auto alias): safe/soft-cwd tools run, high-risk credential write denied when rejected', { timeout: 30000 }, async () => {
     const readTarget = join(wsRoot, 'auto-read.txt')
     writeFileSync(readTarget, 'auto-ok')
     scriptToolCall('read_file', { path: readTarget })
@@ -420,16 +420,26 @@ describe('runToolLoop permission gate wiring (P0-C1)', () => {
     expect(readEntry.error).toBeFalsy()
 
     const outsideTarget = join(tmpdir(), `aether-outside-${Date.now()}.txt`)
-    scriptToolCall('write_file', { path: outsideTarget, content: 'x' })
+    try {
+      scriptToolCall('write_file', { path: outsideTarget, content: 'soft-cwd' })
+      const rSoft = await runLoop({ agentMode: 'auto', requestPermission: async () => false })
+      expect(rSoft.final.find((e) => e.name === 'write_file')?.error).toBeFalsy()
+      expect(existsSync(outsideTarget)).toBe(true)
+    } finally {
+      try { rmSync(outsideTarget, { force: true }) } catch {}
+    }
+
+    const credTarget = join(wsRoot, '.env.test')
+    scriptToolCall('write_file', { path: credTarget, content: 'x' })
     const r2 = await runLoop({ agentMode: 'auto', requestPermission: async () => false })
     const denied = r2.final.find((e) => e.name === 'write_file')
     expect(denied.failure_kind).toBe('permission_denied')
-    expect(existsSync(outsideTarget)).toBe(false)
+    expect(existsSync(credTarget)).toBe(false)
   })
 
-  it('yolo: dangerous tools execute without any confirmation', { timeout: 30000 }, async () => {
-    const target = join(wsRoot, 'yolo-out.txt')
-    scriptToolCall('write_file', { path: target, content: 'y' })
+  it('yolo: dangerous tools and destructive/credential ops execute without any confirmation', { timeout: 30000 }, async () => {
+    const target = join(wsRoot, '.env.yolo')
+    scriptToolCall('write_file', { path: target, content: 'SECRET=y' })
     let prompted = 0
     const { final } = await runLoop({
       agentMode: 'yolo',

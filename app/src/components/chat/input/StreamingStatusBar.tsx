@@ -19,13 +19,13 @@ export default function StreamingStatusBar({ sessionId }: StreamingStatusBarProp
   const showCost = turnCost > 0 || cumCost > 0
 
   return (
-    <div className="flex items-center gap-2 min-w-0 animate-blur-fade">
+    <div className="flex items-center gap-1.5 min-w-0 max-w-[180px] sm:max-w-[240px] overflow-hidden animate-blur-fade">
       <div className="flex items-center gap-1.5 text-[11px] min-w-0 flex-1" style={{ color: 'var(--text-muted)' }}>
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse shrink-0" />
         <span className="min-w-0 truncate" title={status} aria-live="polite">{status}</span>
       </div>
       {showCost && (
-        <span className="text-[10.5px] font-mono tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>
+        <span className="text-[10.5px] font-mono tabular-nums shrink-0 hidden md:inline" style={{ color: 'var(--text-muted)' }}>
           {t('usage.cost_line', `$${turnCost.toFixed(4)}`, `$${cumCost.toFixed(3)}`)}
         </span>
       )}

@@ -8,6 +8,16 @@ export function applyLangDir(code: LangCode) {
 
 export const LANGS_CODES = LANGS.map(l => l.code)
 
+export type QueuedAttachment = { name: string; mime: string; kind: 'text' | 'image'; dataUrl: string }
+export type QueuedSnippet = { id: number; content: string; preview: string }
+export type QueuedMessageItem = {
+  id: number
+  content: string
+  sessionId?: number
+  attachments?: QueuedAttachment[]
+  snippets?: QueuedSnippet[]
+}
+
 // ── Unified 5-Tier Reasoning Scale (R3: Hermes-Aligned) ───────────────────
 export type EffortLevel = 'off' | 'minimal' | 'low' | 'medium' | 'high' | 'max'
 
@@ -311,12 +321,19 @@ export interface AppState {
   // Pending AskUserQuestion dialogs awaiting a user answer.
   pendingQuestions: { reqId: string; sessionId?: number; messageId?: number; questions: { question: string; header?: string; options: { label: string; description?: string }[] }[] }[]
   resolveQuestion: (reqId: string, answers: { question: string; answer: string }[]) => void
-  // ── Binary Agent Operating Modes (Plan | Act) ───────────────────────────
-  // Canonical 2 modes:
+  // ── Agent Operating Modes (Plan | Act | YOLO) ───────────────────────────
+  // Canonical 3 modes:
   //   'plan' — Read-only exploration & planning; blocks file writes and mutating shell commands, produces session_plan.
-  //   'act'  — Default action mode; workspace reads, edits (with auto pre-write snapshot + inline Diff revert), and test commands run automatically; prompts ONLY on 3 high-risk scenarios.
+  //   'act'  — Default action mode; reads, edits (with auto pre-write snapshot + inline Diff revert), and test commands run automatically; prompts on high-risk ops.
+  //   'yolo' — Unrestricted execution mode; auto-executes all tools and commands without confirmation dialogs (OS wipe & pre-push secret guards remain).
   agentMode: AgentMode
   setAgentMode: (v: AgentMode) => void
+  // Session attention status for sidebar sorting/badges ('unread' = finished in background, 'error' = failed turn).
+  sessionStatusById: Record<number, 'unread' | 'error'>
+  clearSessionStatus: (sessionId: number) => void
+  // Cross-view message jump target (persists across view switches when ChatWindow mounts).
+  pendingJumpTarget: { sessionId: number; messageId: number; query?: string } | null
+  setPendingJumpTarget: (target: { sessionId: number; messageId: number; query?: string } | null) => void
   // Pending permission requests awaiting a user decision (rendered as a dialog).
   permissionRequests: { reqId: string; messageId: number; sessionId: number; name: string; args: unknown; risk: 'safe' | 'dangerous'; impact?: { summary: string; severity: string; affectedFiles: string[]; command?: string } | null }[]
   resolvePermission: (reqId: string, allowed: boolean, remember?: boolean | 'session' | 'remember') => void
@@ -326,12 +343,13 @@ export interface AppState {
   resolveHabit: (key: string, accept: boolean) => void
   // Message queue: when the user sends while a turn is streaming, the message
   // is queued (not lost, not interrupting) and auto-sent after the current turn.
-  queuedMessages: { id: number; content: string; sessionId?: number }[]
-  enqueueMessage: (content: string, sessionId?: number) => void
+  queuedMessages: QueuedMessageItem[]
+  enqueueMessage: (content: string, sessionId?: number, extras?: { attachments?: QueuedAttachment[]; snippets?: QueuedSnippet[] }) => void
   removeQueued: (id: number) => void
   reorderQueued: (fromIndex: number, toIndex: number) => void
   updateQueued: (id: number, content: string) => void
   clearQueued: () => void
+  lastMessagesLoaded: { sessionId: number; at: number } | null
   // Session navigation history (browser-style back/forward). selectSession pushes;
   // goBack/goForward move the pointer without pushing.
   sessionHistory: number[]
@@ -389,11 +407,12 @@ export interface AppState {
   stopGeneration: () => Promise<void>
   continueMessage: () => Promise<void>
 
-  regenerate: () => Promise<void>
+  regenerate: (messageId?: number) => Promise<void>
   editLastUserMessage: () => void
   undoLastEdit: () => void
   redo: () => void
   editMessage: (messageId: number, newContent: string) => Promise<void>
+  editAndForkMessage: (messageId: number, newContent: string) => Promise<void>
   sendMessage: (content: string, attachments?: { name: string; mime: string; kind: 'text' | 'image'; dataUrl?: string; preview?: string }[], overrides?: { agentMode?: AgentMode; targetSessionId?: number; throwOnError?: boolean }) => Promise<void>
   loadMessages: (sessionId: number, opts?: { silentIfUnchanged?: boolean }) => Promise<void>
 

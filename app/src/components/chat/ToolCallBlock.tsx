@@ -1,8 +1,11 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle } from 'lucide-react'
+import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle, ExternalLink } from 'lucide-react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { cleanDiffLines, countDiffLines } from '@/utils/diff'
+import { showConfirm } from '@/components/ui/feedback'
+import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
+import MessageImageGrid from './MessageImageGrid'
 import { stripAnsi, detectCommandFailure, deriveCompactFailureBadge, formatToolLabel, type ToolEntry } from './timelineHelpers'
 
 export { stripAnsi } from './timelineHelpers'
@@ -23,27 +26,16 @@ function argsCount(args: unknown): number {
   return (args && typeof args === 'object' && !Array.isArray(args) ? Object.keys(args as Record<string, unknown>).length : 0)
 }
 
-function chipToneStyle(tone: 'error' | 'success' | 'warning') {
+function toneStyle(tone: 'error' | 'success' | 'warning', kind: 'chip' | 'diff') {
   const token = `var(--${tone})`
   return {
-    borderColor: `color-mix(in srgb, ${token} 35%, transparent)`,
+    borderColor: kind === 'chip' ? `color-mix(in srgb, ${token} 35%, transparent)` : token,
     backgroundColor: `color-mix(in srgb, ${token} 10%, transparent)`,
     color: token,
   }
 }
 
-function diffLineStyle(tone: 'error' | 'success') {
-  const token = `var(--${tone})`
-  return {
-    borderColor: token,
-    backgroundColor: `color-mix(in srgb, ${token} 10%, transparent)`,
-    color: token,
-  }
-}
-
-// Renders one tool invocation as a collapsible block (or ultra-clean compact row
-// inside AgentTimeline). Expanding reveals args, Warp terminal output,
-// clean copy, Explain/Quick Fix actions, inline diff preview, and snapshot revert.
+// One tool invocation: collapsible block (or compact row inside AgentTimeline).
 export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCall; compact?: boolean }) {
   const [open, setOpen] = useState(false)
   const [rollbackState, setRollbackState] = useState<'idle' | 'running' | 'done' | 'error'>('idle')
@@ -57,13 +49,20 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
     return () => clearInterval(iv)
   }, [running, tool.startedAt])
   const [collapsed, setCollapsed] = useState(true)
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const rawRes = tool.result as any
-  let extractedImageUrl: string | null = null
+  const extractedImages: LightboxImage[] = []
   let resultText = ''
   if (Array.isArray(rawRes)) {
     for (const part of rawRes) {
       if (part?.type === 'text' && part.text) resultText += part.text
-      if (part?.type === 'image_url' && part.image_url?.url) extractedImageUrl = part.image_url.url
+      if (part?.type === 'image_url' && part.image_url?.url) {
+        const idx = extractedImages.length + 1
+        extractedImages.push({
+          name: idx === 1 ? t('tool.browser_snapshot') : `${t('tool.browser_snapshot')} #${idx}`,
+          preview: part.image_url.url,
+        })
+      }
     }
   } else {
     resultText = typeof rawRes === 'string' ? rawRes : String(rawRes ?? '')
@@ -93,7 +92,12 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
     try {
       let res = await window.electronAPI.agentCheckpoint.rollback({ id: tool.checkpointId })
       if (!res?.success && res?.conflict) {
-        const ok = window.confirm(res.error + '\n是否确认强制回退？')
+        const ok = await showConfirm({
+          title: t('tool.rollback_conflict_title', '回退冲突确认'),
+          description: `${res.error}\n${t('tool.rollback_conflict_desc', '是否确认强制回退？')}`,
+          confirmText: t('common.force_continue', 'Force undo anyway'),
+          danger: true,
+        })
         if (ok) {
           res = await window.electronAPI.agentCheckpoint.rollback({ id: tool.checkpointId, force: true })
         }
@@ -236,7 +240,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         {dangerous && (
           <span
             className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
-            style={chipToneStyle('warning')}
+            style={toneStyle('warning', 'chip')}
           >
             {t('tool.risk.dangerous')}
           </span>
@@ -244,7 +248,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         {isCommand && cmdFailure.exitCode != null && (
           <span
             className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
-            style={chipToneStyle(cmdFailure.exitCode === 0 ? 'success' : 'error')}
+            style={toneStyle(cmdFailure.exitCode === 0 ? 'success' : 'error', 'chip')}
           >
             exit {cmdFailure.exitCode}
           </span>
@@ -252,7 +256,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         {failureKey && tool.error && !cmdFailure.exitCode && (
           <span
             className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
-            style={chipToneStyle('error')}
+            style={toneStyle('error', 'chip')}
           >
             {t(failureKey)}
           </span>
@@ -260,7 +264,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         {cmdFailure.failed && !tool.error && !cmdFailure.exitCode && (
           <span
             className="text-[9px] px-1.5 py-0.2 rounded-[2px] font-mono font-medium shrink-0 border"
-            style={chipToneStyle('error')}
+            style={toneStyle('error', 'chip')}
           >
             {cmdFailure.reason || t('tool.failure.command_failed')}
           </span>
@@ -268,12 +272,12 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         {(diffAdded > 0 || diffRemoved > 0) && (
           <span className="flex items-center gap-1 font-mono text-[10px] font-semibold shrink-0 ml-1">
             {diffAdded > 0 && (
-              <span className="px-1 py-0.2 rounded" style={chipToneStyle('success')}>
+              <span className="px-1 py-0.2 rounded" style={toneStyle('success', 'chip')}>
                 +{diffAdded}
               </span>
             )}
             {diffRemoved > 0 && (
-              <span className="px-1 py-0.2 rounded" style={chipToneStyle('error')}>
+              <span className="px-1 py-0.2 rounded" style={toneStyle('error', 'chip')}>
                 −{diffRemoved}
               </span>
             )}
@@ -301,7 +305,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
                 onClick={handleExplain}
                 title={t('tool.explain_error')}
                 className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity motion-reduce:transition-none cursor-pointer"
-                style={chipToneStyle('error')}
+                style={toneStyle('error', 'chip')}
               >
                 <HelpCircle size={10} />
                 <span className="hidden sm:inline">{t('tool.explain_error')}</span>
@@ -311,7 +315,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
                 onClick={handleQuickFix}
                 title={t('tool.quick_fix.tooltip')}
                 className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded border hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity motion-reduce:transition-none cursor-pointer"
-                style={chipToneStyle('error')}
+                style={toneStyle('error', 'chip')}
               >
                 <Sparkles size={10} />
                 <span className="hidden sm:inline">{t('tool.quick_fix')}</span>
@@ -320,6 +324,17 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
           )}
           {tool.result != null && tool.latencyMs != null && (
             <span className="text-[10px] font-mono tabular-nums opacity-60" style={{ color: 'var(--text-muted)' }}>{tool.latencyMs < 1000 ? `[${tool.latencyMs}ms]` : `[${(tool.latencyMs/1000).toFixed(1)}s]`}</span>
+          )}
+          {typeof cmdArgs.path === 'string' && cmdArgs.path.trim() && ['read_file', 'edit_file', 'write_file', 'list_dir'].includes(tool.name) && (
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); window.electronAPI?.system?.openPath?.(String(cmdArgs.path).trim(), { sessionId: useStore.getState().currentSessionId }) }}
+              title={t('tool.open_file', '打开文件/目录')}
+              aria-label={t('tool.open_file', '打开文件/目录')}
+              className="p-0.5 rounded hover:bg-[var(--border)]/60 text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors motion-reduce:transition-none active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            >
+              <ExternalLink size={10.5} />
+            </button>
           )}
           {running && elapsed != null && (
             <span className="text-[10px] font-mono tabular-nums opacity-60" style={{ color: 'var(--text-muted)' }}>[{(elapsed/1000).toFixed(1)}s]</span>
@@ -427,10 +442,17 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
                 )}
               </div>
             )}
-            {extractedImageUrl && (
-              <div className="mt-2 rounded-[2px] border overflow-hidden max-w-lg" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}>
-                <img src={extractedImageUrl} alt={t('tool.browser_snapshot')} className="w-full h-auto object-contain max-h-72" />
+            {extractedImages.length > 0 && (
+              <div className="mt-2">
+                <MessageImageGrid images={extractedImages} variant="tool" onOpen={setLightboxIndex} />
               </div>
+            )}
+            {lightboxIndex !== null && extractedImages.length > 0 && (
+              <ImageLightboxModal
+                images={extractedImages}
+                initialIndex={lightboxIndex}
+                onClose={() => setLightboxIndex(null)}
+              />
             )}
             {/* After-snapshot — shows the file's current content after the tool ran */}
             {tool.afterSnapshot && !tool.error && (
@@ -456,7 +478,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
                     type="button"
                     onClick={handleQuickFix}
                     className="inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-medium rounded-[2px] border hover:opacity-90 active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity motion-reduce:transition-none cursor-pointer"
-                    style={chipToneStyle('error')}
+                    style={toneStyle('error', 'chip')}
                     title={t('tool.quick_fix.tooltip')}
                   >
                     <Sparkles size={11} />
@@ -555,30 +577,22 @@ function DiffPreview({
           {displayLines.map((line: string, i: number) => {
             if (line.startsWith('+')) {
               return (
-                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={diffLineStyle('success')}>
+                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={toneStyle('success', 'diff')}>
                   {line}
                 </div>
               )
             }
             if (line.startsWith('-')) {
               return (
-                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={diffLineStyle('error')}>
+                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={toneStyle('error', 'diff')}>
                   {line}
                 </div>
               )
             }
             if (line.startsWith('@@')) {
-              return (
-                <div key={i} className="text-[10px] text-[var(--accent)] bg-[var(--bg-secondary)] px-2 py-0.5 rounded-[2px] opacity-80 my-0.5 font-semibold whitespace-pre">
-                  {line}
-                </div>
-              )
+              return <div key={i} className="text-[10px] text-[var(--accent)] bg-[var(--bg-secondary)] px-2 py-0.5 rounded-[2px] opacity-80 my-0.5 font-semibold whitespace-pre">{line}</div>
             }
-            return (
-              <div key={i} className="border-l-2 border-transparent px-2 py-0.5 text-[var(--text-secondary)] whitespace-pre">
-                {line || ' '}
-              </div>
-            )
+            return <div key={i} className="border-l-2 border-transparent px-2 py-0.5 text-[var(--text-secondary)] whitespace-pre">{line || ' '}</div>
           })}
         </pre>
       </div>
@@ -611,7 +625,7 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
         style={{ backgroundColor: 'var(--bg-secondary)' }}>
         <FileText size={11} style={{ color: 'var(--text-muted)' }} />
         <span className="text-[10px] font-medium" style={{ color: 'var(--text-secondary)' }}>
-          执行后快照: {snapshot.path.split('/').pop()?.split('\\').pop()}
+          {t('tool.after_snapshot', '执行后快照')}: {snapshot.path.split('/').pop()?.split('\\').pop()}
         </span>
         <span className="text-[10px] ml-auto font-mono" style={{ color: 'var(--text-muted)' }}>
           {snapshot.content.length.toLocaleString()} chars {snapshot.truncated && '…'}
@@ -619,8 +633,7 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
         {open ? <ChevronDown size={10} style={{ color: 'var(--text-muted)' }} /> : <ChevronRight size={10} style={{ color: 'var(--text-muted)' }} />}
       </button>
       {open && (
-        <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed"
-          style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>
+        <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>
           {snapshot.content.slice(0, 4000)}{snapshot.truncated ? '\n\n[… content truncated …]' : ''}
         </pre>
       )}

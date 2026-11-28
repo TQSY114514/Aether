@@ -1,4 +1,4 @@
-import { useMemo, useState, useEffect, useCallback } from 'react'
+import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { useStore } from '@/store'
 import ChatWindow from '@/components/chat/ChatWindow'
 import ChatInput from '@/components/chat/ChatInput'
@@ -35,8 +35,7 @@ export default function ChatPage() {
   const backgroundImage = useStore((s) => s.backgroundImage)
   const hasBg = !!backgroundImage
   const sessionConfigs = useStore((s) => s.sessionConfigs)
-  const streamingBySession = useStore((s) => s.streamingBySession)
-  const isStreaming = currentSessionId ? !!streamingBySession[currentSessionId] : false
+  const isStreaming = useStore((s) => Boolean(s.currentSessionId && s.streamingBySession[s.currentSessionId]))
   const messages = useStore((s) => s.messages)
   const fileSummariesByMessage = useStore((s) => s.fileSummariesByMessage)
   const [showReview, setShowReview] = useState(false)
@@ -117,13 +116,15 @@ export default function ChatPage() {
 
   const [headerGit, setHeaderGit] = useState<{ branch?: string; isClean?: boolean } | null>(null)
   const [headerRule, setHeaderRule] = useState<{ has: boolean; fileName: string | null } | null>(null)
-
   useEffect(() => {
+    let cancelled = false
+
     window.electronAPI?.agent?.getWorkspace?.(currentSessionId ?? undefined).then((ws) => {
-      if (ws) setDefaultWorkspace(ws)
+      if (!cancelled && ws) setDefaultWorkspace(ws)
     }).catch(() => {})
 
     window.electronAPI?.git?.status?.({ sessionId: currentSessionId ?? undefined }).then((res) => {
+      if (cancelled) return
       if (res?.success && res.branch) {
         setHeaderGit({ branch: res.branch, isClean: (res.dirtyCount ?? 0) === 0 })
       } else {
@@ -132,21 +133,26 @@ export default function ChatPage() {
     }).catch(() => {})
 
     window.electronAPI?.agent?.hasProjectInstructions?.(currentSessionId ?? undefined).then((res) => {
+      if (cancelled) return
       if (res?.has) {
         setHeaderRule({ has: true, fileName: res.fileName })
       } else {
         setHeaderRule(null)
       }
     }).catch(() => {})
+
+    return () => { cancelled = true }
   }, [currentSessionId, activeCwd])
 
   // Trust badge
   const [trustBadge, setTrustBadge] = useState<{ trust: number; color: string; label: string } | null>(null)
   useEffect(() => {
     if (!currentSessionId) { setTrustBadge(null); return }
+    let cancelled = false
     window.electronAPI.trust.badge({ sessionId: currentSessionId }).then((badge: any) => {
-      if (badge) setTrustBadge(badge)
+      if (!cancelled && badge) setTrustBadge(badge)
     }).catch(() => {})
+    return () => { cancelled = true }
   }, [currentSessionId])
 
   // Consolidated Header Control Group: Reactive Review Pill + CWD Navigator + Compact Tool Cluster

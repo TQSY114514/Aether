@@ -3,8 +3,10 @@ import { ChevronDown, ChevronRight } from 'lucide-react'
 import ToolCallBlock from './ToolCallBlock'
 import ThinkingBlock from './ThinkingBlock'
 import InlineStepsCard from './InlineStepsCard'
+import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import { t } from '@/utils/i18n'
 import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
+import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import {
   buildTimelineNodes,
   deriveActivityDurationMs,
@@ -33,11 +35,14 @@ type AgentTimelineProps = {
 
 export function StepNoteRow({ step }: { step: PlanStep }) {
   const [open, setOpen] = useState(false)
+  const boxRef = useRef<HTMLDivElement>(null)
+  const [lightbox, setLightbox] = useState<{ images: LightboxImage[]; index: number } | null>(null)
   const text = step.assistantText?.trim()
   const renderedHtml = useMemo(
     () => (open && text ? sanitizeHtml(renderMarkdown(text)) : ''),
     [open, text]
   )
+  useLocalImageFallback(boxRef, renderedHtml)
   if (!text) return null
   const firstLine = text.split('\n')[0].slice(0, 96)
   const hasMore = text.length > firstLine.length || text.includes('\n')
@@ -57,15 +62,27 @@ export function StepNoteRow({ step }: { step: PlanStep }) {
           : <ChevronRight size={11} className="shrink-0 opacity-60" />}
       </button>
       {open && (
-        <div
-          className="mc text-[12px] leading-relaxed break-words mt-1 mb-1.5 px-2.5 py-1.5 rounded-[6px] border"
-          style={{
-            backgroundColor: 'var(--bg-secondary)',
-            borderColor: 'var(--border)',
-            color: 'var(--text-primary)',
-          }}
-          dangerouslySetInnerHTML={{ __html: renderedHtml }}
-        />
+        <>
+          <div
+            ref={boxRef}
+            className="mc text-[12px] leading-relaxed break-words mt-1 mb-1.5 px-2.5 py-1.5 rounded-[6px] border"
+            style={{
+              backgroundColor: 'var(--bg-secondary)',
+              borderColor: 'var(--border)',
+              color: 'var(--text-primary)',
+            }}
+            onClick={(e) => handleMarkdownContainerClick(e, boxRef.current, (images, index) => setLightbox({ images, index }))}
+            onKeyDown={(e) => handleMarkdownContainerKeyDown(e, boxRef.current, (images, index) => setLightbox({ images, index }))}
+            dangerouslySetInnerHTML={{ __html: renderedHtml }}
+          />
+          {lightbox && lightbox.images.length > 0 && (
+            <ImageLightboxModal
+              images={lightbox.images}
+              initialIndex={lightbox.index}
+              onClose={() => setLightbox(null)}
+            />
+          )}
+        </>
       )}
     </div>
   )

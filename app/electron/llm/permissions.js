@@ -293,6 +293,12 @@ class PermissionPolicy {
       return PermissionOutcome.deny(overrideReason || `tool '${toolName}' denied by hook`)
     }
 
+    // YOLO mode (explicit user opt-in): bypass interactive prompts while still
+    // honoring explicit deniedTools, denyRules, and hook Deny overrides above.
+    if (context && context.yoloMode === true && override !== PermissionOverride.AlwaysAsk) {
+      return PermissionOutcome.allow()
+    }
+
     // Always Ask hook override & destructive shell guard bypass session-approved shortcuts
     let isDestructiveShell = false
     if (toolName === 'run_command') {
