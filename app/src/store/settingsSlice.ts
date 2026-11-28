@@ -73,6 +73,9 @@ export const createSettingsSlice: StateCreator<AppState, [], [], Partial<AppStat
       const modelAutoRoute = (s.modelAutoRoute ?? "0") === "1"
       const autoCommitOnTestPass = (s.autoCommitOnTestPass ?? "0") === "1"
       const sessionBudgetUsd = parseFloat(s.session_budget_usd ?? "0") || 0
+      // First-run wizard persists the initial mode as `default_agent_mode`;
+      // without this the app silently boots into Act (auto-exec) after restart.
+      const savedAgentMode: "plan" | "act" = s.default_agent_mode === "plan" ? "plan" : "act"
       let autoCommitAfterFileChange = true
       try { autoCommitAfterFileChange = (await window.electronAPI.git.getAutoCommit()).enabled } catch {} // eslint-disable-line no-empty
       await setLangAsync(lang)
@@ -81,7 +84,7 @@ export const createSettingsSlice: StateCreator<AppState, [], [], Partial<AppStat
       applyLangDir(lang)
       let seenHints: string[] = []
       try { seenHints = JSON.parse(s.seen_hints || "[]") } catch (e) { log.warn("parse seen_hints failed:", e) }
-      set({ language: lang, theme, fallbackTimeout: timeout, fontScale, bubbleWidth, defaultEffort, defaultThinkingEnabled, defaultModelId, defaultPersonaId, maxTokens, temperature, topP, systemPrefix, autoTitle, titleLanguage, titleModelId, backgroundImage: null, backgroundOpacity: bgOpacity, backgroundBlur: bgBlur, effortLevel: defaultEffort, thinkingEnabled: defaultThinkingEnabled, seenHints, modelRoutingPriority, modelAutoRoute, autoCommitOnTestPass, autoCommitAfterFileChange, sessionBudgetUsd })
+      set({ language: lang, theme, fallbackTimeout: timeout, fontScale, bubbleWidth, defaultEffort, defaultThinkingEnabled, defaultModelId, defaultPersonaId, maxTokens, temperature, topP, systemPrefix, autoTitle, titleLanguage, titleModelId, backgroundImage: null, backgroundOpacity: bgOpacity, backgroundBlur: bgBlur, effortLevel: defaultEffort, thinkingEnabled: defaultThinkingEnabled, seenHints, modelRoutingPriority, modelAutoRoute, autoCommitOnTestPass, autoCommitAfterFileChange, sessionBudgetUsd, agentMode: savedAgentMode })
     } catch (e) { log.warn("loadSettings failed:", e) }
   },
 

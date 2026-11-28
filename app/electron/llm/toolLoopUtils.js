@@ -198,7 +198,7 @@ class IterationBudget extends IterationBudgetBase {
   }
 }
 
-// Canonical Binary Agent Operating Modes map with legacy aliases ('plan' | 'act')
+// Canonical Agent Operating Modes map with legacy aliases ('plan' | 'act' | 'yolo')
 const TIER_CANONICAL_MAP = Object.freeze({
   // Mode 1: Plan (Read-only exploration & planning; blocks writes & mutating shell)
   'plan': 'plan',
@@ -207,8 +207,8 @@ const TIER_CANONICAL_MAP = Object.freeze({
   'readonly': 'plan',
   'read-only': 'plan',
   'review': 'plan',
-  // Mode 2: Act (Default action mode — workspace read/write/build/test auto-execute;
-  // prompts ONLY on the 3 high-risk scenarios: outside workspace, credential files, high-risk shell)
+  // Mode 2: Act (Default action mode — auto-executes normal reads/writes/build/test commands;
+  // prompts on credential files and destructive/remote-exec high-risk shell)
   'act': 'act',
   'workspace': 'act',
   'ask': 'act',
@@ -217,9 +217,10 @@ const TIER_CANONICAL_MAP = Object.freeze({
   'auto': 'act',
   'auto_confirm': 'act',
   'tdd': 'act',
-  'unrestricted': 'act',
-  'yolo': 'act',
   'custom': 'act',
+  // Mode 3: YOLO (Explicit user opt-in — zero confirmation popups, preserving system-wipe guards)
+  'unrestricted': 'yolo',
+  'yolo': 'yolo',
   // Special: agent tools off
   'off': 'off',
 })
@@ -227,7 +228,7 @@ const TIER_CANONICAL_MAP = Object.freeze({
 const MAX_AUTO_REVIEW_TDD = 3
 
 /**
- * Normalizes input mode string to the binary agent operating modes ('plan' | 'act')
+ * Normalizes input mode string to the agent operating modes ('plan' | 'act' | 'yolo')
  * or special disabled mode ('off'). Defaults safely to 'act'.
  * Uses Object.hasOwn to prevent prototype property leakage ('constructor', '__proto__').
  */
@@ -247,6 +248,7 @@ function agentModeToPermissionMode(agentMode) {
   switch (canonical) {
     case 'plan': return 'ReadOnly'
     case 'off':  return 'ReadOnly'
+    case 'yolo':
     case 'act':
     default:     return 'Allow'
   }
@@ -339,6 +341,9 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
     lastResult = result
     if (!result.error) return result
     if (tool?.noRetry) return result
+    if ((tool?.name === 'run_command' || tool?.name === 'exec') && /timed?\s*out|timeout|aborted/i.test(String(result.error))) {
+      return result
+    }
     const verdict = classifyError(new Error(result.error))
     if (!verdict.retryable || verdict.kind === 'abort' || verdict.kind === 'auth') return result
     if (attempt < TOOL_RETRY_MAX) {

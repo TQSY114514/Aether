@@ -113,10 +113,36 @@ export default function ThinkingBlock({
   }, [])
 
   const needsFormattedBody = open || preview
-  const cleanText = useMemo(
-    () => (needsFormattedBody ? separateGluedReasoningBlocks(text) : text),
-    [text, needsFormattedBody]
+  const [throttledText, setThrottledText] = useState(text)
+  const lastFmtAtRef = useRef(0)
+
+  // Throttle regex cleanup over growing reasoning text while actively streaming
+  useEffect(() => {
+    if (!streaming || !needsFormattedBody) {
+      lastFmtAtRef.current = Date.now()
+      setThrottledText(text)
+      return
+    }
+    const elapsedMs = Date.now() - lastFmtAtRef.current
+    if (elapsedMs >= 250) {
+      lastFmtAtRef.current = Date.now()
+      setThrottledText(text)
+      return
+    }
+    const timer = setTimeout(() => {
+      lastFmtAtRef.current = Date.now()
+      setThrottledText(text)
+    }, 250 - elapsedMs)
+    return () => clearTimeout(timer)
+  }, [text, streaming, needsFormattedBody])
+
+  // Formatting only depends on the throttled snapshot; the raw `text` is used
+  // as-is when formatting is disabled, so streaming tokens don't re-run regexes.
+  const formattedText = useMemo(
+    () => (needsFormattedBody ? separateGluedReasoningBlocks(throttledText) : ''),
+    [throttledText, needsFormattedBody]
   )
+  const cleanText = needsFormattedBody ? formattedText : text
 
   // Auto-scroll to bottom only if user hasn't scrolled up to read earlier thoughts
   useEffect(() => {

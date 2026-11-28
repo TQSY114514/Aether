@@ -1,22 +1,17 @@
-import { useState, useMemo, useEffect, useCallback } from 'react'
+import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
+import { useVirtualizer } from '@tanstack/react-virtual'
 import { useStore } from '@/store'
 import { useUI } from '@/components/ui/feedback'
-import { MessageSquare, Plus, Settings, ChevronLeft, Trash2, Search, Pin, Download, Loader2, TerminalSquare, PanelLeft, FlaskConical, Folder } from 'lucide-react'
+import { MessageSquare, Plus, Settings, ChevronLeft, Trash2, Search, Pin, Download, Loader2, TerminalSquare, PanelLeft, FlaskConical, FileText } from 'lucide-react'
 import type { Session } from '@/types'
 import { t } from '@/utils/i18n'
 import { stripChannelMarkers } from '@/utils/markdown'
-import HoverMarquee from '@/components/ui/HoverMarquee'
+import { formatSessionAsMarkdown, downloadMarkdownFile } from '@/utils/exportMarkdown'
+import MascotCompanion from '@/components/mascot/MascotCompanion'
+import SidebarSessionRow from './SidebarSessionRow'
 
 
 const PLACEHOLDER_TITLES = new Set(['新会话', '新对话', 'New Chat'])
-
-function getDirTag(cwd: string | null | undefined): string {
-  if (!cwd) return ''
-  const clean = String(cwd).replace(/[\\/]+$/, '')
-  if (!clean) return cwd
-  const parts = clean.split(/[\\/]/).filter(Boolean)
-  return parts[parts.length - 1] || clean
-}
 
 function relativeTime(iso: string | undefined): string {
   if (!iso) return ''
@@ -34,14 +29,23 @@ function relativeTime(iso: string | undefined): string {
   return new Date(then).toLocaleDateString([], { month: 'numeric', day: 'numeric' })
 }
 
-function getSessionGroups(sessions: Session[], needsInputIds: Set<number>) {
+type SidebarGroupKind = 'needs_input' | 'running' | 'attention'
+
+function getSessionGroups(
+  sessions: Session[],
+  needsInputIds: Set<number>,
+  streamingIds: Set<number>,
+  sessionStatusById: Record<number, 'unread' | 'error'>
+) {
   const now = Date.now()
   const todayStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate()).getTime()
   const yesterdayStart = todayStart - 86400000
   const weekStart = todayStart - 7 * 86400000
   const needsInput: Session[] = []
+  const running: Session[] = []
+  const attention: Session[] = []
   const pinned: Session[] = []
-  const groups: { label: string; sessions: Session[]; count: number; kind?: 'needs_input' }[] = [
+  const groups: { label: string; sessions: Session[]; count: number; kind?: SidebarGroupKind }[] = [
     { label: t('sidebar.group.today'), sessions: [], count: 0 },
     { label: t('sidebar.group.yesterday'), sessions: [], count: 0 },
     { label: t('sidebar.group.week'), sessions: [], count: 0 },
@@ -49,6 +53,9 @@ function getSessionGroups(sessions: Session[], needsInputIds: Set<number>) {
   ]
   for (const s of sessions) {
     if (needsInputIds.has(s.id)) { needsInput.push(s); continue }
+    if (streamingIds.has(s.id)) { running.push(s); continue }
+    const st = sessionStatusById[s.id]
+    if (st === 'error' || st === 'unread') { attention.push(s); continue }
     if (s.pinned) { pinned.push(s); continue }
     const raw = s.updated_at || s.created_at || ''
     const iso = raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z'
@@ -58,11 +65,24 @@ function getSessionGroups(sessions: Session[], needsInputIds: Set<number>) {
     if (date >= weekStart) { groups[2].sessions.push(s); groups[2].count++; continue }
     groups[3].sessions.push(s); groups[3].count++
   }
-  // Needs Input first (highest attention priority), then Pinned, then date groups.
-  const result: { label: string; sessions: Session[]; count: number; kind?: 'needs_input' }[] = []
+  // Priority: Needs Input -> Running -> Unread/Error -> Pinned -> Date buckets.
+  const result: { label: string; sessions: Session[]; count: number; kind?: SidebarGroupKind }[] = []
   if (needsInput.length > 0) {
     needsInput.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
     result.push({ label: t('sidebar.group.needs_input'), sessions: needsInput, count: needsInput.length, kind: 'needs_input' })
+  }
+  if (running.length > 0) {
+    running.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
+    result.push({ label: t('sidebar.group.running', '运行中'), sessions: running, count: running.length, kind: 'running' })
+  }
+  if (attention.length > 0) {
+    attention.sort((a, b) => {
+      const aErr = sessionStatusById[a.id] === 'error' ? 1 : 0
+      const bErr = sessionStatusById[b.id] === 'error' ? 1 : 0
+      if (aErr !== bErr) return bErr - aErr
+      return (b.updated_at || '').localeCompare(a.updated_at || '')
+    })
+    result.push({ label: t('sidebar.group.attention', '待查看'), sessions: attention, count: attention.length, kind: 'attention' })
   }
   if (pinned.length > 0) {
     pinned.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
@@ -80,6 +100,7 @@ export default function Sidebar() {
   const language = useStore((s) => s.language)
   const pendingQuestions = useStore((s) => s.pendingQuestions)
   const permissionRequests = useStore((s) => s.permissionRequests)
+  const sessionStatusById = useStore((s) => s.sessionStatusById)
   const activeStreamingIds = useStore((s) => {
     const keys = Object.keys(s.streamingBySession)
     return keys.length > 0 ? keys.filter(id => Boolean(s.streamingBySession[Number(id)])).join(',') : ''
@@ -91,14 +112,23 @@ export default function Sidebar() {
   const toggleSidebar = useStore((s) => s.toggleSidebar)
   const sidebarOpen = useStore((s) => s.sidebarOpen)
   const loadSessions = useStore((s) => s.loadSessions)
-  const { confirm } = useUI()
+  const { confirm, toast } = useUI()
 
   const [renamingId, setRenamingId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
-  const [cwdFilter, setCwdFilter] = useState<string | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; session: Session } | null>(null)
   const lowerQuery = searchQuery.toLowerCase()
+
+  const streamingIdSet = useMemo(() => {
+    const set = new Set<number>()
+    if (!activeStreamingIds) return set
+    for (const part of activeStreamingIds.split(',')) {
+      const n = Number(part)
+      if (Number.isFinite(n) && n > 0) set.add(n)
+    }
+    return set
+  }, [activeStreamingIds])
 
   const needsInputIds = useMemo(() => {
     const ids = new Set<number>()
@@ -113,54 +143,49 @@ export default function Sidebar() {
 
   const visibleSessions = useMemo(() => {
     // Show sessions that have had at least one message or active state.
-    const streamingSet = new Set(activeStreamingIds ? activeStreamingIds.split(',') : [])
     return sessions.filter(
       (s) =>
         s.last_message ||
         (s.title && !PLACEHOLDER_TITLES.has(s.title)) ||
-        streamingSet.has(String(s.id)) ||
-        needsInputIds.has(s.id)
+        streamingIdSet.has(s.id) ||
+        needsInputIds.has(s.id) ||
+        Boolean(sessionStatusById[s.id])
     )
-  }, [sessions, activeStreamingIds, needsInputIds])
-
-  const cwdOptions = useMemo(() => {
-    const isWin = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)
-    const map = new Map<string, { cwd: string; label: string; count: number }>()
-    for (const s of visibleSessions) {
-      if (!s.cwd) continue
-      const raw = s.cwd.replace(/[\\/]+$/, '')
-      if (!raw) continue
-      const key = isWin ? raw.toLowerCase() : raw
-      const existing = map.get(key)
-      if (existing) {
-        existing.count += 1
-      } else {
-        map.set(key, { cwd: key, label: getDirTag(s.cwd), count: 1 })
-      }
-    }
-    return Array.from(map.values())
-  }, [visibleSessions])
-
-  useEffect(() => {
-    if (cwdFilter && !cwdOptions.some((o) => o.cwd === cwdFilter)) {
-      setCwdFilter(null)
-    }
-  }, [cwdFilter, cwdOptions])
+  }, [sessions, streamingIdSet, needsInputIds, sessionStatusById])
 
   const filteredSessions = useMemo(() => {
-    const isWin = typeof navigator !== 'undefined' && /win/i.test(navigator.platform || navigator.userAgent)
-    return visibleSessions.filter((s) => {
-      if (cwdFilter) {
-        const raw = (s.cwd || '').replace(/[\\/]+$/, '')
-        const key = isWin ? raw.toLowerCase() : raw
-        if (key !== cwdFilter) return false
-      }
-      if (lowerQuery && !(s.title || '').toLowerCase().includes(lowerQuery)) return false
-      return true
-    })
-  }, [visibleSessions, cwdFilter, lowerQuery])
+    if (!lowerQuery) return visibleSessions
+    return visibleSessions.filter((s) => (s.title || '').toLowerCase().includes(lowerQuery))
+  }, [visibleSessions, lowerQuery])
 
-  const groups = useMemo(() => getSessionGroups(filteredSessions, needsInputIds), [filteredSessions, needsInputIds, language])
+  const groups = useMemo(
+    () => getSessionGroups(filteredSessions, needsInputIds, streamingIdSet, sessionStatusById),
+    [filteredSessions, needsInputIds, streamingIdSet, sessionStatusById, language]
+  )
+
+  type SidebarRow =
+    | { type: 'header'; key: string; label: string; count: number; kind?: SidebarGroupKind }
+    | { type: 'session'; key: string; session: Session }
+
+  const flatRows = useMemo<SidebarRow[]>(() => {
+    const rows: SidebarRow[] = []
+    for (const g of groups) {
+      rows.push({ type: 'header', key: `hdr:${g.label}`, label: g.label, count: g.count, kind: g.kind })
+      for (const s of g.sessions) {
+        rows.push({ type: 'session', key: `sess:${s.id}`, session: s })
+      }
+    }
+    return rows
+  }, [groups])
+
+  const listScrollRef = useRef<HTMLDivElement>(null)
+  const rowVirtualizer = useVirtualizer({
+    count: flatRows.length,
+    getScrollElement: () => listScrollRef.current,
+    estimateSize: (i) => (flatRows[i]?.type === 'header' ? 28 : 54),
+    overscan: 8,
+    getItemKey: (i) => flatRows[i].key,
+  })
 
   const handleDoubleClick = (session: Session) => {
     setRenamingId(session.id); setRenameValue(session.title || '')
@@ -188,12 +213,66 @@ export default function Sidebar() {
     return () => { window.removeEventListener('click', close); window.removeEventListener('contextmenu', close) }
   }, [ctxMenu])
 
+  const [ftsMsgHits, setFtsMsgHits] = useState<Array<{ id: number; session_id: number; role: string; content: string; session_title?: string }>>([])
+  const [ftsQuery, setFtsQuery] = useState('')
+  const [ftsLoading, setFtsLoading] = useState(false)
+  const [ftsFailed, setFtsFailed] = useState(false)
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim()
+    if (!sidebarOpen || trimmed.length < 2) {
+      setFtsMsgHits([])
+      setFtsQuery('')
+      setFtsLoading(false)
+      setFtsFailed(false)
+      return
+    }
+    let cancelled = false
+    setFtsLoading(true)
+    const timer = setTimeout(async () => {
+      try {
+        const res = await window.electronAPI?.search?.messages?.(trimmed)
+        if (!cancelled) {
+          setFtsMsgHits(Array.isArray(res) ? res.slice(0, 10) : [])
+          setFtsQuery(trimmed)
+          setFtsFailed(false)
+        }
+      } catch {
+        if (!cancelled) {
+          setFtsMsgHits([])
+          setFtsQuery(trimmed)
+          setFtsFailed(true)
+        }
+      } finally {
+        if (!cancelled) setFtsLoading(false)
+      }
+    }, 200)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [sidebarOpen, searchQuery])
+
   const exportSession = async (session: Session) => {
-    const msgs = await window.electronAPI.message.list(session.id)
-    const data = { session, messages: msgs }
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 20)}.json`
-    a.click(); URL.revokeObjectURL(a.href)
+    try {
+      const msgs = await window.electronAPI.message.list(session.id)
+      const data = { session, messages: msgs }
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 20)}.json`
+      a.click(); URL.revokeObjectURL(a.href)
+    } catch {
+      toast(t('sidebar.export_failed', '导出失败，请重试'), { type: 'error' })
+    }
+  }
+
+  const exportSessionMarkdown = async (session: Session) => {
+    try {
+      const msgs = await window.electronAPI.message.list(session.id)
+      const md = formatSessionAsMarkdown(session, msgs)
+      downloadMarkdownFile(`aetherai-session-${session.id}-${(session.title || 'chat').slice(0, 24)}`, md)
+    } catch {
+      toast(t('sidebar.export_failed', '导出失败，请重试'), { type: 'error' })
+    }
   }
 
   return (
@@ -213,7 +292,7 @@ export default function Sidebar() {
             </div>
             <button
               onClick={toggleSidebar}
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag"
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               title={t('sidebar.nav.collapse') || 'Collapse sidebar'}
               aria-label="Collapse sidebar"
             >
@@ -223,7 +302,7 @@ export default function Sidebar() {
         ) : (
           <button
             onClick={toggleSidebar}
-            className="mx-auto p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag"
+            className="mx-auto p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
             title={t('sidebar.nav.expand') || 'Open sidebar'}
             aria-label="Open sidebar"
           >
@@ -236,15 +315,16 @@ export default function Sidebar() {
         <div className="flex-1 flex flex-col items-center py-2 gap-1 app-no-drag w-[44px] tab-fade-in">
           <button
             onClick={() => useStore.getState().newChat()}
-            className="p-2 rounded-md hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors active:scale-[0.95]"
+            className="p-2 rounded-md hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors active:scale-[0.95] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
             title={t('chat.new')}
           >
             <Plus size={16} />
           </button>
           <div className="w-5 my-1.5 border-t border-[var(--border)]" />
           <div className="mt-auto flex flex-col items-center gap-1 w-full pb-2">
+            <MascotCompanion compact />
             {([
-              { id: 'chat' as const, icon: MessageSquare, title: t('sidebar.nav.workspace', '工作区') },
+              { id: 'chat' as const, icon: MessageSquare, title: t('sidebar.nav.chat', '对话') },
               { id: 'arena' as const, icon: FlaskConical, title: t('sidebar.nav.arena', '竞技场') },
               { id: 'settings' as const, icon: Settings, title: t('sidebar.nav.settings', '设置') },
             ]).map(({ id, icon: ItemIcon, title }) => {
@@ -253,7 +333,7 @@ export default function Sidebar() {
                 <button
                   key={id}
                   onClick={() => setCurrentView(id)}
-                  className={`relative p-2 rounded-md transition-all duration-200 hover:scale-110 active:scale-95 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${active ? 'text-[var(--accent)] bg-[var(--content-bg)] shadow-xs' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/60 hover:text-[var(--text-primary)]'}`}
+                  className={`relative p-2 rounded-md transition-all duration-200 hover:scale-110 active:scale-95 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? 'text-[var(--accent)] bg-[var(--content-bg)] shadow-xs' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/60 hover:text-[var(--text-primary)]'}`}
                   title={title}
                   aria-label={title}
                 >
@@ -269,7 +349,7 @@ export default function Sidebar() {
       <div className="px-2 pb-1.5 pt-2 shrink-0 flex items-center gap-1.5">
         <button
           onClick={() => useStore.getState().newChat()}
-          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-all hover:shadow-2xs active:scale-[0.99]"
+          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-all hover:shadow-2xs active:scale-[0.99] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
           style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
         >
           <Plus size={14} className="text-[var(--accent)]" />
@@ -286,169 +366,140 @@ export default function Sidebar() {
             className="w-full bg-transparent outline-none text-xs text-[var(--text-primary)]"
           />
           {searchQuery && (
-            <span className="text-[10px] shrink-0 px-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>
+            <span className="text-[10px] shrink-0 px-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
               {filteredSessions.length}
             </span>
           )}
         </div>
-        {cwdOptions.length >= 2 && (
-          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 no-scrollbar">
-            <button
-              type="button"
-              onClick={() => setCwdFilter(null)}
-              className="shrink-0 h-5 px-2 rounded-[5px] border text-[10.5px] font-mono transition-colors hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-              style={
-                cwdFilter === null
-                  ? { borderColor: 'var(--accent)', backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }
-                  : { borderColor: 'var(--border)', backgroundColor: 'transparent', color: 'var(--text-muted)' }
-              }
-            >
-              {t('sidebar.filter.all')}
-            </button>
-            {cwdOptions.map((opt) => {
-              const active = cwdFilter === opt.cwd
-              return (
-                <button
-                  key={opt.cwd}
-                  type="button"
-                  onClick={() => setCwdFilter(active ? null : opt.cwd)}
-                  title={opt.cwd}
-                  className="shrink-0 h-5 px-1.5 rounded-[5px] border text-[10.5px] font-mono flex items-center gap-1 transition-colors hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer max-w-[110px]"
-                  style={
-                    active
-                      ? { borderColor: 'var(--accent)', backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }
-                      : { borderColor: 'var(--border)', backgroundColor: 'transparent', color: 'var(--text-muted)' }
-                  }
-                >
-                  <Folder size={9.5} className="shrink-0" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }} />
-                  <span className="truncate">{opt.label}</span>
-                </button>
-              )
-            })}
-          </div>
-        )}
       </div>
-      <div className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce">
-        {groups.length === 0 && (
+      <div ref={listScrollRef} className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce">
+        {flatRows.length === 0 && ftsMsgHits.length === 0 && (
           <div className="text-center py-8 text-xs" style={{ color: 'var(--text-muted)' }}>
-            {searchQuery || cwdFilter ? t('sidebar.no_match') : t('sidebar.no_sessions')}
+            {searchQuery
+              ? ftsLoading
+                ? t('sidebar.searching', '搜索中…')
+                : ftsFailed
+                  ? t('sidebar.search_failed', '搜索失败，请重试')
+                  : t('sidebar.no_match')
+              : t('sidebar.no_sessions')}
           </div>
         )}
-        {groups.map((group) => (
-          <div key={group.label} className="mb-1">
-            <div className="session-date flex items-center justify-between">
-              <span className="flex items-center gap-1.5" style={group.kind === 'needs_input' ? { color: 'var(--warning)' } : undefined}>
-                {group.kind === 'needs_input' && (
-                  <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--warning)' }} />
-                )}
-                {group.label}
-              </span>
-              <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)', opacity: 0.7 }}>{group.count}</span>
-            </div>
-            {group.sessions.map((session) => {
-              const isNeedsInput = needsInputIds.has(session.id)
-              const isStreaming = Boolean(activeStreamingIds && activeStreamingIds.split(',').includes(String(session.id)))
-              const dirTag = getDirTag(session.cwd)
+        {flatRows.length > 0 && (
+          <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+            {rowVirtualizer.getVirtualItems().map((vi) => {
+              const row = flatRows[vi.index]
               return (
-              <div key={session.id}
-                onClick={() => { selectSession(session.id); setCurrentView('chat') }}
-                onDoubleClick={() => handleDoubleClick(session)}
-                onContextMenu={(e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY, session }) }}
-                className={`group flex items-center gap-2 px-3 py-2 rounded-lg cursor-pointer text-sm mb-px session-item-interactive ${currentSessionId === session.id ? 'shadow-soft' : 'border border-transparent hover:bg-[var(--bg-secondary)]'}`}
-                style={currentSessionId === session.id ? { background: 'var(--content-bg)', boxShadow: 'inset 2px 0 0 var(--accent), 0 1px 3px rgba(0,0,0,0.06)' } : {}}>
-                {isNeedsInput ? (
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0 animate-pulse motion-reduce:animate-none"
-                    style={{ backgroundColor: 'var(--warning)' }}
-                    title={t('sidebar.badge.needs_input')}
-                  />
-                ) : session.pinned ? (
-                  <Pin size={12} className="text-amber-500 shrink-0" fill="currentColor" />
-                ) : (
-                  <MessageSquare size={14} className="text-[var(--text-muted)] shrink-0" />
-                )}
-                {!isNeedsInput && isStreaming && (
-                  <Loader2 size={11} className="shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
-                )}
-                {renamingId === session.id ? (
-                  <input value={renameValue} onChange={(e) => setRenameValue(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === 'Enter') handleRenameSubmit(); if (e.key === 'Escape') setRenamingId(null) }}
-                    onBlur={handleRenameSubmit} autoFocus
-                    className="flex-1 text-[13px] px-1.5 py-0.5 rounded border outline-none bg-[var(--content-bg)]"
-                    style={{ borderColor: 'var(--accent)' }} onClick={(e) => e.stopPropagation()} />
-                ) : (
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-1.5 leading-tight">
-                      <HoverMarquee
-                        text={session.title || t('chat.new')}
-                        className="flex-1 min-w-0 text-[13px]"
-                        style={{ color: 'var(--text-primary)' }}
-                      />
-                      {isNeedsInput ? (
-                        <span
-                          className="text-[9.5px] font-mono px-1 py-0.2 rounded-[4px] border shrink-0 group-hover:hidden"
-                          style={{ borderColor: 'var(--warning)', color: 'var(--warning)', backgroundColor: 'var(--bg-primary)' }}
-                        >
-                          {t('sidebar.badge.needs_input')}
-                        </span>
-                      ) : (
-                        <span className="text-[10px] shrink-0 tabular-nums group-hover:hidden" style={{ color: 'var(--text-muted)' }}>
-                          {relativeTime(session.updated_at || session.created_at)}
-                        </span>
-                      )}
+                <div
+                  key={row.key}
+                  data-index={vi.index}
+                  ref={rowVirtualizer.measureElement}
+                  style={{
+                    position: 'absolute',
+                    top: 0,
+                    left: 0,
+                    width: '100%',
+                    transform: `translateY(${vi.start}px)`,
+                  }}
+                >
+                  {row.type === 'header' ? (
+                    <div className="session-date flex items-center justify-between">
+                      <span
+                        className="flex items-center gap-1.5"
+                        style={
+                          row.kind === 'needs_input'
+                            ? { color: 'var(--warning)' }
+                            : row.kind === 'running' || row.kind === 'attention'
+                              ? { color: 'var(--accent)' }
+                              : undefined
+                        }
+                      >
+                        {row.kind === 'needs_input' && (
+                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--warning)' }} />
+                        )}
+                        {row.kind === 'running' && (
+                          <Loader2 size={10} className="shrink-0 animate-spin" style={{ color: 'var(--accent)' }} />
+                        )}
+                        {row.kind === 'attention' && (
+                          <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />
+                        )}
+                        {row.label}
+                      </span>
+                      <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)', opacity: 0.7 }}>{row.count}</span>
                     </div>
-                    {(session.last_message || dirTag) && (
-                      <div className="flex items-center gap-1.5 mt-1 min-w-0">
-                        {dirTag && (
-                          <span
-                            title={session.cwd || dirTag}
-                            className="inline-flex items-center gap-0.5 text-[9.5px] font-mono px-1 py-0.2 rounded-[4px] border shrink-0 max-w-[82px]"
-                            style={{
-                              borderColor: 'var(--border)',
-                              color: currentSessionId === session.id ? 'var(--text-secondary)' : 'var(--text-muted)',
-                              backgroundColor: 'var(--bg-primary)',
-                            }}
-                          >
-                            <Folder size={8.5} className="shrink-0 opacity-75" />
-                            <span className="truncate">{dirTag}</span>
-                          </span>
-                        )}
-                        {session.last_message && (
-                          <HoverMarquee
-                            text={previewOf(session.last_message)}
-                            className="flex-1 min-w-0 text-[11px] leading-tight"
-                            style={{ color: 'var(--text-muted)' }}
-                          />
-                        )}
-                      </div>
-                    )}
-                  </div>
-                )}
-                <div className="hidden group-hover:flex items-center gap-0.5 shrink-0 -mr-1">
-                  <button onClick={async (e) => {
-                    e.stopPropagation()
-                    const pinned = session.pinned ? 0 : 1
-                    await window.electronAPI?.session?.pin?.(session.id, pinned)
-                    loadSessions()
-                  }}
-                    className={`p-1 rounded hover:bg-[var(--border)] shrink-0 icon-btn-silky ${session.pinned ? 'text-amber-500' : 'text-[var(--text-muted)]'}`}
-                    title={session.pinned ? 'Unpin' : 'Pin'}>
-                    <Pin size={11} />
-                  </button>
-                  <button onClick={async (e) => {
-                    e.stopPropagation()
-                    const ok = await confirm({ title: t('chat.delete_confirm_title'), description: t('chat.delete_confirm_desc'), confirmText: t('chat.delete'), danger: true })
-                    if (ok) deleteSession(session.id)
-                  }}
-                    className="p-1 rounded hover:bg-[var(--border)] shrink-0 icon-btn-silky">
-                    <Trash2 size={12} className="text-gray-400" />
-                  </button>
+                  ) : (
+                    (() => {
+                      const session = row.session
+                      const isNeedsInput = needsInputIds.has(session.id)
+                      const isStreaming = streamingIdSet.has(session.id)
+                      const sessionStatus = sessionStatusById[session.id] || null
+                      return (
+                        <SidebarSessionRow
+                          session={session}
+                          isActive={currentSessionId === session.id}
+                          isNeedsInput={isNeedsInput}
+                          isStreaming={isStreaming}
+                          sessionStatus={sessionStatus}
+                          isRenaming={renamingId === session.id}
+                          renameValue={renameValue}
+                          timeLabel={relativeTime(session.updated_at || session.created_at)}
+                          previewText={session.last_message ? previewOf(session.last_message) : ''}
+                          onSelect={() => { selectSession(session.id); setCurrentView('chat') }}
+                          onStartRename={() => handleDoubleClick(session)}
+                          onRenameChange={setRenameValue}
+                          onRenameSubmit={handleRenameSubmit}
+                          onRenameCancel={() => setRenamingId(null)}
+                          onContextMenu={(e) => { e.preventDefault(); setCtxMenu({ x: e.clientX, y: e.clientY, session }) }}
+                          onTogglePin={async (e) => {
+                            e.stopPropagation()
+                            const pinned = session.pinned ? 0 : 1
+                            await window.electronAPI?.session?.pin?.(session.id, pinned)
+                            loadSessions()
+                          }}
+                          onDelete={async (e) => {
+                            e.stopPropagation()
+                            const ok = await confirm({ title: t('chat.delete_confirm_title'), description: t('chat.delete_confirm_desc'), confirmText: t('chat.delete'), danger: true })
+                            if (ok) deleteSession(session.id)
+                          }}
+                        />
+                      )
+                    })()
+                  )}
                 </div>
-              </div>
               )
             })}
           </div>
-        ))}
+        )}
+        {lowerQuery.length >= 2 && ftsMsgHits.length > 0 && ftsQuery === searchQuery.trim() && (
+          <div className="mt-2 pt-1.5 border-t border-[var(--border)]">
+            <div className="session-date flex items-center justify-between">
+              <span>{t('cmd.group.messages', '消息历史')}</span>
+              <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)', opacity: 0.7 }}>{ftsMsgHits.length}</span>
+            </div>
+            {ftsMsgHits.map((hit) => (
+              <button
+                key={`fts-${hit.session_id}-${hit.id}`}
+                type="button"
+                onClick={async () => {
+                  const trimmedQuery = searchQuery.trim()
+                  useStore.getState().setPendingJumpTarget({ sessionId: hit.session_id, messageId: hit.id, query: trimmedQuery })
+                  await selectSession(hit.session_id)
+                  setCurrentView('chat')
+                  window.dispatchEvent(new CustomEvent('aether:jump-to-message', {
+                    detail: { sessionId: hit.session_id, messageId: hit.id, query: trimmedQuery },
+                  }))
+                }}
+                className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-[var(--content-bg)] transition-colors mb-0.5 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+              >
+                <div className="text-[11px] font-medium truncate" style={{ color: 'var(--text-primary)' }}>
+                  {hit.session_title || `#${hit.session_id}`}
+                </div>
+                <div className="text-[10.5px] truncate" style={{ color: 'var(--text-muted)' }}>
+                  {previewOf(hit.content)}
+                </div>
+              </button>
+            ))}
+          </div>
+        )}
         {ctxMenu && (
           <div className="fixed z-50 rounded-lg border shadow-lg py-1 min-w-[180px] animate-spring-up"
             style={{ left: Math.min(ctxMenu.x, window.innerWidth - 200), top: Math.min(ctxMenu.y, window.innerHeight - 200), backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
@@ -465,6 +516,10 @@ export default function Sidebar() {
             <button onClick={() => { setCtxMenu(null); exportSession(ctxMenu.session) }}
               className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--bg-secondary)] transition-colors flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
               <Download size={11} /> {t('sidebar.export_conversation')}
+            </button>
+            <button onClick={() => { setCtxMenu(null); exportSessionMarkdown(ctxMenu.session) }}
+              className="w-full text-left px-3 py-1.5 text-xs hover:bg-[var(--bg-secondary)] transition-colors flex items-center gap-2" style={{ color: 'var(--text-primary)' }}>
+              <FileText size={11} /> {t('sidebar.export_markdown', '导出为 Markdown')}
             </button>
             <button onClick={async () => {
               setCtxMenu(null)
@@ -488,8 +543,9 @@ export default function Sidebar() {
           </div>
         )}
       </div>
+      <MascotCompanion />
       <div className="p-1.5 space-y-0.5 shrink-0 border-t border-[var(--border)]">
-        <NavItem icon={MessageSquare} label={t('sidebar.nav.workspace', '工作区')} active={currentView === 'chat' || currentView === 'workspace'} onClick={() => setCurrentView('chat')} />
+        <NavItem icon={MessageSquare} label={t('sidebar.nav.chat', '对话')} active={currentView === 'chat' || currentView === 'workspace'} onClick={() => setCurrentView('chat')} />
         <NavItem icon={FlaskConical} label={t('sidebar.nav.arena', '竞技场')} active={currentView === 'arena'} onClick={() => setCurrentView('arena')} />
         <NavItem icon={Settings} label={t('sidebar.nav.settings', '设置')} active={currentView === 'settings'} onClick={() => setCurrentView('settings')} />
       </div>
@@ -501,7 +557,7 @@ export default function Sidebar() {
 
 function NavItem({ icon: Icon, label, active, onClick, badge }: { icon: any; label: string; active: boolean; onClick: () => void; badge?: number }) {
   return (
-    <button onClick={onClick} className={`group relative w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none press-scale cursor-pointer ${active ? 'bg-[var(--content-bg)] text-[var(--text-primary)] shadow-xs font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/40 hover:text-[var(--text-primary)] hover:translate-x-0.5'}`}>
+    <button onClick={onClick} className={`group relative w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded-md transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none press-scale cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? 'bg-[var(--content-bg)] text-[var(--text-primary)] shadow-xs font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/40 hover:text-[var(--text-primary)] hover:translate-x-0.5'}`}>
       <span className={`absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-[var(--accent)] transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none ${active ? 'opacity-100 scale-y-100' : 'opacity-0 scale-y-50'}`} />
       <Icon size={15} className={`transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none group-hover:scale-110 ${active ? 'text-[var(--accent)] scale-105' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'}`} />
       <span className="truncate">{label}</span>

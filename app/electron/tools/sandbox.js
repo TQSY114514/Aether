@@ -183,10 +183,10 @@ function getOriginalWorkspaceRoot(sessionId) {
 function isAuthorizedWorkspace(db, workspaceRoot) {
   if (!workspaceRoot) return true
   const targetWs = path.resolve(workspaceRoot)
-  if (hasUnsafeWindowsPrefix(targetWs) || isSensitivePath(targetWs)) return false
+  if (hasUnsafeWindowsPrefix(targetWs) || isSensitivePath(targetWs) || isDangerousRoot(targetWs) || isSystemCriticalDir(targetWs)) return false
   let realTarget = targetWs
   try { if (fs.existsSync(targetWs)) realTarget = fs.realpathSync(targetWs) } catch {}
-  if (hasUnsafeWindowsPrefix(realTarget) || isSensitivePath(realTarget)) return false
+  if (hasUnsafeWindowsPrefix(realTarget) || isSensitivePath(realTarget) || isDangerousRoot(realTarget) || isSystemCriticalDir(realTarget)) return false
 
   const allowed = new Set()
   const globalWs = getWorkspaceRoot()
@@ -194,21 +194,25 @@ function isAuthorizedWorkspace(db, workspaceRoot) {
   for (const sw of _sessionWorkspaces.values()) {
     if (sw) allowed.add(path.resolve(sw))
   }
+  for (const orig of _sessionShadowOrigins.values()) {
+    if (orig) allowed.add(path.resolve(orig))
+  }
   if (_activeProjectRoot) allowed.add(path.resolve(_activeProjectRoot))
   const settingWs = db && typeof db.getSetting === 'function' ? db.getSetting('agent_workspace_root') : null
   if (settingWs) allowed.add(path.resolve(settingWs))
   try {
     if (db && typeof db.prepare === 'function') {
-      const rows = db.prepare('SELECT config FROM session WHERE config IS NOT NULL').all()
+      const rows = db.prepare('SELECT config, cwd FROM session WHERE config IS NOT NULL OR cwd IS NOT NULL').all()
       for (const r of rows) {
+        if (r && r.cwd && !isForbiddenCwd(r.cwd)) allowed.add(path.resolve(r.cwd))
         try {
-          const cfg = JSON.parse(r.config)
-          if (cfg && cfg.workspace) allowed.add(path.resolve(cfg.workspace))
+          const cfg = r && r.config ? JSON.parse(r.config) : null
+          if (cfg && cfg.workspace && !isForbiddenCwd(cfg.workspace)) allowed.add(path.resolve(cfg.workspace))
         } catch {}
       }
       const projRows = db.prepare('SELECT root_path FROM project').all()
       for (const p of projRows) {
-        if (p && p.root_path && !isDangerousRoot(p.root_path)) {
+        if (p && p.root_path && !isForbiddenCwd(p.root_path)) {
           allowed.add(path.resolve(p.root_path))
         }
       }
@@ -302,9 +306,9 @@ function resolveInside(target, { mustExist = false } = {}, sessionId) {
   if (hasUnsafeWindowsPrefix(abs)) {
     return { ok: false, reason: 'unsafe Windows path prefix (\\\\?\\ or UNC)', abs }
   }
-  // 系统关键根目录（C:\Windows 等）拒绝
-  if (isDangerousRoot(abs)) {
-    return { ok: false, reason: 'path outside workspace', abs }
+  // 系统关键根目录（C:\Windows / /etc / /usr 等）拒绝
+  if (isDangerousRoot(abs) || isSystemCriticalDir(abs)) {
+    return { ok: false, reason: 'path outside workspace', systemCritical: true, abs }
   }
   let resolved
   try { resolved = fs.realpathSync(abs) }
@@ -315,8 +319,8 @@ function resolveInside(target, { mustExist = false } = {}, sessionId) {
       resolved = path.join(parentReal, path.basename(abs))
     } catch { resolved = path.normalize(abs) }
   }
-  if (isDangerousRoot(resolved)) {
-    return { ok: false, reason: 'path outside workspace', abs }
+  if (isDangerousRoot(resolved) || isSystemCriticalDir(resolved)) {
+    return { ok: false, reason: 'path outside workspace', systemCritical: true, abs }
   }
   const rootResolved = path.normalize(root)
   // 若显式设定了全局工作区或会话专属隔离工作区，仍执行包含性检查（保证测试沙箱隔离套件兼容）
@@ -418,7 +422,9 @@ function isSensitivePath(p) {
 
 function checkWritePath(target, sessionId) {
   const r = resolveInside(target, { mustExist: false }, sessionId)
-  if (r.ok !== true) return { ok: false, reason: r.reason || 'path outside workspace', abs: r.abs }
+  // Keep the realpath on failure: callers re-check `resolved` against sensitive
+  // paths, and dropping it lets a symlinked parent alias slip through.
+  if (r.ok !== true) return { ok: false, reason: r.reason || 'path outside workspace', systemCritical: !!r.systemCritical, abs: r.abs, resolved: r.resolved }
   const normResolved = String(r.resolved || r.abs || '').replace(/\\/g, '/').toLowerCase()
   const segs = normResolved.split('/')
   // Phase 1 read-only carve-out: block all writes into .aether/ (while allowing read-only SOUL.md/config reads)

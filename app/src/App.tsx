@@ -168,8 +168,8 @@ export default function App() {
         // M6（2026-08 安全审计）：深链可静默切换 agent 工作区，先展示完整
         // 路径让用户确认；取消则不发生任何变更。
         const ok = await confirm({
-          title: '切换工作区',
-          description: `是否将 Aether 的 Agent 工作区切换到：\n${payload.workspace}`,
+          title: '切换工作目录',
+          description: `是否将 Aether 的默认工作目录切换到：\n${payload.workspace}`,
           confirmText: '切换',
           cancelText: '取消',
         })

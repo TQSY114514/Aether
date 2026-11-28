@@ -1,10 +1,6 @@
 <div align="center">
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
-  <img src="./assets/readme-hero.png" width="620" alt="Aether — Evidence-driven AI Development Workbench" />
-</picture>
+<img src="./assets/readme-mascot.webp" width="240" alt="Aether — System Operator. Full-body character art; optional sidebar Desktop Pet." />
 
 # Aether
 
@@ -12,7 +8,7 @@
 
 A post-digital minimalist AI engineering workbench connecting empirical model evaluation, project workspace context, and controlled agent execution.
 
-Prefix-cache-safe dual-layer routing, binary Plan/Act execution gates with instant pre-write rollbacks, and zero-disturbance invisible memory. Local-first storage, pluggable providers, and strict anti-AI-slop design.
+Prefix-cache-safe dual-layer routing, Plan/Act/YOLO execution gates with Soft-CWD & instant pre-write rollbacks, and zero-disturbance invisible memory. Local-first storage, pluggable providers, and strict anti-AI-slop design.
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)
@@ -35,10 +31,20 @@ Aether is a local-first desktop AI development workbench built with Electron, Re
 It is built around five complementary capabilities:
 
 1. **Task-based model evaluation (Arena 2.0)**: Compare multiple models on identical coding tasks with concurrent streaming, empirical ELO leaderboards, and 1-click winner patch disk apply (`arena:apply-patch`).
-2. **Workspace Hub & 3-Item Navigation**: First-class project workspace management with Git branch tracking, automatic project instructions discovery (`AGENTS.md`), native explorer integration, and project-scoped session filtering — organized cleanly across `Workspace`, `Arena`, and `Settings`.
+2. **Soft-CWD Workbench, Free File Jumping & Live Composer**: Terminal-style Soft-CWD starting context (no folder-jail lockouts, free cross-directory file tree & message path jumping), priority-sorted chat sidebar (`needsInput` → `running` → `attention` → `pinned`), CodeMirror 6 inline ghost text & Tab completion, live streaming subagent/plan views, and optional sidebar desktop companion (**Aether-chan**, `ux.mascotCompanion`) — organized cleanly across `Chat`, `Arena`, and `Settings`.
 3. **Prefix-Cache-Safe Two-Layer Tool Routing**: 10 fixed top-level schemas (`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`) that eliminate stage-switch prompt cache misses (~100% prefix cache reuse), backed by specialized subagent pools and secondary gateway calls (`call_extended_tool`).
-4. **Binary Plan / Act Execution Gate & Pre-Write Snapshots**: Simple, decisive binary execution. `Plan` mode allows read-only exploration and structured plans; `Act` mode auto-executes workspace edits with zero confirmation fatigue, backed by pre-write Git-tree/incremental snapshots, inline red/green Diff cards, and 1-click revert. Manual confirmation is reserved strictly for 3 high-risk scenarios: out-of-workspace paths, credential files (`.env*`, `*.pem`, `*.key`), and destructive shell commands.
+4. **Plan / Act / YOLO Execution Gate, Soft-CWD & Pre-Write Snapshots**: Clean three-mode control. `Plan` enforces read-only exploration and structured plans; `Act` auto-executes normal reads/writes/commands across workspace and normal user directories (Soft-CWD) backed by pre-write Git-tree/incremental snapshots, inline red/green Diff cards, and 1-click revert (prompting only on sensitive credential files `.env*`, `*.pem`, `*.key` and destructive shell commands); `YOLO` skips confirmation prompts altogether for trusted autonomous runs while keeping critical system-wipe & pre-push guards.
 5. **AutoMemory Zero-Disturbance Invisibility**: SQLite WAL + FTS5 `< 2ms` zero-roundtrip prefetch. Unobtrusive `[Memory · X hits]` capsule in assistant headers, explainable Why-Injected popovers with 1-click AGENTS.md pinning (symlink traversal safe), and inline suggestions to distill recurring workflows into `SKILL.md`.
+
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
+  <img src="./assets/readme-hero.png" width="930" alt="Aether — Evidence-driven AI Development Workbench: Arena 2.0, Plan/Act gate, pre-write rollback, AutoMemory" />
+</picture>
+
+</div>
 
 Aether is local-first: sessions, memories, evaluation data, and encrypted provider credentials are stored in the local SQLite database. When you use a hosted model provider, prompts, code, or context sent to that provider are still subject to its data-handling policies.
 
@@ -136,15 +142,15 @@ Instead of storing memories in a flat YAML/JSON file that requires full-file rew
 
 ---
 
-### 2. Workspace Hub & Decluttered Desktop Workbench
+### 2. Soft-CWD Workbench, Ghost Composer & Decluttered UI
 
-Aether 2.0 establishes the Workspace as a first-class citizen, decoupling cross-project context and eliminating interface redundancy:
+Aether adopts a terminal-style Soft-CWD model (no heavy workspace lock-ins) while keeping project awareness fast and distraction-free:
 
-- **3-Item Primary Navigation**: Streamlined into `Workspace` (Main chat + inline Subagent Deck + inline Diff & 1-click Rollback + Split Run), `Arena` (empirical multi-model comparison), and `Settings` (unified Providers & MCP).
-- **Sidebar Workspace Hub (`WorkspaceHeader.tsx`)**: Mounted prominently at the top of the sidebar, providing instant project switching, favorites (`⭐`), one-click Reveal in File Explorer, and terminal `cd` command copying.
-- **Live Git & Rules Telemetry**: Automatically tracks the active Git branch and dirty working-tree state, and surfaces active project governance rules (`AGENTS.md`).
-- **Project Scope Filter**: One-click toggling between "Current Project Sessions" and "All Sessions", keeping chat histories organized and unpolluted across separate codebases.
-- **Unified 4-Control Composer HUD**: Per-turn execution controls are consolidated directly below the input prompt: `[Plan / Act Mode]`, `[Model Selector]`, `[EffortControl Reasoning Depth]`, and `[Session Tokens & Quick Pre-Write Rollback]`. No visual clutter or duplicate buttons.
+- **3-Item Primary Navigation**: Streamlined into `Chat` (Main conversation + live streaming `<SubagentDeck>` & `<AgentPlanTrace>` + inline Diff & 1-click Rollback), `Arena` (empirical multi-model comparison), and `Settings` (unified Providers, Feature Flags & MCP).
+- **Soft-CWD & Free Cross-Directory File Jumping (`CwdNavigator.tsx` / `FileTree.tsx`)**: Pick or change your starting `cwd` anytime (`favorites`, Explorer reveal, `cd` copy) while freely browsing parent/arbitrary user directories and clicking file paths in chat or tool cards to jump straight to them.
+- **Priority-Sorted Virtualized Sidebar & Live Status**: Sessions surface automatically in priority order — `needsInput` (pending question/approval) → `running` (active streams) → `attention` (errors/unread completions) → `pinned` → date groups — backed by `@tanstack/react-virtual` and full-text FTS5 global search (`Ctrl+K`).
+- **CodeMirror 6 Inline Ghost Text & Tab Completion**: Native `Decoration.widget` ghost hints with IME composition safety, discrete slash argument chaining (`/mode`, `/effort`, `/role`), `@`/`#`/`!` references, and opt-in idle next-prompt prediction (`composer.nextPromptPrediction`).
+- **Unified 4-Control Composer HUD & Optional Desktop Companion**: Per-turn controls sit cleanly below the composer (`[Plan / Act / YOLO Mode]`, `[Model Selector]`, `[EffortControl]`, `[Session Tokens & Rollback]`), with an optional **Aether-chan** sidebar desktop companion (`ux.mascotCompanion` in Settings).
 
 ---
 
@@ -156,36 +162,37 @@ The built-in Arena allows side-by-side evaluation on your actual workload, closi
 | :--- | :--- |
 | **Concurrent Blind Streaming** | Dispatch a single prompt to 2–4 models (or compare different temperatures / system prompts on the same model) with real-time side-by-side streaming. |
 | **Intent-Categorized ELO** | Prompts are classified by intent (`Coding`, `Reasoning`, `Translation`). Votes update separate local ELO leaderboards per category. |
-| **Starter Benchmark Suite** | Built-in automated evaluation suite (`arenaStarterBenchmark.js`) covering algorithmic reasoning, system design, and debugging tasks to systematically score latency, token costs, and accuracy. |
+| **Objective & Agent Arena Suites** | Built-in automated evaluation suites (`objectiveArena.js` / `agentArena.js`) covering algorithmic reasoning, system design, and debugging tasks to systematically score latency, token costs, and accuracy. |
 | **Winner Patch Disk Apply** | After evaluating candidates in blind competition, click once to apply the winning model's diff cleanly into your local repository (`arena:apply-patch`). |
 | **Report Export** | Export side-by-side comparison results as structured Markdown reports or summary cards. |
 
 ---
 
-### 4. Binary Plan / Act Execution Gate & Pre-Write Snapshots
+### 4. Plan / Act / YOLO Execution Gate, Soft-CWD & Pre-Write Snapshots
 
-Aether replaces complex permission matrices with a decisive, low-friction binary execution model (`Plan` vs `Act`) backed by instant rollbacks:
+Aether replaces complex permission matrices with a decisive `Plan` / `Act` / `YOLO` execution model, Soft-CWD (CWD as starting context rather than a folder jail), and instant pre-write rollbacks:
 
 | Mode | Enforcement Behavior | Typical Scenario |
 | :--- | :--- | :--- |
 | **`Plan` (Read-Only Planning)** | Blocks all file modifications and state-mutating shell commands. Allows codebase reading, grep/glob search, read-only Git exploration, and outputs structured `session_plan` milestones. | Architecture review, task scoping, dependency discovery |
-| **`Act` (Autonomous Action)** | Automatically executes workspace reads, edits, writes, and test commands **without modal interruptions**. Every turn that touches files captures a pre-write snapshot (`git stash create` or `.aether/snapshots/<turnId>`), renders an inline red/green Diff, and provides a 1-click `[Revert]` button. | Active feature development, bug fixes, refactoring |
+| **`Act` (Default Action Mode)** | Automatically executes reads, edits, writes, and test commands across the workspace and normal user directories (Soft-CWD) **without modal interruptions**. Captures pre-write snapshots (`git stash create` or `.aether/snapshots/<turnId>`), renders inline red/green Diff cards, and provides 1-click `[Revert]`. | Active feature development, bug fixes, refactoring |
+| **`YOLO` (Full Autonomous Opt-In)** | Bypasses high-risk confirmation popups for maximum velocity while preserving critical system-wipe protection, sensitive system directory guards, and pre-push credential checks. | Trusted local automation and rapid prototyping |
 
-#### 3 High-Risk Interception Gates (Act Mode)
+#### High-Risk Interception Gates (Act Mode)
 
-Act mode runs autonomously inside the project workspace, but halts execution and prompts for explicit confirmation in only 3 strictly audited scenarios:
-1. **Out-of-Workspace Paths**: Any attempt to read or write files outside the workspace root.
-2. **Sensitive Credentials**: Any modification to credential files (`.env*`, `*.pem`, `*.key`).
-3. **Destructive Shell Commands**: Execution of dangerous commands (e.g. `rm -rf`, `git reset --hard`, `git push --force`, or unverified script pipe execution).
+Act mode flows uninterrupted across normal user paths, halting to prompt for explicit confirmation only on genuinely high-risk operations:
+1. **Sensitive Credentials**: Modifying credential files (`.env*`, `*.pem`, `*.key`).
+2. **Destructive Shell Commands**: Executing dangerous commands (e.g. `rm -rf`, `git reset --hard`, `git push --force`, or unverified script pipe execution).
 
 ```mermaid
 flowchart LR
   Input["User Input"] --> Router["Prefix-Cache-Safe Router<br/>(10 Fixed Schemas, ~100% Cache Hit)"]
-  Router --> ModeCheck{"Plan / Act Gate"}
+  Router --> ModeCheck{"Plan / Act / YOLO Gate"}
   ModeCheck -- "Plan Mode" --> ReadOnly["Read & Search Tools<br/>+ Structured session_plan"]
-  ModeCheck -- "Act Mode" --> RiskCheck{"3 High-Risk Checks<br/>(Out-of-bounds, Secrets, Destructive)"}
+  ModeCheck -- "Act Mode" --> RiskCheck{"High-Risk Checks<br/>(Secrets / Destructive Shell)"}
+  ModeCheck -- "YOLO Mode" --> Snap["Pre-Write Snapshot<br/>(Git Tree / Incremental)"]
   RiskCheck -- "High Risk Detected" --> Confirm["Manual Confirmation Card"]
-  RiskCheck -- "Workspace Safe" --> Snap["Pre-Write Snapshot<br/>(Git Tree / Incremental)"]
+  RiskCheck -- "Safe / Soft-CWD" --> Snap
   Confirm -- "Approved" --> Snap
   Snap --> Exec["Execution Backend<br/>(Local / Docker / SSH)"]
   Exec --> InlineDiff["Inline Diff Preview<br/>+ 1-Click [Revert] Button"]
@@ -230,9 +237,9 @@ Aether stands on the shoulders of these open-source projects and engineering pio
 ### Agent Runtime & Coding Harnesses
 - **[Claude Code](https://claude.ai/code) (Anthropic)** — Cascading `AGENTS.md` instruction discovery (`projectInstructions.js`), post-compaction file rehydration (`compaction.js`), verification loop (`debugAgent.js`), 10-point lifecycle hooks (`hooks.js`), progressive permission ladder (`trustEngine.js`), `Ctrl+T` task checklist, `ask_user` prompts, and inline Diff previews (`toolImpact.js`).
 - **[OpenAI Codex CLI](https://github.com/openai/codex)** — Evidence-based test/diff verification (`toolLoop.js`), cascading project instruction loading, compact TUI elapsed timers, single-key permission shortcuts (`y/s/a/n`), and checkpoint rewind UX.
-- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI-to-wire decoupling (`agentMessage.js`), unified event-stream telemetry (`agentEvents.js`), mid-execution steering (`steering.js`), and large-output disk spill to `$TMPDIR` with tail preview (`toolResultMiddleware.js`).
+- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI-to-wire decoupling, unified event-stream telemetry (`agentEvents.js`), mid-execution steering (`steering.js`), and large-output disk spill to `$TMPDIR` with tail preview (`toolResultMiddleware.js`).
 - **[OpenCode](https://github.com/sst/opencode)** — Terminal TUI keyboard state machine & timed leader keys (`keyHandlers.js`), windowed `DialogSelect` lists, compile-time prompt cache policy (`cachePolicy.js`), and context budget manager (`contextBudget.js`).
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [roboomp](https://github.com/roboomp)** — Terminal AI coding harness, automated triage & PR workflows, hash-anchored edits (`patchEngine.js` Hashline Edits) preventing concurrent clobbering and line drift, symbol-aware LSP/DAP code intelligence, and isolated multi-worktree subagent orchestration.
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — Terminal AI coding harness, automated triage & PR workflows (`robomp`), `omp-edit` hash-anchored edits (`patchEngine.js` Hashline Edits) preventing concurrent clobbering and line drift, `tools.commands` / prefix-cache schema trimming & `advisor` turn reviewer (`toolLoop.js`), `pi-mnemopi`-inspired memory ergonomics, symbol-aware LSP/DAP code intelligence, and isolated multi-worktree subagent orchestration.
 - **[Aider](https://github.com/Aider-AI/aider)** — `<<<<<<< SEARCH ... >>>>>>> REPLACE` fault-tolerant patch parser (`patchEngine.js`), Git workflow integration, and compaction handoff framing.
 - **[ZCode](https://github.com/zai-org/ZCode) (Z.ai)** — 8-tier cascading fuzzy edit matchers (`editMatchers.js`), read-before-write file `mtime` freshness guard (`sessionContext.js`), background task `branchGeneration` isolation & notification coalescing (`backgroundTasks.js`), built-in agent & workflow profiles (`.aether/agents`, `.aether/workflows`), and GitHub URL / `owner/repo` skill installer (`skills.js`).
 - **[Gemini CLI](https://github.com/google-gemini/gemini-cli) & [aichat](https://github.com/sigoden/aichat)** — Token budget estimation (`contextBudget.js`), approval mode cycling, and 50ms event-stream debounce coalescing (`runSession.js`).
@@ -254,7 +261,7 @@ Aether stands on the shoulders of these open-source projects and engineering pio
 - **[LMSYS Chatbot Arena](https://chat.lmsys.org/) & [SWE-bench](https://www.swebench.com/)** — Built-in local model arena (`arena.handler.js`), pairwise blind ELO ranking system, and coding capability evaluation harnesses.
 - **[Paperclip](https://github.com/paperclipai/paperclip)** — Agent control-plane governance (`AgentSettings.tsx`), role-isolated multi-agent verification (`Hunter != Verifier` in `securityAudit.js`, `agentRoles.js`), and autonomous plan step progression (`planning.js`).
 - **[OpenHands](https://github.com/All-Hands-AI/OpenHands) (All-Hands AI)** — Multi-backend execution abstractions (`backend.js`, `dockerBackend.js`, `sshBackend.js`) and persistent subagent sandbox workflows.
-- **[Jules](https://jules.google.com)** (Google Labs), **[Grok Build](https://x.ai)**, **[Amp](https://ampcode.com)** & **[Devin Desktop (Windsurf)](https://windsurf.com)** — Asynchronous background coding agents, specialized sub-agent role profiles (`agentRoles.js`), long-running execution state machine (`longRunningTask.js`), and run timeline drawer concepts.
+- **[Jules](https://jules.google.com)** (Google Labs), **[Grok Build](https://x.ai)**, **[Amp](https://ampcode.com)** & **[Devin Desktop (Windsurf)](https://windsurf.com)** — Asynchronous background coding agents, specialized sub-agent role profiles (`agentRoles.js`), background task execution state machine (`backgroundTasks.js`), and run timeline drawer concepts.
 - **[Kiro](https://aws.amazon.com/q/developer/)** — Adaptive reasoning level controls (`reasoning.js` / `EffortControl.tsx`) and inline subagent execution visualization (`SubagentDeck.tsx`).
 - **[DS4](https://gist.github.com/antirez) (Salvatore Sanfilippo)** & **[Evolver](https://github.com/EvoMap/evolver)** — Pre-execution hierarchical task decomposition (`planning.js`) and Genome Evolution Protocol (GEP) strategy reflection.
 - **[CodeRabbit](https://coderabbit.ai), [Sourcery](https://sourcery.ai) & [Greptile](https://greptile.com)** — Automated PR-level line-by-line review, deserialization defensive guards (`normalizeLoadedMessages`), AST-aware unsafe API interception (`.coderabbit.yaml`), real-time code quality & refactoring advice, and repository-wide architectural semantic graph regression defense.

@@ -146,10 +146,10 @@ describe('Binary Plan / Act + Pre-Write Snapshot + 3 High-Risk Gate', () => {
     expect(editEntry?.diff).toContain('+const v = 3')
   })
 
-  it('Act mode prompts ONLY for the 3 high-risk scenarios (outside workspace, credential files, destructive/remote shell)', { timeout: 30000 }, async () => {
+  it('Act mode uses Soft-CWD for normal external dirs and prompts for credential files and destructive/remote shell', { timeout: 30000 }, async () => {
     const outsideDir = mkdtempSync(join(tmpdir(), 'aether-outside-root-'))
-    const outsideFile = join(outsideDir, 'secret.txt')
-    writeFileSync(outsideFile, 'top-secret', 'utf8')
+    const outsideFile = join(outsideDir, 'notes.txt')
+    writeFileSync(outsideFile, 'soft-cwd-ok', 'utf8')
     const envFile = join(wsRoot, '.env.local')
     const permPrompts = []
 
@@ -164,12 +164,15 @@ describe('Binary Plan / Act + Pre-Write Snapshot + 3 High-Risk Gate', () => {
         agentMode: 'act',
         requestPermission: async (req) => {
           permPrompts.push(req)
-          return false // reject all 3 high-risk calls
+          return false // reject high-risk credential & force-push calls
         },
       })
 
-      expect(permPrompts.length).toBe(3)
-      expect(final.filter(e => e.failure_kind === 'permission_denied').length).toBe(3)
+      expect(permPrompts.length).toBe(2)
+      const readEntry = final.find(e => e.name === 'read_file')
+      expect(readEntry?.error).toBeFalsy()
+      expect(String(readEntry?.result)).toContain('soft-cwd-ok')
+      expect(final.filter(e => e.failure_kind === 'permission_denied').length).toBe(2)
       expect(existsSync(envFile)).toBe(false)
     } finally {
       try { rmSync(outsideDir, { recursive: true, force: true }) } catch {}

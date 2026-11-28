@@ -85,7 +85,22 @@ function buildReviewFiles(cwd, changedFiles) {
   return out
 }
 
-// ─── Queue helper (over the agent_task db surface) ─────────────────────────
+async function buildReviewFilesAsync(cwd, changedFiles) {
+  const out = []
+  for (const rel of (changedFiles || []).slice(0, MAX_REVIEW_FILES)) {
+    if (!rel) continue
+    const abs = path.isAbsolute(rel) ? rel : path.join(cwd || '', rel)
+    try {
+      const stat = await fs.promises.stat(abs)
+      if (!stat.isFile() || stat.size > 200 * 1024) continue
+      const content = await fs.promises.readFile(abs, 'utf-8')
+      out.push({ path: rel, content })
+    } catch (e) {
+      log.debug('backgroundReview skip file:', rel, e && e.message)
+    }
+  }
+  return out
+}
 // Find pending review tasks. Falls back to [] when the db surface is missing.
 
 function pendingReviewRows(db) {
@@ -218,7 +233,7 @@ async function runPendingReviews(db, deps = {}) {
     const task = { ...row, id: row.id }
     try {
       const parsed = parseReviewContent(task)
-      const files = buildReviewFiles(parsed.cwd, parsed.files)
+      const files = await buildReviewFilesAsync(parsed.cwd, parsed.files)
       if (files.length === 0) {
         if (typeof db.updateAgentTask === 'function') {
           db.updateAgentTask(task.id, { status: 'done', result: JSON.stringify({ issues: [], summary: 'no files available to review' }) })
