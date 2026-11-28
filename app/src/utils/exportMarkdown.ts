@@ -58,8 +58,12 @@ export function messageMatchesSearch(
  * already contains ``` cannot close the wrapper early.
  */
 export function chooseCodeFence(text: string): string {
-  const runs = text.match(/`+/g)
-  const longest = runs ? Math.max(...runs.map((r) => r.length)) : 0
+  let longest = 0
+  const re = /`+/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(text)) !== null) {
+    if (m[0].length > longest) longest = m[0].length
+  }
   return '`'.repeat(Math.max(3, longest + 1))
 }
 

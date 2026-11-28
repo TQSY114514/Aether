@@ -366,7 +366,7 @@ export default function Sidebar() {
             className="w-full bg-transparent outline-none text-xs text-[var(--text-primary)]"
           />
           {searchQuery && (
-            <span className="text-[10px] shrink-0 px-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>
+            <span className="text-[10px] shrink-0 px-1.5 rounded-full" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
               {filteredSessions.length}
             </span>
           )}

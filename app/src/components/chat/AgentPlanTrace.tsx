@@ -76,7 +76,7 @@ export default function AgentPlanTrace({
         {hasSnapshot && (
           <span
             className="text-[10px] font-mono px-1.5 py-0.5 rounded-full tabular-nums"
-            style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+            style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
           >
             {completedTasks}/{totalTasks}
           </span>
@@ -139,7 +139,7 @@ export default function AgentPlanTrace({
                 <div className="flex flex-col items-center shrink-0">
                   <div
                     className="w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold"
-                    style={{ backgroundColor: dotColor, color: '#fff' }}
+                    style={{ backgroundColor: dotColor, color: 'var(--accent-fg)' }}
                   >
                     {s.step}
                   </div>

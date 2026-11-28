@@ -15,6 +15,7 @@
   --accent: #18181B;
   --accent-hover: #27272A;
   --error: #DC2626;
+  --error-fg: #FFFFFF;
   --success: #16A34A;
   --warning: #D97706;
   --image-overlay-bg: rgba(0, 0, 0, 0.65);

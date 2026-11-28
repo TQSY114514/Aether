@@ -76,13 +76,17 @@ function parentDirForJump(filePath: string): string | null {
 
 // Local image bytes are expensive to fetch (IPC + fs + base64) and streaming
 // replaces the nodes every frame, so cache successes and share in-flight reads.
-const _localImageCache = new Map<string, string>()
+const _localImageCache = new Map<string, { url: string; at: number }>()
 const _localImagePending = new Map<string, Promise<string | null>>()
 const LOCAL_IMAGE_CACHE_MAX = 200
+// Short TTL: streaming replaces nodes every frame (want reuse), but a replaced
+// file or a later chat must eventually see the new bytes.
+const LOCAL_IMAGE_CACHE_TTL_MS = 15000
 
 function getLocalImageDataUrl(localPath: string): Promise<string | null> {
   const cached = _localImageCache.get(localPath)
-  if (cached) return Promise.resolve(cached)
+  if (cached && Date.now() - cached.at < LOCAL_IMAGE_CACHE_TTL_MS) return Promise.resolve(cached.url)
+  if (cached) _localImageCache.delete(localPath)
   const pending = _localImagePending.get(localPath)
   if (pending) return pending
   const req = (async () => {
@@ -93,7 +97,7 @@ function getLocalImageDataUrl(localPath: string): Promise<string | null> {
           const first = _localImageCache.keys().next().value
           if (first !== undefined) _localImageCache.delete(first)
         }
-        _localImageCache.set(localPath, res.dataUrl)
+        _localImageCache.set(localPath, { url: res.dataUrl, at: Date.now() })
         return res.dataUrl
       }
     } catch {

@@ -29,7 +29,7 @@ export default function ProvidersRoutingDomain() {
           type="button"
           onClick={() => setSection('models')}
           aria-pressed={section === 'models'}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           style={
             section === 'models'
               ? { borderColor: 'var(--accent)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }
@@ -43,7 +43,7 @@ export default function ProvidersRoutingDomain() {
           type="button"
           onClick={() => setSection('defaults')}
           aria-pressed={section === 'defaults'}
-          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+          className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md border font-medium transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           style={
             section === 'defaults'
               ? { borderColor: 'var(--accent)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }

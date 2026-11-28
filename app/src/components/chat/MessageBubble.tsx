@@ -64,7 +64,7 @@ const ForkContinueActions = memo(function ForkContinueActions({
       {isAborted && !isStreaming && continueMessage && (
         <button
           className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] transition-opacity transition-transform press-scale hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-          style={{ backgroundColor: 'var(--accent)', color: '#fff' }}
+          style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
           title={t('chat.continue_tooltip')}
           aria-label={t('chat.continue')}
           onClick={() => continueMessage()}
@@ -250,7 +250,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
         <>
           {parts.map((part, i) =>
             i % 2 === 1 ? (
-              <mark key={i} className="px-0.5 rounded-sm" style={{ backgroundColor: 'var(--accent)', color: '#fff' }}>
+              <mark key={i} className="px-0.5 rounded-sm" style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}>
                 {part}
               </mark>
             ) : (
@@ -265,7 +265,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
     const highlighted = sanitizeHtml(
       html
         .split(/(<[^>]+>)/g)
-        .map((seg) => (seg.startsWith('<') ? seg : seg.replace(hlRe, '<mark class="search-hl" style="background:var(--accent);color:#fff;border-radius:2px;padding:0 1px">$1</mark>')))
+        .map((seg) => (seg.startsWith('<') ? seg : seg.replace(hlRe, '<mark class="search-hl" style="background:var(--accent);color:var(--accent-fg);border-radius:2px;padding:0 1px">$1</mark>')))
         .join('')
     )
     return <div className="mc" dangerouslySetInnerHTML={{ __html: highlighted }} />
@@ -620,7 +620,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
               {isError && !isStreaming && (
                 <button
                   className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] transition-opacity transition-transform press-scale hover:opacity-90 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-                  style={{ backgroundColor: 'var(--error)', color: '#fff' }}
+                  style={{ backgroundColor: 'var(--error)', color: 'var(--error-fg)' }}
                   title={t('chat.retry')}
                   aria-label={t('chat.retry')}
                   onClick={() => regenerate(message.id)}
