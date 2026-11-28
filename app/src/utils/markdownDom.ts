@@ -204,7 +204,14 @@ export function useLocalImageFallback(containerRef: React.RefObject<HTMLElement 
     }
 
     hydrate()
+    // Streaming inserts markdown via direct DOM writes, so the mount-time scan
+    // misses later images. Watch for new nodes and hydrate them as they appear.
+    const observer = new MutationObserver(() => { void hydrate() })
+    observer.observe(el, { childList: true, subtree: true })
     el.addEventListener('error', onImgError, true)
-    return () => el.removeEventListener('error', onImgError, true)
+    return () => {
+      observer.disconnect()
+      el.removeEventListener('error', onImgError, true)
+    }
   }, [containerRef, depsKey])
 }

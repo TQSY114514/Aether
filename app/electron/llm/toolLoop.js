@@ -1633,11 +1633,22 @@ Reply ONLY with JSON:
       // MAX_REPAIR_ROUNDS. Best-effort: never blocks or breaks the loop.
       // Guarded: skip in auto_review TDD mode so generic lint repair does not collide with the supervised TDD loop.
       const isTddAutoReview = String(agentMode || '').toLowerCase() === 'auto_review' || String(agentMode || '').toLowerCase() === 'tdd'
+      // Shadow runs execute in the shadow workspace; `wsRoot` still points at the
+      // original repo there, so lint/test must use the session's active root.
+      const repairCwd = (() => {
+        try {
+          const sb = require('../tools/sandbox')
+          if (sessionId && typeof sb._hasSessionWorkspace === 'function' && sb._hasSessionWorkspace(sessionId)) {
+            return sb.getWorkspaceRoot(sessionId) || wsRoot
+          }
+        } catch {}
+        return wsRoot
+      })()
       if (!isTddAutoReview && repairRounds < lintTestRepair.MAX_REPAIR_ROUNDS) {
         try {
           const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
           if (touchedFiles) {
-            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: wsRoot })
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: repairCwd })
             if (repair.context) {
               repairRounds++
               convo.push({ role: 'system', content: repair.context })
@@ -1648,7 +1659,7 @@ Reply ONLY with JSON:
         try {
           const touchedFiles = allExecuted.some(e => e.entry && lintTestRepair.shouldRunOnTool(e.entry.name) && !e.entry.error)
           if (touchedFiles) {
-            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: wsRoot })
+            const repair = await lintTestRepair.runLintAndRepair({ db, sessionId, round: repairRounds + 1, onStatus, cwd: repairCwd })
             if (repair.context) {
               const activeRoot = getWorkspaceRoot(sessionId) || wsRoot
               const shadowGit = require('./shadowGit')
