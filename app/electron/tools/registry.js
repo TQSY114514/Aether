@@ -398,6 +398,7 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
   return new Promise((resolve, reject) => {
     let stdout = '', stderr = '', timedOut = false, settled = false
     let killGraceTimer = null
+    let timer = null
     const child = spawn(command, args, {
       cwd,
       shell: false,
@@ -406,7 +407,7 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     const cleanup = () => {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       if (killGraceTimer) { clearTimeout(killGraceTimer); killGraceTimer = null }
       if (signal) signal.removeEventListener('abort', onAbort)
     }
@@ -417,10 +418,15 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       killTree(child.pid)
       reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
     }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+      // The signal may have aborted while spawn() was blocked (AV scans on
+      // Windows can stall it); the event would have no listener yet.
+      if (signal.aborted) onAbort()
+    }
     child.stdout.on('data', (d) => { const s = d.toString(); stdout += s; try { onChunk?.(s) } catch {} })
     child.stderr.on('data', (d) => { const s = d.toString(); stderr += s; try { onChunk?.(s) } catch {} })
-    const timer = setTimeout(() => {
+    timer = setTimeout(() => {
       timedOut = true
       killTree(child.pid)
       // Settle cleanly if an inherited descriptor or unkillable child keeps 'close' from firing
@@ -442,6 +448,12 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       if (settled) return
       settled = true
       cleanup()
+      // Abort and close can race: if cancellation landed first, surface it as
+      // an abort rather than a successful (usually killed) exit.
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+        return
+      }
       resolve({ stdout, stderr, exitCode: code || 0, timedOut })
     })
   })

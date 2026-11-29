@@ -71,14 +71,27 @@ describe('P0 Runtime Fixes', () => {
     expect(runCmdTool.noRetry).toBe(true)
 
     const ac = new AbortController()
-    setTimeout(() => ac.abort(), 80)
+    let aborted = false
+    // Abort only after the command has produced output: on cold Windows runs a
+    // bare 80ms timer can fire while spawn() is still blocked by AV scanning.
+    // `&&` also forces the shell path (a bare program name is spawned without
+    // argument splitting).
+    const longCmd = process.platform === 'win32' ? 'ping -n 30 127.0.0.1 && echo done' : 'echo start && sleep 30'
+    const safety = setTimeout(() => { if (!aborted) { aborted = true; ac.abort() } }, 3000)
     await expect(
       runCmdTool.run(
-        { command: 'node -e "setTimeout(()=>{}, 30000)"', description: 'long sleep', cwd: dir, timeout: 15000 },
-        { agentMode: 'yolo', signal: ac.signal, onStream: () => {} }
+        { command: longCmd, description: 'long sleep', cwd: dir, timeout: 15000 },
+        {
+          agentMode: 'yolo',
+          signal: ac.signal,
+          onStream: (ev) => {
+            if (!aborted && ev?.type === 'chunk') { aborted = true; ac.abort() }
+          },
+        }
       )
     ).rejects.toThrow(/aborted/i)
-  })
+    clearTimeout(safety)
+  }, 20000)
 
   it('compaction.summarizeHistory does not timeout at 3000ms and preserves order + tool pairs on fallback', async () => {
     vi.useFakeTimers()
