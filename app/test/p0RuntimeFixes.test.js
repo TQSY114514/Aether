@@ -14,6 +14,8 @@ describe('P0 Runtime Fixes', () => {
   const tmpDirs = []
   afterEach(() => {
     vi.useRealTimers()
+    // Tests below patch Module._load; restore it so later requires are not mocked.
+    Module._load = origLoad
     while (tmpDirs.length > 0) {
       const d = tmpDirs.pop()
       try { fs.rmSync(d, { recursive: true, force: true }) } catch {}
@@ -72,25 +74,32 @@ describe('P0 Runtime Fixes', () => {
 
     const ac = new AbortController()
     let aborted = false
+    let abortedByChunk = false
     // Abort only after the command has produced output: on cold Windows runs a
     // bare 80ms timer can fire while spawn() is still blocked by AV scanning.
     // `&&` also forces the shell path (a bare program name is spawned without
     // argument splitting).
     const longCmd = process.platform === 'win32' ? 'ping -n 30 127.0.0.1 && echo done' : 'echo start && sleep 30'
+    // If no chunk arrives the safety timer aborts; the assertion below must
+    // then fail so this test can't pass without exercising the stream path.
     const safety = setTimeout(() => { if (!aborted) { aborted = true; ac.abort() } }, 3000)
-    await expect(
-      runCmdTool.run(
-        { command: longCmd, description: 'long sleep', cwd: dir, timeout: 15000 },
-        {
-          agentMode: 'yolo',
-          signal: ac.signal,
-          onStream: (ev) => {
-            if (!aborted && ev?.type === 'chunk') { aborted = true; ac.abort() }
-          },
-        }
-      )
-    ).rejects.toThrow(/aborted/i)
-    clearTimeout(safety)
+    try {
+      await expect(
+        runCmdTool.run(
+          { command: longCmd, description: 'long sleep', cwd: dir, timeout: 15000 },
+          {
+            agentMode: 'yolo',
+            signal: ac.signal,
+            onStream: (ev) => {
+              if (!aborted && ev?.type === 'chunk') { aborted = true; abortedByChunk = true; ac.abort() }
+            },
+          }
+        )
+      ).rejects.toThrow(/aborted/i)
+      expect(abortedByChunk).toBe(true)
+    } finally {
+      clearTimeout(safety)
+    }
   }, 20000)
 
   it('compaction.summarizeHistory does not timeout at 3000ms and preserves order + tool pairs on fallback', async () => {
