@@ -2,6 +2,17 @@
 
 All notable changes to AetherAI are documented here.
 
+## [1.2.1] - 2026-11-29
+
+### Fixed & Hardened
+
+- **`run_command` 取消语义加固 (#146):**
+  - 修复 Windows 冷启动时 `spawn()` 被 AV 扫描阻塞、abort 事件在监听器注册前丢失，导致取消失效或测试超时的问题：注册监听后立即复查 `signal.aborted`。
+  - 流式执行在 `close` 与 abort 竞速时按 `AbortError` 拒绝；被终止进程保留 `exitCode: null`，不再被 `code || 0` 伪装成成功退出。
+  - 早期取消不再遗留 timeout 定时器，避免稍后对可能复用的 PID 调用 `killTree`。
+  - Docker 后端接收 `AbortSignal`，取消时终止并清理容器，不再跑满超时。
+  - 回归测试改为“收到首个 chunk 后取消”，安全计时器触发即失败，并在 `afterEach` 恢复 `Module._load`。
+
 ## [1.2.0] - 2026-11-28
 
 ### Added
