@@ -398,6 +398,7 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
   return new Promise((resolve, reject) => {
     let stdout = '', stderr = '', timedOut = false, settled = false
     let killGraceTimer = null
+    let timer = null
     const child = spawn(command, args, {
       cwd,
       shell: false,
@@ -406,7 +407,7 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       stdio: ['pipe', 'pipe', 'pipe'],
     })
     const cleanup = () => {
-      clearTimeout(timer)
+      if (timer) clearTimeout(timer)
       if (killGraceTimer) { clearTimeout(killGraceTimer); killGraceTimer = null }
       if (signal) signal.removeEventListener('abort', onAbort)
     }
@@ -417,21 +418,30 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       killTree(child.pid)
       reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
     }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+      // The signal may have aborted while spawn() was blocked (AV scans on
+      // Windows can stall it); the event would have no listener yet.
+      if (signal.aborted) onAbort()
+    }
     child.stdout.on('data', (d) => { const s = d.toString(); stdout += s; try { onChunk?.(s) } catch {} })
     child.stderr.on('data', (d) => { const s = d.toString(); stderr += s; try { onChunk?.(s) } catch {} })
-    const timer = setTimeout(() => {
-      timedOut = true
-      killTree(child.pid)
-      // Settle cleanly if an inherited descriptor or unkillable child keeps 'close' from firing
-      killGraceTimer = setTimeout(() => {
-        if (settled) return
-        settled = true
-        cleanup()
-        resolve({ stdout, stderr, exitCode: null, timedOut: true })
-      }, 1500)
-      if (typeof killGraceTimer.unref === 'function') killGraceTimer.unref()
-    }, timeoutMs)
+    // An abort can land while spawn() is still blocked; don't leave a timer that
+    // would later kill a recycled PID.
+    if (!settled) {
+      timer = setTimeout(() => {
+        timedOut = true
+        killTree(child.pid)
+        // Settle cleanly if an inherited descriptor or unkillable child keeps 'close' from firing
+        killGraceTimer = setTimeout(() => {
+          if (settled) return
+          settled = true
+          cleanup()
+          resolve({ stdout, stderr, exitCode: null, timedOut: true })
+        }, 1500)
+        if (typeof killGraceTimer.unref === 'function') killGraceTimer.unref()
+      }, timeoutMs)
+    }
     child.on('error', (e) => {
       if (settled) return
       settled = true
@@ -442,7 +452,13 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       if (settled) return
       settled = true
       cleanup()
-      resolve({ stdout, stderr, exitCode: code || 0, timedOut })
+      // Abort and close can race: if cancellation landed first, surface it as
+      // an abort rather than a successful (usually killed) exit.
+      if (signal?.aborted) {
+        reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+        return
+      }
+      resolve({ stdout, stderr, exitCode: code ?? null, timedOut })
     })
   })
 }
@@ -456,7 +472,23 @@ const DOCKER_DEADLINE_LOST = { __deadlineLost: true }
 // Wraps the command so the container's real exit code survives `sh -lc`,
 // polls status() until the container exits or the deadline hits, then
 // normalizes the output into the same shape as the local run_command path.
-async function runInDocker(cmd, timeoutMs, db) {
+async function runInDocker(cmd, timeoutMs, db, signal) {
+  if (signal?.aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
+  let onAbort = null
+  const abortPromise = signal
+    ? new Promise((_, reject) => {
+        onAbort = () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+        signal.addEventListener('abort', onAbort, { once: true })
+      })
+    : null
+  try {
+    return await _runInDockerInner(cmd, timeoutMs, db, abortPromise)
+  } finally {
+    if (signal && onAbort) signal.removeEventListener('abort', onAbort)
+  }
+}
+
+async function _runInDockerInner(cmd, timeoutMs, db, abortPromise) {
   let image = 'node:22-alpine'
   try { image = String(db?.getSetting('exec.docker.image') || image) } catch { /* keep default image */ }
   // One budget covers the WHOLE operation. Probe (~8s), `docker run` (~30s)
@@ -474,10 +506,19 @@ async function runInDocker(cmd, timeoutMs, db) {
     network: 'none',
   }).catch((e) => ({ ok: false, error: e?.message || String(e) }))
 
-  let started = await Promise.race([
-    execPromise,
-    sleep(Math.max(remaining(), 1)).then(() => DOCKER_DEADLINE_LOST),
-  ])
+  let started
+  try {
+    started = await Promise.race([
+      execPromise,
+      sleep(Math.max(remaining(), 1)).then(() => DOCKER_DEADLINE_LOST),
+      ...(abortPromise ? [abortPromise] : []),
+    ])
+  } catch (e) {
+    // Cancelled while `docker run` was still starting: reap the container once
+    // it lands so nothing keeps running after the caller moved on.
+    void execPromise.then((s) => { if (s && s.ok) { try { dockerBackend.dispose(s.execId) } catch { /* best effort */ } } })
+    throw e
+  }
   if (started === DOCKER_DEADLINE_LOST) {
     // execute() may still land later --reap its container in the background
     // so nothing lingers past our budget.
@@ -498,6 +539,7 @@ async function runInDocker(cmd, timeoutMs, db) {
       const polled = await Promise.race([
         dockerBackend.status(started.execId).catch(() => null),
         sleep(remaining()).then(() => DOCKER_DEADLINE_LOST),
+        ...(abortPromise ? [abortPromise] : []),
       ])
       if (polled === DOCKER_DEADLINE_LOST) { timedOut = true; break }
       st = polled
@@ -967,7 +1009,7 @@ const TOOLS = [
             return tapWrap(stdout, stderr, exitCode, timedOut)
           })
       }
-      return runInDocker(cmd, timeoutMs, ctx?.db).then((dockerOut) => {
+      return runInDocker(cmd, timeoutMs, ctx?.db, ctx?.signal).then((dockerOut) => {
         if (typeof dockerOut === 'string' && /^\[(FAILED|COMMAND NOT FOUND|KILLED BY SIGNAL)/.test(dockerOut)) {
           try {
             const { extractCrashSignal, formatCrashTapBanner } = require('../llm/processTap')

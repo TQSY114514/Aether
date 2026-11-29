@@ -100,7 +100,11 @@ function runCommand(command, args, opts = {}) {
       aborted = true
       killTree(child.pid)
     }
-    if (signal) signal.addEventListener('abort', onAbort, { once: true })
+    if (signal) {
+      signal.addEventListener('abort', onAbort, { once: true })
+      // Cover an abort that landed while spawn() was still starting.
+      if (signal.aborted) onAbort()
+    }
 
     const handleChunk = (parts, isStderr, d) => {
       const nextBytes = (isStderr ? stderrBytes : stdoutBytes) + d.byteLength
