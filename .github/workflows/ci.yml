@@ -192,6 +192,9 @@ jobs:
       - name: Patch brace-expansion (ESM named export)
         run: cd app && node scripts/patch-brace-expansion.js
 
+      - name: Build renderer (for E2E)
+        run: cd app && npx vite build
+
       - name: E2E launch smoke test
         # A real check, but kept non-blocking so a flaky environment (native
         # module / GPU / display issues on the runner) never breaks normal CI.

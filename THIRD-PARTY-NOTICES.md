@@ -3,7 +3,7 @@
 本文件列出随 Aether 一同分发的第三方组件及其许可条款。
 Aether 自身的许可见 [`LICENSE`](./LICENSE)，版权归属声明见 [`NOTICE`](./NOTICE)。
 
-清单由 `app/package-lock.json` 的生产依赖闭包生成（共 **30** 个组件），按许可分组。
+清单由 `app/package-lock.json` 的生产依赖闭包生成（共 **51** 个组件），按许可分组。
 
 > **适用范围**：本清单描述仓库在生成时锁定的生产依赖闭包，也就是随桌面安装包一同打包的组件版本。
 > 通过 npm 安装 `aetherai` 时依赖由你的包管理器就地解析安装（`dependencies` 使用 `^` 区间），实际安装的版本可能不同 ——
@@ -15,17 +15,32 @@ Aether 自身的许可见 [`LICENSE`](./LICENSE)，版权归属声明见 [`NOTIC
 
 | 组件 / Component | 版本 | 许可 / License |
 | :--- | :--- | :--- |
-| `@tanstack/react-virtual` | 3.14.11 | MIT |
-| `@tanstack/virtual-core` | 3.17.9 | MIT |
+| `@codemirror/commands` | 6.11.2 | MIT |
+| `@codemirror/language` | 6.13.1 | MIT |
+| `@codemirror/state` | 6.7.6 | MIT |
+| `@codemirror/streamparser` | 6.0.0 | MIT |
+| `@codemirror/view` | 6.44.2 | MIT |
+| `@electron/asar` | 4.3.4 | MIT |
+| `@isaacs/nonrecursive-glob-match` | 1.1.0 | BlueOak-1.0.0 |
+| `@lezer/common` | 1.5.7 | MIT |
+| `@lezer/highlight` | 1.2.5 | MIT |
+| `@lezer/lr` | 1.4.13 | MIT |
+| `@marijn/find-cluster-break` | 1.0.4 | MIT |
+| `@tanstack/react-virtual` | 3.14.28 | MIT |
+| `@tanstack/virtual-core` | 3.19.13 | MIT |
 | `@types/trusted-types` | 2.0.7 | MIT |
 | `argparse` | 2.0.1 | Python-2.0 |
+| `balanced-match` | 1.0.2 | MIT |
 | `base64-js` | 1.5.1 | MIT |
-| `better-sqlite3` | 13.0.3 | MIT |
+| `better-sqlite3` | 13.2.0 | MIT |
+| `brace-expansion` | 2.1.7 | MIT |
 | `builder-util-runtime` | 9.7.0 | MIT |
+| `crelt` | 1.0.7 | MIT |
 | `debug` | 4.4.3 | MIT |
-| `dompurify` | 3.4.15 | (MPL-2.0 OR Apache-2.0) |
-| `electron-updater` | 6.8.9 | MIT |
+| `dompurify` | 3.5.0 | (MPL-2.0 OR Apache-2.0) |
+| `electron-updater` | 6.8.11 | MIT |
 | `fs-extra` | 10.1.0 | MIT |
+| `glob` | 14.0.6 | BlueOak-1.0.0 |
 | `graceful-fs` | 4.2.11 | ISC |
 | `highlight.js` | 11.12.0 | BSD-3-Clause |
 | `js-tiktoken` | 1.0.21 | MIT |
@@ -34,17 +49,23 @@ Aether 自身的许可见 [`LICENSE`](./LICENSE)，版权归属声明见 [`NOTIC
 | `lazy-val` | 1.0.5 | MIT |
 | `lodash.escaperegexp` | 4.1.2 | MIT |
 | `lodash.isequal` | 4.5.0 | MIT |
-| `lucide-react` | 1.45.0 | ISC |
+| `lru-cache` | 11.5.3 | BlueOak-1.0.0 |
+| `lucide-react` | 1.81.0 | ISC |
+| `minimatch` | 11.0.8 | BlueOak-1.0.0 |
+| `minipass` | 7.1.3 | BlueOak-1.0.0 |
 | `ms` | 2.1.3 | MIT |
 | `node-addon-api` | 8.9.0 | MIT |
-| `react` | 19.3.0 | MIT |
-| `react-dom` | 19.3.0 | MIT |
+| `path-scurry` | 3.0.0 | BlueOak-1.0.0 |
+| `react` | 19.3.1 | MIT |
+| `react-dom` | 19.3.1 | MIT |
 | `sax` | 1.6.0 | BlueOak-1.0.0 |
 | `scheduler` | 0.28.0 | MIT |
 | `semver` | 7.7.4 | ISC |
+| `style-mod` | 4.1.5 | MIT |
 | `tiny-typed-emitter` | 2.1.0 | MIT |
 | `universalify` | 2.0.1 | MIT |
-| `zustand` | 5.0.15 | MIT |
+| `w3c-keyname` | 2.2.8 | MIT |
+| `zustand` | 5.1.0 | MIT |
 
 ## MIT
 
@@ -70,14 +91,27 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- `@tanstack/react-virtual@3.14.11` — Copyright (c) 2021-present Tanner Linsley
-- `@tanstack/virtual-core@3.17.9` — Copyright (c) 2021-present Tanner Linsley
+- `@codemirror/commands@6.11.2` — Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@codemirror/language@6.13.1` — Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@codemirror/state@6.7.6` — Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@codemirror/streamparser@6.0.0` — Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@codemirror/view@6.44.2` — Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@electron/asar@4.3.4` — Copyright (c) 2014 GitHub Inc.
+- `@lezer/common@1.5.7` — Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@lezer/highlight@1.2.5` — Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@lezer/lr@1.4.13` — Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `@marijn/find-cluster-break@1.0.4` — Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
+- `@tanstack/react-virtual@3.14.28` — Copyright (c) 2021-present Tanner Linsley
+- `@tanstack/virtual-core@3.19.13` — Copyright (c) 2021-present Tanner Linsley
 - `@types/trusted-types@2.0.7` — Copyright (c) Microsoft Corporation.
+- `balanced-match@1.0.2` — Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
 - `base64-js@1.5.1` — Copyright (c) 2014 Jameson Little
-- `better-sqlite3@13.0.3` — Copyright (c) 2017 Joshua Wise
+- `better-sqlite3@13.2.0` — Copyright (c) 2017 Joshua Wise
+- `brace-expansion@2.1.7` — Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
 - `builder-util-runtime@9.7.0` — Copyright (c) 2015 Loopline Systems
+- `crelt@1.0.7` — Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
 - `debug@4.4.3` — Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>
-- `electron-updater@6.8.9` — Copyright (c) 2015 Loopline Systems
+- `electron-updater@6.8.11` — Copyright (c) 2015 Loopline Systems
 - `fs-extra@10.1.0` — Copyright (c) 2011-2017 JP Richardson
 - `js-tiktoken@1.0.21` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `js-yaml@4.3.2` — Copyright (C) 2011-2015 by Vitaly Puzrin
@@ -87,16 +121,18 @@ SOFTWARE.
 - `lodash.isequal@4.5.0` — Copyright JS Foundation and other contributors <https://js.foundation/>
 - `ms@2.1.3` — Copyright (c) 2020 Vercel, Inc.
 - `node-addon-api@8.9.0` — Copyright (c) 2017 [Node.js API collaborators](https://github.com/nodejs/node-addon-api#collaborators)
-- `react-dom@19.3.0` — Copyright (c) Meta Platforms, Inc. and affiliates.
-- `react@19.3.0` — Copyright (c) Meta Platforms, Inc. and affiliates.
+- `react-dom@19.3.1` — Copyright (c) Meta Platforms, Inc. and affiliates.
+- `react@19.3.1` — Copyright (c) Meta Platforms, Inc. and affiliates.
 - `scheduler@0.28.0` — Copyright (c) Meta Platforms, Inc. and affiliates.
+- `style-mod@4.1.5` — Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - `tiny-typed-emitter@2.1.0` — Copyright (c) 2020 Zurab Benashvili (binier) <zura.bena@gmail.com>
 - `universalify@2.0.1` — Copyright (c) 2017, Ryan Zimmerman <opensrc@ryanzim.com>
-- `zustand@5.0.15` — Copyright (c) 2019 Paul Henschel
+- `w3c-keyname@2.2.8` — Copyright (C) 2016 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
+- `zustand@5.1.0` — Copyright (c) 2019 Paul Henschel
 
 ## (MPL-2.0 OR Apache-2.0)
 
-适用组件：`dompurify@3.4.15`
+适用组件：`dompurify@3.5.0`
 
 ```
 Apache License
@@ -302,7 +338,7 @@ Apache License
    limitations under the License.
 ```
 
-- `dompurify@3.4.15` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `dompurify@3.5.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
 
 ## BSD-3-Clause
 
@@ -344,8 +380,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BlueOak-1.0.0
 
-适用组件：`sax@1.6.0`
+适用组件：`@isaacs/nonrecursive-glob-match@1.1.0`, `lru-cache@11.5.3`, `minipass@7.1.3`, `path-scurry@3.0.0`, `sax@1.6.0`
 
+（本组正文，来自 `@isaacs/nonrecursive-glob-match@1.1.0`）
 ```
 # Blue Oak Model License
 
@@ -404,7 +441,145 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
+- `@isaacs/nonrecursive-glob-match@1.1.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `lru-cache@11.5.3` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `minipass@7.1.3` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `path-scurry@3.0.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `sax@1.6.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
+
+适用组件：`glob@14.0.6`
+
+（本组正文，来自 `glob@14.0.6`）
+```
+All packages under `src/` are licensed according to the terms in
+their respective `LICENSE` or `LICENSE.md` files.
+
+The remainder of this project is licensed under the Blue Oak
+Model License, as follows:
+
+-----
+
+# Blue Oak Model License
+
+Version 1.0.0
+
+## Purpose
+
+This license gives everyone as much permission to work with
+this software as possible, while protecting contributors
+from liability.
+
+## Acceptance
+
+In order to receive this license, you must agree to its
+rules.  The rules of this license are both obligations
+under that agreement and conditions to your license.
+You must not do anything with this software that triggers
+a rule that you cannot or will not follow.
+
+## Copyright
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe that contributor's
+copyright in it.
+
+## Notices
+
+You must ensure that everyone who gets a copy of
+any part of this software from you, with or without
+changes, also gets the text of this license or a link to
+<https://blueoakcouncil.org/license/1.0.0>.
+
+## Excuse
+
+If anyone notifies you in writing that you have not
+complied with [Notices](#notices), you can keep your
+license by taking all practical steps to comply within 30
+days after the notice.  If you do not do so, your license
+ends immediately.
+
+## Patent
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe any patent claims
+they can license or become able to license.
+
+## Reliability
+
+No contributor can revoke this license.
+
+## No Liability
+
+***As far as the law allows, this software comes as is,
+without any warranty or condition, and no contributor
+will be liable to anyone for any damages related to this
+software or this license, under any kind of legal claim.***
+```
+
+- `glob@14.0.6` — 包内未附带独立版权行（许可声明见其 `package.json`）
+
+适用组件：`minimatch@11.0.8`
+
+（本组正文，来自 `minimatch@11.0.8`）
+```
+# Blue Oak Model License
+
+Version 1.0.0
+
+## Purpose
+
+This license gives everyone as much permission to work with
+this software as possible, while protecting contributors
+from liability.
+
+## Acceptance
+
+In order to receive this license, you must agree to its
+rules. The rules of this license are both obligations
+under that agreement and conditions to your license.
+You must not do anything with this software that triggers
+a rule that you cannot or will not follow.
+
+## Copyright
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe that contributor's
+copyright in it.
+
+## Notices
+
+You must ensure that everyone who gets a copy of
+any part of this software from you, with or without
+changes, also gets the text of this license or a link to
+<https://blueoakcouncil.org/license/1.0.0>.
+
+## Excuse
+
+If anyone notifies you in writing that you have not
+complied with [Notices](#notices), you can keep your
+license by taking all practical steps to comply within 30
+days after the notice. If you do not do so, your license
+ends immediately.
+
+## Patent
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe any patent claims
+they can license or become able to license.
+
+## Reliability
+
+No contributor can revoke this license.
+
+## No Liability
+
+**_As far as the law allows, this software comes as is,
+without any warranty or condition, and no contributor
+will be liable to anyone for any damages related to this
+software or this license, under any kind of legal claim._**
+```
+
+- `minimatch@11.0.8` — 包内未附带独立版权行（许可声明见其 `package.json`）
 
 ## ISC
 
@@ -432,9 +607,9 @@ IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 - `graceful-fs@4.2.11` — Copyright (c) 2011-2022 Isaac Z. Schlueter, Ben Noordhuis, and Contributors
 - `semver@7.7.4` — Copyright (c) Isaac Z. Schlueter and Contributors
 
-适用组件：`lucide-react@1.45.0`
+适用组件：`lucide-react@1.81.0`
 
-（本组正文，来自 `lucide-react@1.45.0`）
+（本组正文，来自 `lucide-react@1.81.0`）
 ```
 ISC License
 
@@ -481,7 +656,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-- `lucide-react@1.45.0` — Copyright (c) 2026 Lucide Icons and Contributors
+- `lucide-react@1.81.0` — Copyright (c) 2026 Lucide Icons and Contributors
 
 ## Python-2.0
 
