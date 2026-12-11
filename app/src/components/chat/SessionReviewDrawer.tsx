@@ -37,11 +37,13 @@ export default function SessionReviewDrawer({
   isOpen,
   onClose,
   summary,
+  embedded = false,
 }: {
   sessionId: number | null
   isOpen: boolean
   onClose: () => void
   summary: SessionReviewSummary
+  embedded?: boolean
 }) {
   const setCheckpointsOpen = useStore((s) => s.setCheckpointsOpen)
 
@@ -75,6 +77,7 @@ export default function SessionReviewDrawer({
   const isCommittedForCurrentChanges = Boolean(committedHash && committedFingerprint === changesFingerprint)
 
   useEffect(() => {
+    if (embedded) return
     if (!isOpen) {
       if (prevActiveElementRef.current && typeof prevActiveElementRef.current.focus === 'function') {
         prevActiveElementRef.current.focus()
@@ -123,7 +126,7 @@ export default function SessionReviewDrawer({
       clearTimeout(timer)
       window.removeEventListener('keydown', onKeyDown)
     }
-  }, [isOpen, onClose])
+  }, [isOpen, onClose, embedded])
 
   useEffect(() => {
     setCommittedHash(null)
@@ -252,62 +255,10 @@ export default function SessionReviewDrawer({
 
   if (!isOpen) return null
 
-  return createPortal(
-    <div className="fixed inset-0 z-[110] flex justify-end">
-      <div
-        className="absolute inset-0 bg-black/15 backdrop-fade-plain"
-        onClick={onClose}
-        aria-hidden="true"
-      />
-      <aside
-        ref={drawerRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal="true"
-        aria-label={t('chat.review_title')}
-        className="relative w-[480px] max-w-[94vw] h-full flex flex-col shadow-2xl drawer-slide-in"
-        style={{
-          backgroundColor: 'var(--bg-primary)',
-          borderInlineStart: '1px solid var(--border)',
-        }}
-      >
-        {/* Header */}
-        <div
-          className="h-12 flex items-center gap-2 px-3.5 shrink-0 wco-pr app-drag"
-          style={{ borderBottom: '1px solid var(--border)' }}
-        >
-          <FileDiff size={15} style={{ color: 'var(--accent)' }} className="shrink-0" />
-          <span className="text-sm font-semibold tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>
-            {t('chat.review_title')}
-          </span>
-
-          <button
-            type="button"
-            onClick={() => {
-              onClose()
-              setCheckpointsOpen(true)
-            }}
-            className="ms-auto flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[11px] hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer app-no-drag shrink-0"
-            style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-            title={t('hud.open_outputs')}
-          >
-            <History size={11} />
-            <span>{t('chat.review_checkpoints_btn')}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-1.5 rounded-[6px] hover:bg-[var(--bg-secondary)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] app-no-drag shrink-0"
-            title={t('common.close')}
-            aria-label={t('common.close')}
-          >
-            <X size={14} />
-          </button>
-        </div>
-
-        {/* Subheader: Metrics + Search + Commit */}
-        {summary.fileCount > 0 && (
+  const reviewBody = (
+    <>
+      {/* Subheader: Metrics + Search + Commit */}
+      {summary.fileCount > 0 && (
           <div className="p-3 space-y-2.5 shrink-0" style={{ borderBottom: '1px solid var(--border)', backgroundColor: 'var(--bg-secondary)' }}>
             <div className="flex items-center justify-between gap-2 text-[11px] font-mono tabular-nums">
               <span style={{ color: 'var(--text-secondary)' }}>
@@ -565,7 +516,91 @@ export default function SessionReviewDrawer({
           })
         )}
       </div>
-    </aside>
+    </>
+  )
+
+  if (embedded) {
+    return (
+      <div className="flex-1 flex flex-col min-h-0 h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
+        <div
+          className="h-9 flex items-center justify-between gap-2 px-3 shrink-0 border-b"
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
+        >
+          <span className="text-[11px] font-medium truncate" style={{ color: 'var(--text-secondary)' }}>
+            {t('chat.review_title')}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCheckpointsOpen(true)}
+            className="flex items-center gap-1 px-2 py-0.5 rounded-[5px] border text-[11px] hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer shrink-0"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
+            title={t('hud.open_outputs')}
+          >
+            <History size={11} />
+            <span>{t('chat.review_checkpoints_btn')}</span>
+          </button>
+        </div>
+        {reviewBody}
+      </div>
+    )
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-[110] flex justify-end">
+      <div
+        className="absolute inset-0 bg-black/15 backdrop-fade-plain"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <aside
+        ref={drawerRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={t('chat.review_title')}
+        className="relative w-[480px] max-w-[94vw] h-full flex flex-col shadow-2xl drawer-slide-in"
+        style={{
+          backgroundColor: 'var(--bg-primary)',
+          borderInlineStart: '1px solid var(--border)',
+        }}
+      >
+        {/* Header */}
+        <div
+          className="h-12 flex items-center gap-2 px-3.5 shrink-0 wco-pr app-drag"
+          style={{ borderBottom: '1px solid var(--border)' }}
+        >
+          <FileDiff size={15} style={{ color: 'var(--accent)' }} className="shrink-0" />
+          <span className="text-sm font-semibold tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>
+            {t('chat.review_title')}
+          </span>
+
+          <button
+            type="button"
+            onClick={() => {
+              onClose()
+              setCheckpointsOpen(true)
+            }}
+            className="ms-auto flex items-center gap-1 px-2 py-1 rounded-[6px] border text-[11px] hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer app-no-drag shrink-0"
+            style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+            title={t('hud.open_outputs')}
+          >
+            <History size={11} />
+            <span>{t('chat.review_checkpoints_btn')}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-[6px] hover:bg-[var(--bg-secondary)] active:scale-[0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer text-[var(--text-muted)] hover:text-[var(--text-primary)] app-no-drag shrink-0"
+            title={t('common.close')}
+            aria-label={t('common.close')}
+          >
+            <X size={14} />
+          </button>
+        </div>
+
+        {reviewBody}
+      </aside>
     </div>,
     document.body
   )

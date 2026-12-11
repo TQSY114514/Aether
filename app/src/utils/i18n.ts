@@ -1762,7 +1762,18 @@ const translations: Record<string, Record<string, string>> = {
     "filetree.parent_dir": "Parent directory",
     "filetree.go_placeholder": "Jump to path...",
     "filetree.open_file": "Open File",
-    "tool.open_file": "Open file or folder"
+    "tool.open_file": "Open file or folder",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "zh-CN": {
     "common.browse": "浏览...",
@@ -3435,7 +3446,18 @@ const translations: Record<string, Record<string, string>> = {
     "filetree.parent_dir": "上级目录",
     "filetree.go_placeholder": "输入路径跳转…",
     "filetree.open_file": "打开文件",
-    "tool.open_file": "打开文件/目录"
+    "tool.open_file": "打开文件/目录",
+    "sidebar.group_by_time": "按时间分组",
+    "sidebar.group_by_workspace": "按工作区分组",
+    "sidebar.no_workspace": "无工作区",
+    "sidebar.resize_hint": "拖拽调整宽度，双击重置",
+    "sidebar.nav.toggle": "切换侧边栏",
+    "inspector.title": "工作台面板",
+    "inspector.toggle": "切换工作台面板",
+    "inspector.tab.files": "文件",
+    "inspector.tab.changes": "变更",
+    "inspector.tab.timeline": "时间线",
+    "inspector.empty_session": "开始或选择一个对话以查看会话活动"
   },
   "es": {
     "app.name": "Aether",
@@ -4670,7 +4692,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "ja": {
     "app.name": "Aether",
@@ -5905,7 +5938,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "自動（プロジェクトの SOUL.md があれば使用）",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "zh-WEN": {
     "app.name": "Aether",
@@ -7156,7 +7200,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "雙器並較 (Split Run)",
     "persona.save_failed": "存人設未果",
     "persona.default_auto": "自動（有 SOUL.md 則從之）",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "fr": {
     "app.name": "Aether",
@@ -8391,7 +8446,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "de": {
     "app.name": "Aether",
@@ -9626,7 +9692,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "pt": {
     "app.name": "Aether",
@@ -10861,7 +10938,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "ru": {
     "app.name": "Aether",
@@ -12096,7 +12184,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "zh-TW": {
     "agent.ask": "詢問 — 危險操作前確認",
@@ -13771,7 +13870,18 @@ const translations: Record<string, Record<string, string>> = {
     "onboarding.mode.plan.title": "Plan (唯讀規劃模式)",
     "onboarding.mode.plan.desc": "允許程式碼檢索、唯讀 Git 與子代理探路；嚴格攔截檔案修改與變更命令，輸出結構化方案。",
     "onboarding.mode.act.title": "Act (預設行動模式)",
-    "onboarding.mode.act.desc": "常規讀寫編輯（含寫前自動快照與一鍵 Diff 回滾）及常規測試命令自動執行；僅對敏感憑證與高危 Shell 彈窗攔截。"
+    "onboarding.mode.act.desc": "常規讀寫編輯（含寫前自動快照與一鍵 Diff 回滾）及常規測試命令自動執行；僅對敏感憑證與高危 Shell 彈窗攔截。",
+    "sidebar.group_by_time": "依時間分組",
+    "sidebar.group_by_workspace": "依工作區分組",
+    "sidebar.no_workspace": "無工作區",
+    "sidebar.resize_hint": "拖曳調整寬度，雙擊重置",
+    "sidebar.nav.toggle": "切換側邊欄",
+    "inspector.title": "工作台面板",
+    "inspector.toggle": "切換工作台面板",
+    "inspector.tab.files": "檔案",
+    "inspector.tab.changes": "變更",
+    "inspector.tab.timeline": "時間線",
+    "inspector.empty_session": "開始或選擇一個對話以查看工作階段活動"
   },
   "ar": {
     "app.name": "Aether",
@@ -15006,7 +15116,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "uk": {
     "app.name": "Aether",
@@ -16241,7 +16362,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "ko": {
     "app.name": "Aether",
@@ -17476,7 +17608,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   },
   "hi": {
     "app.name": "Aether",
@@ -18711,7 +18854,18 @@ const translations: Record<string, Record<string, string>> = {
     "chat.split_run.label": "Split Run",
     "persona.save_failed": "Failed to save persona",
     "persona.default_auto": "Auto (use project SOUL.md if present)",
-    "arena.no_result_error": "No response returned from model (check model and provider configuration)"
+    "arena.no_result_error": "No response returned from model (check model and provider configuration)",
+    "sidebar.group_by_time": "Group by time",
+    "sidebar.group_by_workspace": "Group by workspace",
+    "sidebar.no_workspace": "No workspace",
+    "sidebar.resize_hint": "Drag to resize, double-click to reset",
+    "sidebar.nav.toggle": "Toggle sidebar",
+    "inspector.title": "Workspace panel",
+    "inspector.toggle": "Toggle workspace panel",
+    "inspector.tab.files": "Files",
+    "inspector.tab.changes": "Changes",
+    "inspector.tab.timeline": "Timeline",
+    "inspector.empty_session": "Start or select a conversation to inspect session activity"
   }
 }
 

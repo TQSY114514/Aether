@@ -14,7 +14,6 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import ArenaResultsDeck from '@/components/arena/ArenaResultsDeck'
 import ThinkingBlock from './ThinkingBlock'
 import ToolCallBlock from './ToolCallBlock'
-import AgentRunTimeline from './AgentRunTimeline'
 import AgentTimeline from './AgentTimeline'
 import SubagentDeck, { type SubagentItem } from './SubagentDeck'
 
@@ -560,7 +559,6 @@ export default function ChatWindow() {
       .map((m) => m.id)
   }, [messages, debouncedQuery])
   const [matchIdx, setMatchIdx] = useState(0)
-  const [showTimeline, setShowTimeline] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const searchInputRef = useRef<HTMLInputElement>(null)
   const matchCount = matchIds.length
@@ -597,7 +595,6 @@ export default function ChatWindow() {
         return next
       })
     }
-    const onToggleTimeline = () => setShowTimeline((prev) => !prev)
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
         e.preventDefault()
@@ -628,12 +625,10 @@ export default function ChatWindow() {
       }
     }
     window.addEventListener('aether:toggle-chat-search', onToggleSearch)
-    window.addEventListener('aether:toggle-run-timeline', onToggleTimeline)
     window.addEventListener('aether:jump-to-message', onJumpToMessage)
     window.addEventListener('keydown', onKeyDown)
     return () => {
       window.removeEventListener('aether:toggle-chat-search', onToggleSearch)
-      window.removeEventListener('aether:toggle-run-timeline', onToggleTimeline)
       window.removeEventListener('aether:jump-to-message', onJumpToMessage)
       window.removeEventListener('keydown', onKeyDown)
     }
@@ -901,14 +896,6 @@ export default function ChatWindow() {
       )}
 
       <MessageNav messages={messages} activeId={activeMsgId} scrollTo={scrollToMsg} scrollRef={scrollRef} />
-
-      {currentSessionId && (
-        <AgentRunTimeline
-          sessionId={currentSessionId}
-          isOpen={showTimeline}
-          onClose={() => setShowTimeline(false)}
-        />
-      )}
     </div>
   )
 }

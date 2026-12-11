@@ -2,6 +2,16 @@
 
 All notable changes to AetherAI are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Workbench Sidebar, Docked Right Inspector & Window State Persistence:**
+  - **Left Sidebar Upgrade:** Drag-resizable width (`200–420px`, double-click to reset), `Ctrl+B` shortcut, persisted open/width state, Time vs. Workspace grouping with collapsible headers (`sidebarGrouping.ts`), workspace/model metadata tags on session rows, and clickable status badges on the collapsed `44px` rail.
+  - **Docked Right Workbench Inspector (`Ctrl+Shift+B`):** Non-blocking side-by-side inspector panel docked below the titlebar header, mounting the workspace `FileTree` plus embedded `SessionReviewDrawer` (Changes) and `AgentRunTimeline` (Timeline) tabs, with drag-resizable width (`260–540px`).
+  - **Window Bounds & Theme-Matched Startup (`windowState.js`):** Persists window position, size, and maximized state in SQLite `settings` with multi-display visibility validation, and sets initial `BrowserWindow` `backgroundColor` and `titleBarOverlay` symbol color from the saved theme to avoid white flashes on launch.
+  - **Command Palette Shortcuts:** Added direct navigation entries for `models`, `memory`, `skills`, sidebar toggle, and workspace panel toggle (`Ctrl+K`).
+
 ## [1.2.1] - 2026-11-29
 
 ### Fixed & Hardened

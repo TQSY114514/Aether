@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import {
   History,
@@ -65,10 +65,12 @@ export default function AgentRunTimeline({
   sessionId,
   isOpen,
   onClose,
+  embedded = false,
 }: {
   sessionId: number
   isOpen: boolean
   onClose: () => void
+  embedded?: boolean
 }) {
   const [logs, setLogs] = useState<AuditLogEntry[]>([])
   const [loading, setLoading] = useState(false)
@@ -76,6 +78,14 @@ export default function AgentRunTimeline({
   const [expandedTurns, setExpandedTurns] = useState<Record<number, boolean>>({})
   const [expandedDiffs, setExpandedDiffs] = useState<Record<string, boolean>>({})
   const { confirm } = useUI()
+  const fetchGenRef = useRef(0)
+  const sessionIdRef = useRef(sessionId)
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId
+    fetchGenRef.current++
+    setLogs([])
+  }, [sessionId])
 
   const handleRollback = async () => {
     const ok = await confirm({
@@ -104,18 +114,24 @@ export default function AgentRunTimeline({
 
   const fetchLogs = useCallback(async () => {
     if (!sessionId) return
+    const gen = ++fetchGenRef.current
+    const sid = sessionId
     setLoading(true)
     try {
-      const data = await window.electronAPI.agent.getAuditLog(sessionId, 40)
+      const data = await window.electronAPI.agent.getAuditLog(sid, 40)
+      if (fetchGenRef.current !== gen || sessionIdRef.current !== sid) return
       setLogs(Array.isArray(data) ? data : [])
       // Auto-expand latest turn
       if (Array.isArray(data) && data.length > 0) {
         setExpandedTurns((prev) => ({ ...prev, [data[0].id]: true }))
       }
     } catch {
+      if (fetchGenRef.current !== gen || sessionIdRef.current !== sid) return
       setLogs([])
     } finally {
-      setLoading(false)
+      if (fetchGenRef.current === gen && sessionIdRef.current === sid) {
+        setLoading(false)
+      }
     }
   }, [sessionId])
 
@@ -126,12 +142,13 @@ export default function AgentRunTimeline({
   }, [isOpen, fetchLogs])
 
   useEffect(() => {
+    if (embedded) return
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && isOpen) onClose()
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [isOpen, onClose])
+  }, [isOpen, onClose, embedded])
 
   if (!isOpen) return null
 
@@ -143,102 +160,17 @@ export default function AgentRunTimeline({
     setExpandedDiffs((prev) => ({ ...prev, [key]: !prev[key] }))
   }
 
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6 lg:p-8 animate-fade-in">
-      {/* Backdrop — covers the entire screen including sidebar */}
-      <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-xs transition-opacity duration-200"
-        onClick={onClose}
-      />
-
-      {/* Centered Floating Window */}
-      <div
-        className="relative w-full max-w-3xl h-[82vh] max-h-[820px] rounded-xl border shadow-2xl flex flex-col overflow-hidden animate-spring-up"
-        style={{
-          backgroundColor: 'var(--bg-primary)',
-          borderColor: 'var(--border)',
-          boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.35)',
-        }}
-      >
-        {/* Header: Title on Left, Actions + Close on Right */}
-        <div
-          className="h-12 flex items-center justify-between px-4 border-b shrink-0"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
-        >
-          <div className="flex items-center gap-2.5 truncate">
-            <History size={15} style={{ color: 'var(--accent)' }} className="shrink-0" />
-            <h2 className="text-[13px] font-semibold tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>
-              {t('agent.timeline.title')}
-            </h2>
-            <span
-              className="text-[10px] px-2 py-0.5 rounded-full font-mono tabular-nums shrink-0 border"
-              style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
-            >
-              {logs.length} 轮
-            </span>
-          </div>
-
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                onClose()
-                useStore.getState().setCheckpointsOpen(true)
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
-              title={t('checkpoints.title', '打开文件检查点时光机')}
-            >
-              <Clock size={11} style={{ color: 'var(--accent)' }} />
-              <span>{t('checkpoints.title', '检查点时光机')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleRollback}
-              disabled={rollingBack || loading}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 transition-colors cursor-pointer"
-              style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}
-              title={t('agent.timeline.rollback', '撤销上次修改')}
-            >
-              <RotateCcw size={11} className={rollingBack ? 'animate-spin' : ''} />
-              <span>{t('agent.timeline.rollback', '撤销上次变更')}</span>
-            </button>
-            <button
-              type="button"
-              onClick={fetchLogs}
-              disabled={loading}
-              className="p-1.5 rounded-md border hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-              title="Refresh timeline"
-            >
-              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
-            </button>
-            <div className="h-4 w-px bg-[var(--border)] shrink-0 mx-0.5" />
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer shrink-0"
-              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-              title="关闭运行轨迹 (Esc)"
-              aria-label="关闭运行轨迹"
-            >
-              <X size={13} />
-              <kbd className="text-[10px] font-mono px-1 py-0.2 rounded bg-[var(--bg-primary)] border text-[var(--text-muted)]" style={{ borderColor: 'var(--border)' }}>Esc</kbd>
-            </button>
-          </div>
+  const timelineList = (
+    <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      {logs.length === 0 ? (
+        <div className="h-64 flex flex-col items-center justify-center text-center p-6">
+          <History size={28} className="mb-2 opacity-30" style={{ color: 'var(--text-muted)' }} />
+          <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
+            {t('agent.timeline.empty')}
+          </p>
         </div>
-
-        {/* Content list */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-3">
-          {logs.length === 0 ? (
-            <div className="h-64 flex flex-col items-center justify-center text-center p-6">
-              <History size={28} className="mb-2 opacity-30" style={{ color: 'var(--text-muted)' }} />
-              <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
-                {t('agent.timeline.empty')}
-              </p>
-            </div>
-          ) : (
-            logs.map((log) => {
+      ) : (
+        logs.map((log) => {
               const payload = log.payload || {}
               const toolCalls = payload.toolCalls || []
               const isExpanded = !!expandedTurns[log.id]
@@ -439,9 +371,151 @@ export default function AgentRunTimeline({
                   )}
                 </div>
               )
-            })
-          )}
+          })
+      )}
+    </div>
+  )
+
+  if (embedded) {
+    return (
+      <div className="flex-1 flex flex-col min-h-0 h-full overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
+        <div
+          className="h-9 flex items-center justify-between gap-1.5 px-3 border-b shrink-0"
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
+        >
+          <span
+            className="text-[10px] px-2 py-0.5 rounded-full font-mono tabular-nums shrink-0 border"
+            style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+          >
+            {logs.length} 轮
+          </span>
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              onClick={() => useStore.getState().setCheckpointsOpen(true)}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-[5px] border text-[11px] font-medium hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
+              title={t('checkpoints.title', '打开文件检查点时光机')}
+            >
+              <Clock size={11} style={{ color: 'var(--accent)' }} />
+              <span>{t('chat.review_checkpoints_btn')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRollback}
+              disabled={rollingBack || loading}
+              className="flex items-center gap-1 px-2 py-0.5 rounded-[5px] border text-[11px] font-medium hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--warning)', color: 'var(--warning)', backgroundColor: 'var(--bg-primary)' }}
+              title={t('agent.timeline.rollback', '撤销上次修改')}
+            >
+              <RotateCcw size={11} className={rollingBack ? 'animate-spin' : ''} />
+              <span>{t('common.rollback', '撤销')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={fetchLogs}
+              disabled={loading}
+              className="p-1 rounded-[5px] border hover:bg-[var(--content-bg)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
+              title={t('filetree.refresh', '刷新')}
+              aria-label={t('filetree.refresh', '刷新')}
+            >
+              <RefreshCw size={12} className={loading ? 'animate-spin' : ''} />
+            </button>
+          </div>
         </div>
+        {timelineList}
+      </div>
+    )
+  }
+
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6 lg:p-8 animate-fade-in">
+      {/* Backdrop — covers the entire screen including sidebar */}
+      <div
+        className="absolute inset-0 bg-black/60 backdrop-blur-xs transition-opacity duration-200"
+        onClick={onClose}
+      />
+
+      {/* Centered Floating Window */}
+      <div
+        className="relative w-full max-w-3xl h-[82vh] max-h-[820px] rounded-xl border shadow-2xl flex flex-col overflow-hidden animate-spring-up"
+        style={{
+          backgroundColor: 'var(--bg-primary)',
+          borderColor: 'var(--border)',
+          boxShadow: '0 24px 48px -12px rgba(0, 0, 0, 0.35)',
+        }}
+      >
+        {/* Header: Title on Left, Actions + Close on Right */}
+        <div
+          className="h-12 flex items-center justify-between px-4 border-b shrink-0"
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
+        >
+          <div className="flex items-center gap-2.5 truncate">
+            <History size={15} style={{ color: 'var(--accent)' }} className="shrink-0" />
+            <h2 className="text-[13px] font-semibold tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>
+              {t('agent.timeline.title')}
+            </h2>
+            <span
+              className="text-[10px] px-2 py-0.5 rounded-full font-mono tabular-nums shrink-0 border"
+              style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+            >
+              {logs.length} 轮
+            </span>
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onClose()
+                useStore.getState().setCheckpointsOpen(true)
+              }}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
+              title={t('checkpoints.title', '打开文件检查点时光机')}
+            >
+              <Clock size={11} style={{ color: 'var(--accent)' }} />
+              <span>{t('checkpoints.title', '检查点时光机')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRollback}
+              disabled={rollingBack || loading}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-[11px] font-medium hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}
+              title={t('agent.timeline.rollback', '撤销上次修改')}
+            >
+              <RotateCcw size={11} className={rollingBack ? 'animate-spin' : ''} />
+              <span>{t('agent.timeline.rollback', '撤销上次变更')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={fetchLogs}
+              disabled={loading}
+              className="p-1.5 rounded-md border hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+              title="Refresh timeline"
+            >
+              <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
+            </button>
+            <div className="h-4 w-px bg-[var(--border)] shrink-0 mx-0.5" />
+            <button
+              type="button"
+              onClick={onClose}
+              className="flex items-center gap-1 px-2 py-1 rounded-md border text-[11px] font-medium hover:bg-[var(--bg-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer shrink-0"
+              style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+              title="关闭运行轨迹 (Esc)"
+              aria-label="关闭运行轨迹"
+            >
+              <X size={13} />
+              <kbd className="text-[10px] font-mono px-1 py-0.2 rounded bg-[var(--bg-primary)] border text-[var(--text-muted)]" style={{ borderColor: 'var(--border)' }}>Esc</kbd>
+            </button>
+          </div>
+        </div>
+
+        {/* Content list */}
+        {timelineList}
       </div>
     </div>,
     document.body

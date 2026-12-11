@@ -1528,7 +1528,6 @@
   "persona.save_failed": "Failed to save persona",
   "persona.default_auto": "Auto (use project SOUL.md if present)",
   "arena.no_result_error": "No response returned from model (check model and provider configuration)",
-  "arena.no_result_error": "No response returned from model (check model and provider configuration)",
   "timeline.working": "Working",
   "timeline.worked_for": "Worked for {0}",
   "timeline.activity": "Activity",
@@ -1670,5 +1669,16 @@
   "filetree.parent_dir": "Parent directory",
   "filetree.go_placeholder": "Jump to path...",
   "filetree.open_file": "Open File",
-  "tool.open_file": "Open file or folder"
+  "tool.open_file": "Open file or folder",
+  "sidebar.group_by_time": "Group by time",
+  "sidebar.group_by_workspace": "Group by workspace",
+  "sidebar.no_workspace": "No workspace",
+  "sidebar.resize_hint": "Drag to resize, double-click to reset",
+  "sidebar.nav.toggle": "Toggle sidebar",
+  "inspector.title": "Workspace panel",
+  "inspector.toggle": "Toggle workspace panel",
+  "inspector.tab.files": "Files",
+  "inspector.tab.changes": "Changes",
+  "inspector.tab.timeline": "Timeline",
+  "inspector.empty_session": "Start or select a conversation to inspect session activity"
 }

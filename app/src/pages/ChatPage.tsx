@@ -6,10 +6,11 @@ import ContextBar from '@/components/chat/ContextBar'
 import EmptyState from '@/components/chat/EmptyState'
 import Tooltip from '@/components/Tooltip'
 import HoverMarquee from '@/components/ui/HoverMarquee'
-import { Search, History, FileDiff, Swords } from 'lucide-react'
+import { Search, History, FileDiff, Swords, PanelRight } from 'lucide-react'
 import { t } from '@/utils/i18n'
-import SessionReviewDrawer, { aggregateSessionFileChanges } from '@/components/chat/SessionReviewDrawer'
+import { aggregateSessionFileChanges } from '@/components/chat/SessionReviewDrawer'
 import CwdNavigator from '@/components/chat/CwdNavigator'
+import WorkbenchInspector from '@/components/sidebar/WorkbenchInspector'
 
 // Trust badge dot color
 const TRUST_DOT: Record<string, string> = {
@@ -38,16 +39,16 @@ export default function ChatPage() {
   const isStreaming = useStore((s) => Boolean(s.currentSessionId && s.streamingBySession[s.currentSessionId]))
   const messages = useStore((s) => s.messages)
   const fileSummariesByMessage = useStore((s) => s.fileSummariesByMessage)
-  const [showReview, setShowReview] = useState(false)
+  const inspectorOpen = useStore((s) => s.inspectorOpen)
+  const inspectorTab = useStore((s) => s.inspectorTab)
+  const openInspector = useStore((s) => s.openInspector)
+  const setInspectorOpen = useStore((s) => s.setInspectorOpen)
+  const toggleInspector = useStore((s) => s.toggleInspector)
 
   const reviewSummary = useMemo(
     () => aggregateSessionFileChanges(messages, fileSummariesByMessage),
     [messages, fileSummariesByMessage]
   )
-
-  useEffect(() => {
-    setShowReview(false)
-  }, [currentSessionId])
   const chatMode = useStore((s) => s.chatMode)
   const setChatMode = useStore((s) => s.setChatMode)
   const arenaModelIds = useStore((s) => s.arenaModelIds)
@@ -220,24 +221,27 @@ export default function ChatPage() {
         <Tooltip text={t('chat.review_tooltip')}>
           <button
             type="button"
-            onClick={() => setShowReview((v) => !v)}
+            onClick={() => {
+              if (inspectorOpen && inspectorTab === 'changes') setInspectorOpen(false)
+              else openInspector('changes')
+            }}
             className="h-7 flex items-center gap-1.5 px-2.5 rounded-[6px] border text-[11px] font-medium transition-colors active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer select-none animate-fade-in"
             style={{
-              borderColor: showReview ? 'var(--accent)' : 'var(--border)',
-              backgroundColor: showReview ? 'var(--accent)' : 'var(--bg-secondary)',
-              color: showReview ? 'var(--accent-fg)' : 'var(--text-primary)',
+              borderColor: inspectorOpen && inspectorTab === 'changes' ? 'var(--accent)' : 'var(--border)',
+              backgroundColor: inspectorOpen && inspectorTab === 'changes' ? 'var(--accent)' : 'var(--bg-secondary)',
+              color: inspectorOpen && inspectorTab === 'changes' ? 'var(--accent-fg)' : 'var(--text-primary)',
             }}
             aria-label={t('chat.review_tooltip')}
-            aria-expanded={showReview}
+            aria-expanded={inspectorOpen && inspectorTab === 'changes'}
           >
-            <FileDiff size={12} className="shrink-0" style={{ color: showReview ? 'currentColor' : 'var(--accent)' }} />
+            <FileDiff size={12} className="shrink-0" style={{ color: inspectorOpen && inspectorTab === 'changes' ? 'currentColor' : 'var(--accent)' }} />
             <span>{t(reviewSummary.fileCount === 1 ? 'chat.review_file_count_one' : 'chat.review_file_count_many', reviewSummary.fileCount)}</span>
             <span className="flex items-center gap-1 font-mono text-[10.5px] font-semibold tabular-nums ms-0.5">
               {reviewSummary.totalAdded > 0 && (
-                <span style={{ color: showReview ? 'currentColor' : 'var(--success)' }}>+{reviewSummary.totalAdded}</span>
+                <span style={{ color: inspectorOpen && inspectorTab === 'changes' ? 'currentColor' : 'var(--success)' }}>+{reviewSummary.totalAdded}</span>
               )}
               {reviewSummary.totalRemoved > 0 && (
-                <span style={{ color: showReview ? 'currentColor' : 'var(--error)' }}>-{reviewSummary.totalRemoved}</span>
+                <span style={{ color: inspectorOpen && inspectorTab === 'changes' ? 'currentColor' : 'var(--error)' }}>-{reviewSummary.totalRemoved}</span>
               )}
             </span>
           </button>
@@ -302,16 +306,41 @@ export default function ChatPage() {
           <Tooltip text={t('agent.timeline.view_toggle', '运行时间线')}>
             <button
               type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent('aether:toggle-run-timeline'))}
-              className="h-7 w-7 flex items-center justify-center rounded-[6px] border text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
+              onClick={() => {
+                if (inspectorOpen && inspectorTab === 'timeline') setInspectorOpen(false)
+                else openInspector('timeline')
+              }}
+              className="h-7 w-7 flex items-center justify-center rounded-[6px] border hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+              style={
+                inspectorOpen && inspectorTab === 'timeline'
+                  ? { borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }
+                  : { borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)', color: 'var(--text-secondary)' }
+              }
+              aria-pressed={inspectorOpen && inspectorTab === 'timeline'}
               aria-label={t('agent.timeline.view_toggle', '运行时间线')}
             >
-              <History size={12} style={{ color: 'var(--accent)' }} />
+              <History size={12} style={{ color: inspectorOpen && inspectorTab === 'timeline' ? 'currentColor' : 'var(--accent)' }} />
             </button>
           </Tooltip>
         </>
       )}
+
+      <Tooltip text={`${t('inspector.toggle', '切换工作台面板')} (Ctrl+Shift+B)`}>
+        <button
+          type="button"
+          onClick={toggleInspector}
+          className="h-7 w-7 flex items-center justify-center rounded-[6px] border hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+          style={
+            inspectorOpen
+              ? { borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }
+              : { borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)', color: 'var(--text-secondary)' }
+          }
+          aria-pressed={inspectorOpen}
+          aria-label={t('inspector.toggle', '切换工作台面板')}
+        >
+          <PanelRight size={12} />
+        </button>
+      </Tooltip>
     </div>
   )
 
@@ -325,13 +354,22 @@ export default function ChatPage() {
           </div>
           {renderHeaderControls()}
         </div>
-        <div className="flex-1 min-h-0 flex flex-col overflow-y-auto scroll-bounce px-4 pt-6 pb-4 relative z-[1]">
-          <div className="my-auto w-full max-w-3xl mx-auto flex flex-col items-center">
-            <EmptyState />
+        <div className="flex-1 flex min-h-0 min-w-0 relative overflow-hidden">
+          <div className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden">
+            <div className="flex-1 min-h-0 flex flex-col overflow-y-auto scroll-bounce px-4 pt-6 pb-4 relative z-[1]">
+              <div className="my-auto w-full max-w-3xl mx-auto flex flex-col items-center">
+                <EmptyState />
+              </div>
+            </div>
+            <div className="relative z-[2]">
+              <ChatInput />
+            </div>
           </div>
-        </div>
-        <div className="relative z-[2]">
-          <ChatInput />
+          <WorkbenchInspector
+            sessionId={currentSessionId}
+            activeCwd={activeCwd}
+            reviewSummary={reviewSummary}
+          />
         </div>
       </div>
     )
@@ -356,17 +394,20 @@ export default function ChatPage() {
         {renderHeaderControls()}
       </div>
 
-      <ContextBar />
-      <ChatWindow />
-      <div className="relative z-20">
-        <ChatInput />
+      <div className="flex-1 flex min-h-0 min-w-0 relative overflow-hidden">
+        <div className="flex-1 flex flex-col min-w-0 min-h-0 relative overflow-hidden">
+          <ContextBar />
+          <ChatWindow />
+          <div className="relative z-20">
+            <ChatInput />
+          </div>
+        </div>
+        <WorkbenchInspector
+          sessionId={currentSessionId}
+          activeCwd={activeCwd}
+          reviewSummary={reviewSummary}
+        />
       </div>
-      <SessionReviewDrawer
-        sessionId={currentSessionId}
-        isOpen={showReview}
-        onClose={() => setShowReview(false)}
-        summary={reviewSummary}
-      />
     </div>
   )
 }

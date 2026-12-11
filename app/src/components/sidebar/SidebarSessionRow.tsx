@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import { MessageSquare, Trash2, Pin, Loader2 } from 'lucide-react'
+import { MessageSquare, Trash2, Pin, Loader2, Folder } from 'lucide-react'
 import type { Session } from '@/types'
 import { t } from '@/utils/i18n'
 import HoverMarquee from '@/components/ui/HoverMarquee'
@@ -14,6 +14,8 @@ interface SidebarSessionRowProps {
   renameValue: string
   timeLabel: string
   previewText: string
+  workspaceLabel?: string
+  modelLabel?: string
   onSelect: () => void
   onStartRename: () => void
   onRenameChange: (val: string) => void
@@ -34,6 +36,8 @@ function SidebarSessionRow({
   renameValue,
   timeLabel,
   previewText,
+  workspaceLabel,
+  modelLabel,
   onSelect,
   onStartRename,
   onRenameChange,
@@ -147,6 +151,29 @@ function SidebarSessionRow({
                 className="flex-1 min-w-0 text-[11px] leading-tight"
                 style={{ color: 'var(--text-muted)' }}
               />
+            </div>
+          )}
+          {(workspaceLabel || modelLabel) && (
+            <div className="flex items-center gap-1.5 mt-1 min-w-0">
+              {workspaceLabel && (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-mono min-w-0 truncate"
+                  style={{ color: 'var(--text-muted)' }}
+                  title={workspaceLabel}
+                >
+                  <Folder size={10} className="shrink-0 opacity-75" />
+                  <span className="truncate">{workspaceLabel}</span>
+                </span>
+              )}
+              {modelLabel && (
+                <span
+                  className="text-[9.5px] font-mono px-1 rounded-[4px] border truncate max-w-[110px] shrink-0 ms-auto"
+                  style={{ borderColor: 'var(--border)', color: 'var(--text-muted)', backgroundColor: 'var(--bg-primary)' }}
+                  title={modelLabel}
+                >
+                  {modelLabel}
+                </span>
+              )}
             </div>
           )}
         </div>

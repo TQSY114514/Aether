@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
-import { Search, MessageSquare, Cpu, Settings as SettingsIcon, Brain, Shield, Zap, FlaskConical } from 'lucide-react'
+import { Search, MessageSquare, Cpu, Settings as SettingsIcon, Brain, Shield, Zap, FlaskConical, PanelLeft, PanelRight, Blocks } from 'lucide-react'
 
 // ───────────────────────────────────────────────────────────────────────────
 // Global command palette (Ctrl+K). Fuzzy-search across sessions, models,
@@ -131,14 +131,33 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
 
   const commands = useMemo<Cmd[]>(() => {
     const cmds: Cmd[] = []
-    // Pages (3 primary workbench views)
+    // Pages (3 primary workbench views + direct settings domains)
     const pages: [string, string, typeof Search][] = [
       ['chat', t('sidebar.nav.chat', '对话'), MessageSquare],
       ['arena', t('sidebar.nav.arena', '竞技场'), FlaskConical],
+      ['models', t('sidebar.nav.models', '模型'), Cpu],
+      ['memory', t('sidebar.nav.memory', '记忆'), Brain],
+      ['skills', t('settings.tools.skills', '技能与扩展'), Blocks],
       ['settings', t('sidebar.nav.settings', '设置'), SettingsIcon],
     ]
     pages.forEach(([view, label, icon]) => {
       cmds.push({ id: `page-${view}`, label, group: t('cmd.group.navigate'), icon, run: () => { setCurrentView(view as any); onClose() } })
+    })
+    cmds.push({
+      id: 'toggle-sidebar',
+      label: t('sidebar.nav.toggle', '切换侧边栏'),
+      hint: 'Ctrl+B',
+      group: t('cmd.group.navigate'),
+      icon: PanelLeft,
+      run: () => { toggleSidebar(); onClose() },
+    })
+    cmds.push({
+      id: 'toggle-inspector',
+      label: t('inspector.toggle', '切换工作台面板'),
+      hint: 'Ctrl+Shift+B',
+      group: t('cmd.group.navigate'),
+      icon: PanelRight,
+      run: () => { setCurrentView('chat'); useStore.getState().toggleInspector(); onClose() },
     })
     // Agent modes (Plan / Act / YOLO)
     const modes: [string, string, typeof Brain][] = [
