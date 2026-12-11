@@ -56,7 +56,7 @@ describe('windowState', () => {
     expect(parsed.y).toBeUndefined()
   })
 
-  it('serializes bounds with rounding and min-size clamping', () => {
+  it('serializes bounds with rounding, min-size clamping, and omits missing coordinates', () => {
     const raw = serializeWindowBounds({ x: 10.6, y: 20.4, width: 800, height: 500 }, true)
     expect(JSON.parse(raw)).toEqual({
       x: 11,
@@ -65,5 +65,32 @@ describe('windowState', () => {
       height: 600,
       isMaximized: true,
     })
+
+    const noPos = serializeWindowBounds({ width: 1024, height: 768 }, false)
+    const parsedNoPos = JSON.parse(noPos)
+    expect(parsedNoPos).toEqual({ width: 1024, height: 768, isMaximized: false })
+    expect('x' in parsedNoPos).toBe(false)
+    expect('y' in parsedNoPos).toBe(false)
+  })
+
+  it('clamps oversized saved dimensions to display workArea and rejects unreachable titlebar y', () => {
+    const displays = [{ workArea: { x: 0, y: 0, width: 1280, height: 720 } }]
+    const oversized = parseSavedWindowBounds(
+      JSON.stringify({ x: 20, y: 10, width: 2400, height: 1400, isMaximized: false }),
+      displays
+    )
+    expect(oversized).toEqual({
+      x: 20,
+      y: 10,
+      width: 1280,
+      height: 720,
+      isMaximized: false,
+    })
+
+    const unreachable = parseSavedWindowBounds(
+      JSON.stringify({ x: 100, y: -120, width: 1000, height: 700, isMaximized: false }),
+      displays
+    )
+    expect(unreachable).toEqual({ width: 1000, height: 700, isMaximized: false })
   })
 })

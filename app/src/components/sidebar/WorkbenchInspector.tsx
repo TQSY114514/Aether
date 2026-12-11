@@ -23,6 +23,8 @@ export default function WorkbenchInspector({
   const inspectorOpen = useStore((s) => s.inspectorOpen)
   const inspectorTab = useStore((s) => s.inspectorTab)
   const inspectorWidth = useStore((s) => s.inspectorWidth)
+  const sidebarOpen = useStore((s) => s.sidebarOpen)
+  const sidebarWidth = useStore((s) => s.sidebarWidth)
   const setInspectorOpen = useStore((s) => s.setInspectorOpen)
   const setInspectorTab = useStore((s) => s.setInspectorTab)
   const setInspectorWidth = useStore((s) => s.setInspectorWidth)
@@ -78,8 +80,13 @@ export default function WorkbenchInspector({
     document.body.style.userSelect = 'none'
 
     const onMove = (ev: PointerEvent) => {
-      // Dragging left edge leftwards increases inspector width.
-      setInspectorWidth(startW + (startX - ev.clientX))
+      // Dragging left edge leftwards increases inspector width; preserve >= 360px for chat.
+      const st = useStore.getState()
+      const leftReserve = st.sidebarOpen ? st.sidebarWidth : 44
+      const maxForChat = typeof window !== 'undefined'
+        ? Math.max(220, window.innerWidth - leftReserve - 360)
+        : 540
+      setInspectorWidth(Math.min(startW + (startX - ev.clientX), maxForChat))
     }
     const cleanup = () => {
       setResizing(false)
@@ -116,7 +123,7 @@ export default function WorkbenchInspector({
       className={`relative h-full flex flex-col shrink-0 min-h-0 border-l ${resizing ? 'transition-none' : 'transition-[width] duration-150'}`}
       style={{
         width: inspectorWidth,
-        maxWidth: '48vw',
+        maxWidth: `max(220px, calc(100vw - ${sidebarOpen ? sidebarWidth : 44}px - 360px))`,
         backgroundColor: 'var(--bg-primary)',
         borderColor: 'var(--border)',
       }}

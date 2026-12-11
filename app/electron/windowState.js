@@ -33,21 +33,26 @@ function resolveInitialBackgroundColor(theme, shouldUseDarkColors = false) {
 
 /**
  * Check whether saved window bounds intersect at least one display workArea/bounds
- * with sufficient visible area so the window never opens off-screen.
+ * with sufficient visible area and reachable title bar so the window never opens off-screen.
  * @param {{ x: number, y: number, width: number, height: number }} win
  * @param {Array<{ workArea?: { x: number, y: number, width: number, height: number }, bounds?: { x: number, y: number, width: number, height: number } }>} displays
- * @returns {boolean}
+ * @returns {{ x: number, y: number, width: number, height: number } | null}
  */
-function isVisibleOnDisplays(win, displays) {
-  if (!Array.isArray(displays) || displays.length === 0) return true
+function fitBoundsToDisplay(win, displays) {
+  if (!Array.isArray(displays) || displays.length === 0) return win
   for (const d of displays) {
     const area = (d && (d.workArea || d.bounds)) || null
     if (!area) continue
-    const overlapW = Math.min(win.x + win.width, area.x + area.width) - Math.max(win.x, area.x)
-    const overlapH = Math.min(win.y + win.height, area.y + area.height) - Math.max(win.y, area.y)
-    if (overlapW >= 100 && overlapH >= 60) return true
+    const clampedW = Math.min(win.width, Math.max(MIN_WIDTH, Math.round(area.width)))
+    const clampedH = Math.min(win.height, Math.max(MIN_HEIGHT, Math.round(area.height)))
+    const overlapW = Math.min(win.x + clampedW, area.x + area.width) - Math.max(win.x, area.x)
+    const overlapH = Math.min(win.y + clampedH, area.y + area.height) - Math.max(win.y, area.y)
+    const titlebarReachable = win.y >= area.y - 20 && win.y <= area.y + area.height - 60
+    if (overlapW >= 100 && overlapH >= 60 && titlebarReachable) {
+      return { x: win.x, y: win.y, width: clampedW, height: clampedH }
+    }
   }
-  return false
+  return null
 }
 
 /**
@@ -57,7 +62,18 @@ function isVisibleOnDisplays(win, displays) {
  * @returns {{ x?: number, y?: number, width: number, height: number, isMaximized: boolean }}
  */
 function parseSavedWindowBounds(raw, displays = []) {
-  const fallback = { width: DEFAULT_WIDTH, height: DEFAULT_HEIGHT, isMaximized: false }
+  const primaryArea = Array.isArray(displays) && displays[0]
+    ? (displays[0].workArea || displays[0].bounds || null)
+    : null
+  const clampToArea = (w, h, area) => {
+    if (!area) return { width: w, height: h }
+    return {
+      width: Math.min(w, Math.max(MIN_WIDTH, Math.round(area.width))),
+      height: Math.min(h, Math.max(MIN_HEIGHT, Math.round(area.height))),
+    }
+  }
+  const fallbackSize = clampToArea(DEFAULT_WIDTH, DEFAULT_HEIGHT, primaryArea)
+  const fallback = { width: fallbackSize.width, height: fallbackSize.height, isMaximized: false }
   if (!raw || typeof raw !== 'string') return fallback
   let parsed = null
   try {
@@ -67,24 +83,30 @@ function parseSavedWindowBounds(raw, displays = []) {
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback
 
-  const width = Number.isFinite(parsed.width)
+  const rawWidth = Number.isFinite(parsed.width)
     ? Math.max(MIN_WIDTH, Math.round(parsed.width))
     : DEFAULT_WIDTH
-  const height = Number.isFinite(parsed.height)
+  const rawHeight = Number.isFinite(parsed.height)
     ? Math.max(MIN_HEIGHT, Math.round(parsed.height))
     : DEFAULT_HEIGHT
   const isMaximized = Boolean(parsed.isMaximized)
 
-  const out = { width, height, isMaximized }
   if (Number.isFinite(parsed.x) && Number.isFinite(parsed.y)) {
     const x = Math.round(parsed.x)
     const y = Math.round(parsed.y)
-    if (isVisibleOnDisplays({ x, y, width, height }, displays)) {
-      out.x = x
-      out.y = y
+    const fitted = fitBoundsToDisplay({ x, y, width: rawWidth, height: rawHeight }, displays)
+    if (fitted) {
+      return {
+        x: fitted.x,
+        y: fitted.y,
+        width: fitted.width,
+        height: fitted.height,
+        isMaximized,
+      }
     }
   }
-  return out
+  const clamped = clampToArea(rawWidth, rawHeight, primaryArea)
+  return { width: clamped.width, height: clamped.height, isMaximized }
 }
 
 /**
@@ -96,8 +118,8 @@ function parseSavedWindowBounds(raw, displays = []) {
 function serializeWindowBounds(bounds, isMaximized = false) {
   const b = bounds && typeof bounds === 'object' ? bounds : {}
   const payload = {
-    x: Number.isFinite(b.x) ? Math.round(b.x) : 0,
-    y: Number.isFinite(b.y) ? Math.round(b.y) : 0,
+    ...(Number.isFinite(b.x) ? { x: Math.round(b.x) } : {}),
+    ...(Number.isFinite(b.y) ? { y: Math.round(b.y) } : {}),
     width: Number.isFinite(b.width) ? Math.max(MIN_WIDTH, Math.round(b.width)) : DEFAULT_WIDTH,
     height: Number.isFinite(b.height) ? Math.max(MIN_HEIGHT, Math.round(b.height)) : DEFAULT_HEIGHT,
     isMaximized: Boolean(isMaximized),

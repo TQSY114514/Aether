@@ -121,7 +121,12 @@ export default function Sidebar() {
     document.body.style.userSelect = 'none'
 
     const onMove = (ev: PointerEvent) => {
-      setSidebarWidth(startW + (ev.clientX - startX))
+      const st = useStore.getState()
+      const maxForChat = typeof window !== 'undefined'
+        ? Math.max(200, window.innerWidth - (st.inspectorOpen ? st.inspectorWidth : 0) - 360)
+        : 420
+      const target = Math.min(startW + (ev.clientX - startX), maxForChat)
+      setSidebarWidth(target)
     }
     const cleanup = () => {
       setResizing(false)
@@ -351,6 +356,7 @@ export default function Sidebar() {
       className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]'}`}
       style={{
         width: sidebarOpen ? sidebarWidth : 44,
+        maxWidth: sidebarOpen ? 'calc(100vw - 360px)' : undefined,
         backgroundColor: 'var(--bg-secondary)',
         borderRight: '1px solid var(--border)',
       }}
@@ -601,7 +607,7 @@ export default function Sidebar() {
                       const isStreaming = streamingIdSet.has(session.id)
                       const sessionStatus = sessionStatusById[session.id] || null
                       const cfg = sessionConfigs[session.id]
-                      const rawCwd = session.cwd || cfg?.workspace || ''
+                      const rawCwd = cfg?.workspace || session.cwd || ''
                       const wsLabel = groupMode === 'time' ? workspaceLabelOf(rawCwd) : ''
                       const modelLabel = cfg?.modelId ? modelNameById[cfg.modelId] : ''
                       return (

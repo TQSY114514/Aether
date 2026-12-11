@@ -26,11 +26,12 @@ function makeSession(overrides: Partial<Session> & { id: number }): Session {
 }
 
 describe('sidebarGrouping', () => {
-  it('extracts workspace labels and normalizes keys across slashes and casing', () => {
+  it('extracts workspace labels and normalizes keys across slashes, UNC shares, and casing', () => {
     expect(workspaceLabelOf('D:\\Aether\\app\\')).toBe('app')
     expect(workspaceLabelOf('/home/dev/project/')).toBe('project')
     expect(workspaceLabelOf('')).toBe('')
     expect(normalizeWorkspaceKey('D:\\Aether\\')).toBe(normalizeWorkspaceKey('d:/aether'))
+    expect(normalizeWorkspaceKey('\\\\Server\\Share\\Repo')).toBe(normalizeWorkspaceKey('//server/share/repo'))
   })
 
   it('keeps priority status buckets before time buckets', () => {
@@ -85,6 +86,28 @@ describe('sidebarGrouping', () => {
       ['ws:d:/aether', 'Aether', [2, 1]],
       ['ws:d:/otherrepo', 'OtherRepo', [4]],
       ['ws:__none__', 'No Workspace', [3]],
+    ])
+  })
+
+  it('prefers sessionConfigs workspace over backfilled session.cwd', () => {
+    const sessions = [
+      makeSession({ id: 1, cwd: 'D:\\DefaultFallback', updated_at: '2026-12-06T10:00:00Z' }),
+      makeSession({ id: 2, cwd: 'D:\\DefaultFallback', updated_at: '2026-12-06T11:00:00Z' }),
+    ]
+    const groups = getSessionGroups({
+      sessions,
+      needsInputIds: new Set(),
+      streamingIds: new Set(),
+      sessionStatusById: {},
+      mode: 'workspace',
+      sessionConfigs: {
+        1: { workspace: 'D:\\CustomRepo' },
+      },
+      labels: LABELS,
+    })
+    expect(groups.map((g) => [g.id, g.sessions.map((s) => s.id)])).toEqual([
+      ['ws:d:/defaultfallback', [2]],
+      ['ws:d:/customrepo', [1]],
     ])
   })
 })

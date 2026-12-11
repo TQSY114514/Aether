@@ -64,7 +64,7 @@ export function normalizeWorkspaceKey(cwd: string | null | undefined): string {
     return trimmed.slice(0, 2).toLowerCase() + '/'
   }
   const unified = trimmed.replace(/\\/g, '/').replace(/\/+$/, '')
-  if (/^[a-zA-Z]:/.test(unified)) {
+  if (/^[a-zA-Z]:/.test(unified) || unified.startsWith('//')) {
     return unified.toLowerCase()
   }
   return unified || '/'
@@ -178,7 +178,7 @@ export function getSessionGroups({
     const noWs: Session[] = []
 
     for (const s of remaining) {
-      const rawCwd = s.cwd || sessionConfigs[s.id]?.workspace || ''
+      const rawCwd = sessionConfigs[s.id]?.workspace || s.cwd || ''
       const key = normalizeWorkspaceKey(rawCwd)
       if (!key) {
         noWs.push(s)

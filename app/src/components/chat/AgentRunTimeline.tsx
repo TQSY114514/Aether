@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import {
   History,
@@ -78,6 +78,14 @@ export default function AgentRunTimeline({
   const [expandedTurns, setExpandedTurns] = useState<Record<number, boolean>>({})
   const [expandedDiffs, setExpandedDiffs] = useState<Record<string, boolean>>({})
   const { confirm } = useUI()
+  const fetchGenRef = useRef(0)
+  const sessionIdRef = useRef(sessionId)
+
+  useEffect(() => {
+    sessionIdRef.current = sessionId
+    fetchGenRef.current++
+    setLogs([])
+  }, [sessionId])
 
   const handleRollback = async () => {
     const ok = await confirm({
@@ -106,18 +114,24 @@ export default function AgentRunTimeline({
 
   const fetchLogs = useCallback(async () => {
     if (!sessionId) return
+    const gen = ++fetchGenRef.current
+    const sid = sessionId
     setLoading(true)
     try {
-      const data = await window.electronAPI.agent.getAuditLog(sessionId, 40)
+      const data = await window.electronAPI.agent.getAuditLog(sid, 40)
+      if (fetchGenRef.current !== gen || sessionIdRef.current !== sid) return
       setLogs(Array.isArray(data) ? data : [])
       // Auto-expand latest turn
       if (Array.isArray(data) && data.length > 0) {
         setExpandedTurns((prev) => ({ ...prev, [data[0].id]: true }))
       }
     } catch {
+      if (fetchGenRef.current !== gen || sessionIdRef.current !== sid) return
       setLogs([])
     } finally {
-      setLoading(false)
+      if (fetchGenRef.current === gen && sessionIdRef.current === sid) {
+        setLoading(false)
+      }
     }
   }, [sessionId])
 

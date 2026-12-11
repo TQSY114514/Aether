@@ -4,7 +4,7 @@ const http = require('http')
 const fs = require('fs')
 const db = require('./database')
 const log = require('./logger')
-const { resolveInitialBackgroundColor, parseSavedWindowBounds, serializeWindowBounds } = require('./windowState')
+const { THEME_BG_MAP, resolveInitialBackgroundColor, parseSavedWindowBounds, serializeWindowBounds } = require('./windowState')
 
 // ── App Identity & Storage Path ──────────────────────────────────────────
 // Hard rule (AGENTS.md): All user DB, sessions, keys live in %APPDATA%/aetherai/.
@@ -218,7 +218,7 @@ function createWindow() {
     titleBarStyle: 'hidden',
     titleBarOverlay: isWin ? {
       color: '#00000000',
-      symbolColor: initialBg === '#0D0D10' ? '#E8E8F0' : '#374151',
+      symbolColor: initialBg === THEME_BG_MAP.dark ? '#E8E8F0' : '#374151',
       height: 48,
     } : (isMac ? true : false),
     trafficLightPosition: isMac ? { x: 14, y: 16 } : undefined,

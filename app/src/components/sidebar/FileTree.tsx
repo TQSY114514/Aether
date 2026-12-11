@@ -50,6 +50,7 @@ export default function FileTree({
   const [root, setRoot] = useState<string | null>(null)
   const [cache, setCache] = useState<Map<string, FsEntry[]>>(new Map())
   const cacheRef = useRef<Map<string, FsEntry[]>>(new Map())
+  const dirGenRef = useRef<Map<string, number>>(new Map())
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -64,6 +65,8 @@ export default function FileTree({
 
   const loadDir = async (dir: string, force = false) => {
     if (!force && cacheRef.current.has(dir)) return
+    const gen = (dirGenRef.current.get(dir) || 0) + 1
+    dirGenRef.current.set(dir, gen)
     setLoading(true)
     setError(null)
     let entries: FsEntry[] = []
@@ -71,9 +74,11 @@ export default function FileTree({
     try {
       // Pass undefined so FileTree can jump freely across directories without workspace confinement.
       const res = await window.electronAPI?.fs?.listDir(dir, undefined)
+      if (dirGenRef.current.get(dir) !== gen) return
       if (res?.ok) entries = res.entries || []
       else err = res?.error || 'read_failed'
     } catch {
+      if (dirGenRef.current.get(dir) !== gen) return
       err = 'read_failed'
     }
     setCache((prev) => {
