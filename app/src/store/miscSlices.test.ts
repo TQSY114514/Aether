@@ -156,6 +156,29 @@ describe("uiSlice", () => {
     useStore.getState().triggerHint("flag1", "text1")
     expect(useStore.getState().activeHints).toHaveLength(1)
   })
+
+  it("clamps sidebarWidth and inspectorWidth within bounds", () => {
+    useStore.getState().setSidebarWidth(100)
+    expect(useStore.getState().sidebarWidth).toBe(200)
+    useStore.getState().setSidebarWidth(900)
+    expect(useStore.getState().sidebarWidth).toBe(420)
+
+    useStore.getState().setInspectorWidth(120)
+    expect(useStore.getState().inspectorWidth).toBe(260)
+    useStore.getState().setInspectorWidth(999)
+    expect(useStore.getState().inspectorWidth).toBe(540)
+  })
+
+  it("toggleInspector and openInspector manage inspectorOpen and inspectorTab", () => {
+    useStore.setState({ inspectorOpen: false, inspectorTab: "files" })
+    useStore.getState().toggleInspector()
+    expect(useStore.getState().inspectorOpen).toBe(true)
+    useStore.getState().openInspector("changes")
+    expect(useStore.getState().inspectorOpen).toBe(true)
+    expect(useStore.getState().inspectorTab).toBe("changes")
+    useStore.getState().setInspectorOpen(false)
+    expect(useStore.getState().inspectorOpen).toBe(false)
+  })
 })
 
 describe("arenaSlice", () => {

@@ -494,7 +494,17 @@ export interface AppState {
 
   // UI
   sidebarOpen: boolean
+  sidebarWidth: number
   toggleSidebar: () => void
+  setSidebarWidth: (w: number) => void
+  inspectorOpen: boolean
+  inspectorTab: InspectorTab
+  inspectorWidth: number
+  setInspectorOpen: (v: boolean) => void
+  toggleInspector: () => void
+  setInspectorTab: (tab: InspectorTab) => void
+  setInspectorWidth: (w: number) => void
+  openInspector: (tab: InspectorTab) => void
   completionToasts: { id: number; sessionId: number; sessionTitle: string }[]
   toasts: { id: number; message: string; type?: 'info' | 'success' | 'warning' | 'error' }[]
   dismissToast: (id: number) => void
@@ -521,6 +531,8 @@ export interface AppState {
 }
 
 // Apply the font-scale multiplier as a root CSS var; index.css uses it on html.
+export type InspectorTab = 'files' | 'changes' | 'timeline'
+
 export function applyFontScale(scale: number) {
   const clamped = Math.min(1.25, Math.max(0.85, scale || 1))
   document.documentElement.style.setProperty('--font-scale', String(clamped))

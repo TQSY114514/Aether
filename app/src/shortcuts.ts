@@ -25,6 +25,8 @@ export const SHORTCUTS: ShortcutMeta[] = [
   { id: 'stop', group: 'chat', desc: 'Stop generating / close dialogs', combos: ['Escape'] },
   { id: 'history-back', group: 'navigation', desc: 'Back in session history', combos: ['Alt+ArrowLeft'] },
   { id: 'history-forward', group: 'navigation', desc: 'Forward in session history', combos: ['Alt+ArrowRight'] },
+  { id: 'toggle-sidebar', group: 'navigation', desc: 'Toggle sidebar', combos: ['Ctrl+B'] },
+  { id: 'toggle-inspector', group: 'navigation', desc: 'Toggle workspace panel', combos: ['Ctrl+Shift+B'] },
   { id: 'send', group: 'chat', desc: 'Send message', combos: ['Enter'] },
   { id: 'newline', group: 'chat', desc: 'New line in input', combos: ['Shift+Enter'] },
   { id: 'slashes', group: 'chat', desc: 'Slash commands', combos: ['/'] },

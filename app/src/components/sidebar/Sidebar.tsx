@@ -2,16 +2,39 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { useStore } from '@/store'
 import { useUI } from '@/components/ui/feedback'
-import { MessageSquare, Plus, Settings, ChevronLeft, Trash2, Search, Pin, Download, Loader2, TerminalSquare, PanelLeft, FlaskConical, FileText } from 'lucide-react'
+import { MessageSquare, Plus, Settings, ChevronLeft, ChevronDown, ChevronRight, Trash2, Search, Pin, Download, Loader2, TerminalSquare, PanelLeft, FlaskConical, FileText, Clock, FolderTree } from 'lucide-react'
 import type { Session } from '@/types'
 import { t } from '@/utils/i18n'
 import { stripChannelMarkers } from '@/utils/markdown'
 import { formatSessionAsMarkdown, downloadMarkdownFile } from '@/utils/exportMarkdown'
 import MascotCompanion from '@/components/mascot/MascotCompanion'
 import SidebarSessionRow from './SidebarSessionRow'
+import { getSessionGroups, workspaceLabelOf, type SidebarGroupKind, type SidebarGroupMode } from './sidebarGrouping'
 
 
 const PLACEHOLDER_TITLES = new Set(['新会话', '新对话', 'New Chat'])
+const GROUP_MODE_KEY = 'aether:sidebar_group_mode'
+const COLLAPSED_GROUPS_KEY = 'aether:sidebar_collapsed_groups'
+
+function readGroupMode(): SidebarGroupMode {
+  try {
+    if (typeof localStorage === 'undefined') return 'time'
+    return localStorage.getItem(GROUP_MODE_KEY) === 'workspace' ? 'workspace' : 'time'
+  } catch {
+    return 'time'
+  }
+}
+
+function readCollapsedGroups(): Record<string, boolean> {
+  try {
+    if (typeof localStorage === 'undefined') return {}
+    const raw = localStorage.getItem(COLLAPSED_GROUPS_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
 
 function relativeTime(iso: string | undefined): string {
   if (!iso) return ''
@@ -27,71 +50,6 @@ function relativeTime(iso: string | undefined): string {
   if (day === 1) return t('time.yesterday')
   if (day < 7) return t('time.days_ago', day)
   return new Date(then).toLocaleDateString([], { month: 'numeric', day: 'numeric' })
-}
-
-type SidebarGroupKind = 'needs_input' | 'running' | 'attention'
-
-function getSessionGroups(
-  sessions: Session[],
-  needsInputIds: Set<number>,
-  streamingIds: Set<number>,
-  sessionStatusById: Record<number, 'unread' | 'error'>
-) {
-  const now = Date.now()
-  const todayStart = new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate()).getTime()
-  const yesterdayStart = todayStart - 86400000
-  const weekStart = todayStart - 7 * 86400000
-  const needsInput: Session[] = []
-  const running: Session[] = []
-  const attention: Session[] = []
-  const pinned: Session[] = []
-  const groups: { label: string; sessions: Session[]; count: number; kind?: SidebarGroupKind }[] = [
-    { label: t('sidebar.group.today'), sessions: [], count: 0 },
-    { label: t('sidebar.group.yesterday'), sessions: [], count: 0 },
-    { label: t('sidebar.group.week'), sessions: [], count: 0 },
-    { label: t('sidebar.group.older'), sessions: [], count: 0 },
-  ]
-  for (const s of sessions) {
-    if (needsInputIds.has(s.id)) { needsInput.push(s); continue }
-    if (streamingIds.has(s.id)) { running.push(s); continue }
-    const st = sessionStatusById[s.id]
-    if (st === 'error' || st === 'unread') { attention.push(s); continue }
-    if (s.pinned) { pinned.push(s); continue }
-    const raw = s.updated_at || s.created_at || ''
-    const iso = raw.includes('T') ? raw : raw.replace(' ', 'T') + 'Z'
-    const date = new Date(iso).getTime()
-    if (date >= todayStart) { groups[0].sessions.push(s); groups[0].count++; continue }
-    if (date >= yesterdayStart) { groups[1].sessions.push(s); groups[1].count++; continue }
-    if (date >= weekStart) { groups[2].sessions.push(s); groups[2].count++; continue }
-    groups[3].sessions.push(s); groups[3].count++
-  }
-  // Priority: Needs Input -> Running -> Unread/Error -> Pinned -> Date buckets.
-  const result: { label: string; sessions: Session[]; count: number; kind?: SidebarGroupKind }[] = []
-  if (needsInput.length > 0) {
-    needsInput.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
-    result.push({ label: t('sidebar.group.needs_input'), sessions: needsInput, count: needsInput.length, kind: 'needs_input' })
-  }
-  if (running.length > 0) {
-    running.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
-    result.push({ label: t('sidebar.group.running', '运行中'), sessions: running, count: running.length, kind: 'running' })
-  }
-  if (attention.length > 0) {
-    attention.sort((a, b) => {
-      const aErr = sessionStatusById[a.id] === 'error' ? 1 : 0
-      const bErr = sessionStatusById[b.id] === 'error' ? 1 : 0
-      if (aErr !== bErr) return bErr - aErr
-      return (b.updated_at || '').localeCompare(a.updated_at || '')
-    })
-    result.push({ label: t('sidebar.group.attention', '待查看'), sessions: attention, count: attention.length, kind: 'attention' })
-  }
-  if (pinned.length > 0) {
-    pinned.sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''))
-    result.push({ label: t('sidebar.group.pinned'), sessions: pinned, count: pinned.length })
-  }
-  for (const g of groups) {
-    if (g.sessions.length > 0) result.push(g)
-  }
-  return result
 }
 
 export default function Sidebar() {
@@ -111,14 +69,83 @@ export default function Sidebar() {
   const deleteSession = useStore((s) => s.deleteSession)
   const toggleSidebar = useStore((s) => s.toggleSidebar)
   const sidebarOpen = useStore((s) => s.sidebarOpen)
+  const sidebarWidth = useStore((s) => s.sidebarWidth)
+  const setSidebarWidth = useStore((s) => s.setSidebarWidth)
+  const sessionConfigs = useStore((s) => s.sessionConfigs)
+  const allModels = useStore((s) => s.allModels)
   const loadSessions = useStore((s) => s.loadSessions)
   const { confirm, toast } = useUI()
 
   const [renamingId, setRenamingId] = useState<number | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
+  const [groupMode, setGroupMode] = useState<SidebarGroupMode>(() => readGroupMode())
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>(() => readCollapsedGroups())
+  const [resizing, setResizing] = useState(false)
+  const resizeCleanupRef = useRef<(() => void) | null>(null)
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; session: Session } | null>(null)
   const lowerQuery = searchQuery.toLowerCase()
+
+  useEffect(() => {
+    return () => {
+      resizeCleanupRef.current?.()
+    }
+  }, [])
+
+  const handleGroupModeChange = useCallback((mode: SidebarGroupMode) => {
+    setGroupMode(mode)
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(GROUP_MODE_KEY, mode)
+    } catch {}
+  }, [])
+
+  const toggleGroupCollapse = useCallback((groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupId]: !prev[groupId] }
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(next))
+      } catch {}
+      return next
+    })
+  }, [])
+
+  const startResize = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (!sidebarOpen) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startW = sidebarWidth
+    setResizing(true)
+    const prevCursor = document.body.style.cursor
+    const prevSelect = document.body.style.userSelect
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+
+    const onMove = (ev: PointerEvent) => {
+      setSidebarWidth(startW + (ev.clientX - startX))
+    }
+    const cleanup = () => {
+      setResizing(false)
+      document.body.style.cursor = prevCursor
+      document.body.style.userSelect = prevSelect
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', cleanup)
+      window.removeEventListener('pointercancel', cleanup)
+      resizeCleanupRef.current = null
+    }
+    resizeCleanupRef.current?.()
+    resizeCleanupRef.current = cleanup
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', cleanup)
+    window.addEventListener('pointercancel', cleanup)
+  }, [sidebarOpen, sidebarWidth, setSidebarWidth])
+
+  const modelNameById = useMemo(() => {
+    const map: Record<number, string> = {}
+    for (const m of allModels) {
+      map[m.id] = m.display_name || m.model_name
+    }
+    return map
+  }, [allModels])
 
   const streamingIdSet = useMemo(() => {
     const set = new Set<number>()
@@ -159,30 +186,74 @@ export default function Sidebar() {
   }, [visibleSessions, lowerQuery])
 
   const groups = useMemo(
-    () => getSessionGroups(filteredSessions, needsInputIds, streamingIdSet, sessionStatusById),
-    [filteredSessions, needsInputIds, streamingIdSet, sessionStatusById, language]
+    () =>
+      getSessionGroups({
+        sessions: filteredSessions,
+        needsInputIds,
+        streamingIds: streamingIdSet,
+        sessionStatusById,
+        mode: groupMode,
+        sessionConfigs,
+        labels: {
+          needsInput: t('sidebar.group.needs_input'),
+          running: t('sidebar.group.running', '运行中'),
+          attention: t('sidebar.group.attention', '待查看'),
+          pinned: t('sidebar.group.pinned'),
+          today: t('sidebar.group.today'),
+          yesterday: t('sidebar.group.yesterday'),
+          week: t('sidebar.group.week'),
+          older: t('sidebar.group.older'),
+          noWorkspace: t('sidebar.no_workspace', '无工作区'),
+        },
+      }),
+    [filteredSessions, needsInputIds, streamingIdSet, sessionStatusById, groupMode, sessionConfigs, language]
   )
 
   type SidebarRow =
-    | { type: 'header'; key: string; label: string; count: number; kind?: SidebarGroupKind }
+    | { type: 'header'; key: string; id: string; label: string; fullPath?: string; count: number; kind?: SidebarGroupKind; collapsed: boolean }
     | { type: 'session'; key: string; session: Session }
 
   const flatRows = useMemo<SidebarRow[]>(() => {
     const rows: SidebarRow[] = []
     for (const g of groups) {
-      rows.push({ type: 'header', key: `hdr:${g.label}`, label: g.label, count: g.count, kind: g.kind })
-      for (const s of g.sessions) {
-        rows.push({ type: 'session', key: `sess:${s.id}`, session: s })
+      const collapsed = Boolean(collapsedGroups[g.id])
+      rows.push({
+        type: 'header',
+        key: `hdr:${g.id}`,
+        id: g.id,
+        label: g.label,
+        fullPath: g.fullPath,
+        count: g.count,
+        kind: g.kind,
+        collapsed,
+      })
+      if (!collapsed) {
+        for (const s of g.sessions) {
+          rows.push({ type: 'session', key: `sess:${s.id}`, session: s })
+        }
       }
     }
     return rows
-  }, [groups])
+  }, [groups, collapsedGroups])
+
+  const needsInputSessions = useMemo(
+    () => visibleSessions.filter((s) => needsInputIds.has(s.id)),
+    [visibleSessions, needsInputIds]
+  )
+  const runningSessions = useMemo(
+    () => visibleSessions.filter((s) => !needsInputIds.has(s.id) && streamingIdSet.has(s.id)),
+    [visibleSessions, needsInputIds, streamingIdSet]
+  )
+  const attentionSessions = useMemo(
+    () => visibleSessions.filter((s) => !needsInputIds.has(s.id) && !streamingIdSet.has(s.id) && Boolean(sessionStatusById[s.id])),
+    [visibleSessions, needsInputIds, streamingIdSet, sessionStatusById]
+  )
 
   const listScrollRef = useRef<HTMLDivElement>(null)
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => listScrollRef.current,
-    estimateSize: (i) => (flatRows[i]?.type === 'header' ? 28 : 54),
+    estimateSize: (i) => (flatRows[i]?.type === 'header' ? 28 : 58),
     overscan: 8,
     getItemKey: (i) => flatRows[i].key,
   })
@@ -277,9 +348,9 @@ export default function Sidebar() {
 
   return (
     <aside
-      className="h-full flex flex-col shrink-0 select-none overflow-hidden transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]"
+      className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]'}`}
       style={{
-        width: sidebarOpen ? 250 : 44,
+        width: sidebarOpen ? sidebarWidth : 44,
         backgroundColor: 'var(--bg-secondary)',
         borderRight: '1px solid var(--border)',
       }}
@@ -292,8 +363,8 @@ export default function Sidebar() {
             </div>
             <button
               onClick={toggleSidebar}
-              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-              title={t('sidebar.nav.collapse') || 'Collapse sidebar'}
+              className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 active:scale-[0.95] transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              title={`${t('sidebar.nav.collapse') || 'Collapse sidebar'} (Ctrl+B)`}
               aria-label="Collapse sidebar"
             >
               <ChevronLeft size={16} />
@@ -302,8 +373,8 @@ export default function Sidebar() {
         ) : (
           <button
             onClick={toggleSidebar}
-            className="mx-auto p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-            title={t('sidebar.nav.expand') || 'Open sidebar'}
+            className="mx-auto p-1.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/60 active:scale-[0.95] transition-colors app-no-drag outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            title={`${t('sidebar.nav.expand') || 'Open sidebar'} (Ctrl+B)`}
             aria-label="Open sidebar"
           >
             <PanelLeft size={16} />
@@ -315,12 +386,67 @@ export default function Sidebar() {
         <div className="flex-1 flex flex-col items-center py-2 gap-1 app-no-drag w-[44px] tab-fade-in">
           <button
             onClick={() => useStore.getState().newChat()}
-            className="p-2 rounded-md hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors active:scale-[0.95] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+            className="p-2 rounded-md hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors active:scale-[0.95] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
             title={t('chat.new')}
           >
             <Plus size={16} />
           </button>
           <div className="w-5 my-1.5 border-t border-[var(--border)]" />
+          {(needsInputSessions.length > 0 || runningSessions.length > 0 || attentionSessions.length > 0) && (
+            <div className="flex flex-col items-center gap-1.5 py-1 w-full">
+              {needsInputSessions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectSession(needsInputSessions[0].id)
+                    setCurrentView('chat')
+                  }}
+                  title={`${t('sidebar.group.needs_input')} (${needsInputSessions.length})`}
+                  aria-label={`${t('sidebar.group.needs_input')} (${needsInputSessions.length})`}
+                  className="w-7 h-7 rounded-md border flex flex-col items-center justify-center gap-0.5 hover:bg-[var(--content-bg)] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer transition-colors"
+                  style={{ borderColor: 'var(--warning)', backgroundColor: 'var(--bg-primary)' }}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full animate-pulse motion-reduce:animate-none" style={{ backgroundColor: 'var(--warning)' }} />
+                  <span className="text-[9px] font-mono font-semibold leading-none tabular-nums" style={{ color: 'var(--warning)' }}>{needsInputSessions.length}</span>
+                </button>
+              )}
+              {runningSessions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectSession(runningSessions[0].id)
+                    setCurrentView('chat')
+                  }}
+                  title={`${t('sidebar.group.running', '运行中')} (${runningSessions.length})`}
+                  aria-label={`${t('sidebar.group.running', '运行中')} (${runningSessions.length})`}
+                  className="w-7 h-7 rounded-md border flex flex-col items-center justify-center gap-0.5 hover:bg-[var(--content-bg)] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer transition-colors"
+                  style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--bg-primary)' }}
+                >
+                  <Loader2 size={10} className="animate-spin motion-reduce:animate-none" style={{ color: 'var(--accent)' }} />
+                  <span className="text-[9px] font-mono font-semibold leading-none tabular-nums" style={{ color: 'var(--accent)' }}>{runningSessions.length}</span>
+                </button>
+              )}
+              {attentionSessions.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    selectSession(attentionSessions[0].id)
+                    setCurrentView('chat')
+                  }}
+                  title={`${t('sidebar.group.attention', '待查看')} (${attentionSessions.length})`}
+                  aria-label={`${t('sidebar.group.attention', '待查看')} (${attentionSessions.length})`}
+                  className="w-7 h-7 rounded-md border flex flex-col items-center justify-center gap-0.5 hover:bg-[var(--content-bg)] active:scale-[0.95] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer transition-colors"
+                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)' }}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: attentionSessions.some((s) => sessionStatusById[s.id] === 'error') ? 'var(--error)' : 'var(--accent)' }}
+                  />
+                  <span className="text-[9px] font-mono font-semibold leading-none tabular-nums" style={{ color: 'var(--text-secondary)' }}>{attentionSessions.length}</span>
+                </button>
+              )}
+            </div>
+          )}
           <div className="mt-auto flex flex-col items-center gap-1 w-full pb-2">
             <MascotCompanion compact />
             {([
@@ -345,19 +471,19 @@ export default function Sidebar() {
           </div>
         </div>
       ) : (
-    <div className="flex-1 flex flex-col min-h-0 w-[250px] tab-fade-in">
+    <div className="flex-1 flex flex-col min-h-0 w-full tab-fade-in">
       <div className="px-2 pb-1.5 pt-2 shrink-0 flex items-center gap-1.5">
         <button
           onClick={() => useStore.getState().newChat()}
-          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-all hover:shadow-2xs active:scale-[0.99] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+          className="w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-all hover:shadow-2xs active:scale-[0.99] outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
         >
           <Plus size={14} className="text-[var(--accent)]" />
           <span>{t('chat.new')}</span>
         </button>
       </div>
-      <div className="px-2 pb-2 shrink-0 space-y-1.5">
-        <div className="flex items-center gap-2 px-2.5 py-1 rounded-[6px] border bg-[var(--content-bg)] text-xs transition-colors input-ring" style={{ borderColor: 'var(--border)' }}>
+      <div className="px-2 pb-2 shrink-0 flex items-center gap-1.5">
+        <div className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1 rounded-[6px] border bg-[var(--content-bg)] text-xs transition-colors input-ring" style={{ borderColor: 'var(--border)' }}>
           <Search size={13} className="text-[var(--text-muted)] shrink-0" />
           <input
             value={searchQuery}
@@ -370,6 +496,37 @@ export default function Sidebar() {
               {filteredSessions.length}
             </span>
           )}
+        </div>
+        <div
+          className="flex items-center p-0.5 rounded-[6px] border shrink-0"
+          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
+          role="group"
+          aria-label={t('sidebar.group_by_time', '按时间分组')}
+        >
+          <button
+            type="button"
+            onClick={() => handleGroupModeChange('time')}
+            aria-pressed={groupMode === 'time'}
+            title={t('sidebar.group_by_time', '按时间分组')}
+            aria-label={t('sidebar.group_by_time', '按时间分组')}
+            className={`p-1 rounded-[4px] transition-colors active:scale-[0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+              groupMode === 'time' ? 'bg-[var(--bg-secondary)] text-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <Clock size={12} />
+          </button>
+          <button
+            type="button"
+            onClick={() => handleGroupModeChange('workspace')}
+            aria-pressed={groupMode === 'workspace'}
+            title={t('sidebar.group_by_workspace', '按工作区分组')}
+            aria-label={t('sidebar.group_by_workspace', '按工作区分组')}
+            className={`p-1 rounded-[4px] transition-colors active:scale-[0.96] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+              groupMode === 'workspace' ? 'bg-[var(--bg-secondary)] text-[var(--accent)]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            <FolderTree size={12} />
+          </button>
         </div>
       </div>
       <div ref={listScrollRef} className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce">
@@ -402,9 +559,15 @@ export default function Sidebar() {
                   }}
                 >
                   {row.type === 'header' ? (
-                    <div className="session-date flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => toggleGroupCollapse(row.id)}
+                      aria-expanded={!row.collapsed}
+                      title={row.fullPath || row.label}
+                      className="session-date w-full flex items-center justify-between text-left rounded-[4px] hover:bg-[var(--border)]/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+                    >
                       <span
-                        className="flex items-center gap-1.5"
+                        className="flex items-center gap-1 min-w-0 truncate"
                         style={
                           row.kind === 'needs_input'
                             ? { color: 'var(--warning)' }
@@ -413,6 +576,11 @@ export default function Sidebar() {
                               : undefined
                         }
                       >
+                        {row.collapsed ? (
+                          <ChevronRight size={10} className="shrink-0 opacity-70" />
+                        ) : (
+                          <ChevronDown size={10} className="shrink-0 opacity-70" />
+                        )}
                         {row.kind === 'needs_input' && (
                           <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--warning)' }} />
                         )}
@@ -422,16 +590,20 @@ export default function Sidebar() {
                         {row.kind === 'attention' && (
                           <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: 'var(--accent)' }} />
                         )}
-                        {row.label}
+                        <span className="truncate">{row.label}</span>
                       </span>
-                      <span className="text-[10px] font-normal" style={{ color: 'var(--text-muted)', opacity: 0.7 }}>{row.count}</span>
-                    </div>
+                      <span className="text-[10px] font-normal shrink-0 tabular-nums" style={{ color: 'var(--text-muted)', opacity: 0.7 }}>{row.count}</span>
+                    </button>
                   ) : (
                     (() => {
                       const session = row.session
                       const isNeedsInput = needsInputIds.has(session.id)
                       const isStreaming = streamingIdSet.has(session.id)
                       const sessionStatus = sessionStatusById[session.id] || null
+                      const cfg = sessionConfigs[session.id]
+                      const rawCwd = session.cwd || cfg?.workspace || ''
+                      const wsLabel = groupMode === 'time' ? workspaceLabelOf(rawCwd) : ''
+                      const modelLabel = cfg?.modelId ? modelNameById[cfg.modelId] : ''
                       return (
                         <SidebarSessionRow
                           session={session}
@@ -443,6 +615,8 @@ export default function Sidebar() {
                           renameValue={renameValue}
                           timeLabel={relativeTime(session.updated_at || session.created_at)}
                           previewText={session.last_message ? previewOf(session.last_message) : ''}
+                          workspaceLabel={wsLabel || undefined}
+                          modelLabel={modelLabel || undefined}
                           onSelect={() => { selectSession(session.id); setCurrentView('chat') }}
                           onStartRename={() => handleDoubleClick(session)}
                           onRenameChange={setRenameValue}
@@ -550,6 +724,17 @@ export default function Sidebar() {
         <NavItem icon={Settings} label={t('sidebar.nav.settings', '设置')} active={currentView === 'settings'} onClick={() => setCurrentView('settings')} />
       </div>
         </div>
+      )}
+      {sidebarOpen && (
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('sidebar.resize_hint', '拖拽调整宽度，双击重置')}
+          title={t('sidebar.resize_hint', '拖拽调整宽度，双击重置')}
+          onPointerDown={startResize}
+          onDoubleClick={() => setSidebarWidth(250)}
+          className="absolute top-0 right-0 bottom-0 w-1 cursor-col-resize hover:bg-[var(--accent)]/40 active:bg-[var(--accent)]/60 transition-colors z-20"
+        />
       )}
     </aside>
   )

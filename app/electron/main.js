@@ -1,9 +1,10 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, session, protocol, globalShortcut, shell } = require('electron')
+const { app, BrowserWindow, ipcMain, Tray, Menu, nativeImage, session, protocol, globalShortcut, shell, screen, nativeTheme } = require('electron')
 const path = require('path')
 const http = require('http')
 const fs = require('fs')
 const db = require('./database')
 const log = require('./logger')
+const { resolveInitialBackgroundColor, parseSavedWindowBounds, serializeWindowBounds } = require('./windowState')
 
 // ── App Identity & Storage Path ──────────────────────────────────────────
 // Hard rule (AGENTS.md): All user DB, sessions, keys live in %APPDATA%/aetherai/.
@@ -201,16 +202,23 @@ function createWindow() {
   const isWin = process.platform === 'win32'
   const isMac = process.platform === 'darwin'
 
+  const savedTheme = (() => { try { return db.getSetting('theme') } catch { return 'light' } })()
+  const rawBounds = (() => { try { return db.getSetting('window_bounds') } catch { return null } })()
+  const displays = (() => { try { return screen.getAllDisplays() } catch { return [] } })()
+  const winBounds = parseSavedWindowBounds(rawBounds, displays)
+  const initialBg = resolveInitialBackgroundColor(savedTheme, Boolean(nativeTheme && nativeTheme.shouldUseDarkColors))
+
   mainWindow = new BrowserWindow({
-    width: 1200,
-    height: 800,
+    width: winBounds.width,
+    height: winBounds.height,
+    ...(winBounds.x !== undefined && winBounds.y !== undefined ? { x: winBounds.x, y: winBounds.y } : {}),
     minWidth: 900,
     minHeight: 600,
     icon: iconPath,
     titleBarStyle: 'hidden',
     titleBarOverlay: isWin ? {
       color: '#00000000',
-      symbolColor: '#71717a',
+      symbolColor: initialBg === '#0D0D10' ? '#E8E8F0' : '#374151',
       height: 48,
     } : (isMac ? true : false),
     trafficLightPosition: isMac ? { x: 14, y: 16 } : undefined,
@@ -221,8 +229,37 @@ function createWindow() {
       webSecurity: true,
       sandbox: true,
     },
-    backgroundColor: '#FFFFFF',
+    backgroundColor: initialBg,
     show: false,  // hide until page is ready — no blank flash on startup
+  })
+
+  let boundsTimer = null
+  const persistWindowBounds = () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return
+    try {
+      const b = typeof mainWindow.getNormalBounds === 'function' ? mainWindow.getNormalBounds() : mainWindow.getBounds()
+      const maximized = typeof mainWindow.isMaximized === 'function' ? mainWindow.isMaximized() : false
+      db.setSetting('window_bounds', serializeWindowBounds(b, maximized))
+    } catch {}
+  }
+  const schedulePersistBounds = () => {
+    if (boundsTimer) clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(() => {
+      boundsTimer = null
+      persistWindowBounds()
+    }, 300)
+  }
+  mainWindow.on('resize', schedulePersistBounds)
+  mainWindow.on('move', schedulePersistBounds)
+  mainWindow.on('maximize', schedulePersistBounds)
+  mainWindow.on('unmaximize', schedulePersistBounds)
+  mainWindow.on('close', () => {
+    if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null }
+    persistWindowBounds()
+  })
+  mainWindow.on('closed', () => {
+    if (boundsTimer) { clearTimeout(boundsTimer); boundsTimer = null }
+    mainWindow = null
   })
 
   if (fs.existsSync(iconPath)) {
@@ -258,6 +295,9 @@ function createWindow() {
   // Show the window only after the page has rendered, avoiding the flash of
   // blank/white content that users see on every launch.
   mainWindow.once('ready-to-show', () => {
+    if (winBounds.isMaximized) {
+      mainWindow?.maximize()
+    }
     mainWindow?.show()
     // On Windows, bring to front explicitly.
     if (process.platform === 'win32') {

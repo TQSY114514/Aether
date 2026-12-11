@@ -231,6 +231,8 @@ export default function App() {
     },
     { id: 'history-back', run: () => useStore.getState().goBack() },
     { id: 'history-forward', run: () => useStore.getState().goForward() },
+    { id: 'toggle-sidebar', run: () => useStore.getState().toggleSidebar() },
+    { id: 'toggle-inspector', run: () => useStore.getState().toggleInspector() },
     { id: 'undo', skipWhenEditable: true, run: () => useStore.getState().undoLastEdit() },
     { id: 'redo', skipWhenEditable: true, run: () => useStore.getState().redo() },
     { id: 'toggle-btw', run: () => useStore.getState().toggleBtw() },
