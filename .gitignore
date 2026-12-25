@@ -76,6 +76,7 @@ opencode.jsonc.bak*
 !app/skills/**/references/
 !app/skills/**/references/**
 scripts/*
+!scripts/gen-contracts.mjs
 !scripts/ci/
 scripts/ci/*
 !scripts/ci/classify_changes.mjs
@@ -98,3 +99,4 @@ MEMORY.md
 native/aether-core/target/
 services/aether-gateway/aether-gateway
 services/aether-gateway/aether-gateway.exe
+app/resources/bin/

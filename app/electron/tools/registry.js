@@ -292,6 +292,42 @@ async function globFiles(pattern, options = {}) {
   return results
 }
 
+function simpleGlobToRegExp(pattern) {
+  const normalized = String(pattern || '').replace(/\\/g, '/').replace(/^\.\//, '')
+  if (!normalized || /[{}!\[\]]/.test(normalized)) return null
+  let reStr = '^'
+  for (let i = 0; i < normalized.length; i++) {
+    const ch = normalized[i]
+    if (ch === '*') {
+      if (normalized[i + 1] === '*') {
+        if (normalized[i + 2] === '/') {
+          reStr += '(?:.*/)?'
+          i += 2
+        } else {
+          reStr += '.*'
+          i += 1
+        }
+      } else {
+        reStr += '[^/]*'
+      }
+    } else if (ch === '?') {
+      reStr += '[^/]'
+    } else if (/[.+^${}()|\\]/.test(ch)) {
+      reStr += '\\' + ch
+    } else {
+      reStr += ch
+    }
+  }
+  reStr += '$'
+  try { return new RegExp(reStr) } catch { return null }
+}
+
+function extractSimpleExtensions(globPattern) {
+  const raw = String(globPattern || '').trim().replace(/\\/g, '/')
+  const m = /^\*\*\/\*\.([A-Za-z0-9]+)$/.exec(raw)
+  return m ? [`.${m[1]}`] : []
+}
+
 function guardWorkspaceRead(target, ctx, label) {
   const sb = require('./sandbox')
   if (sb._isWorkspaceRootEnforced && sb._isWorkspaceRootEnforced(ctx?.sessionId)) {
@@ -747,6 +783,37 @@ const TOOLS = [
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
     let re; try { re = new RegExp(pattern) } catch (e) { return `invalid regex: ${e.message}` }
     if (rgAvailable()) { const o = await grepWithRipgrep({ cwd, glob: args.glob, pattern }); if (o !== null) return formatRipgrepLines(o, cwd) }
+    if (!/[.*+?^${}()|[\]\\]/.test(pattern)) {
+      try {
+        const rustEngine = require('../native/rustEngine')
+        if (rustEngine.isCoreAvailable()) {
+          const exts = extractSimpleExtensions(args.glob)
+          const globRe = args.glob && exts.length === 0 ? simpleGlobToRegExp(args.glob) : null
+          if (!args.glob || exts.length > 0 || globRe) {
+            const gRes = await rustEngine.grep({
+              root: cwd,
+              query: pattern,
+              caseSensitive: true,
+              extensions: exts,
+              maxMatches: globRe ? 5000 : 200,
+            })
+            if (gRes && gRes.ok && Array.isArray(gRes.matches)) {
+              const hits = []
+              for (const m of gRes.matches) {
+                const relPosix = String(m.path || '').replace(/\\/g, '/')
+                if (globRe && !globRe.test(relPosix)) continue
+                const relOs = relPosix.split('/').join(path.sep)
+                hits.push(`${relOs}:${m.line}: ${String(m.text || '').trim().slice(0, 200)}`)
+                if (hits.length >= 200) break
+              }
+              if (!gRes.truncated || hits.length >= 200 || !globRe) {
+                return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
+              }
+            }
+          }
+        }
+      } catch {}
+    }
     const files = await globFiles(args.glob || '**/*', { cwd: cwd || undefined, absolute: true, nodir: true })
     const hits = []; outer: for (const f of files.slice(0, 2000)) {
       try { const text = fs.readFileSync(f, 'utf-8'); const lines = text.split('\n')
@@ -2217,6 +2284,30 @@ TOOLS.push(
     const pattern = String(args.pattern || '')
     const cwd = String(args.cwd || getWorkspaceRoot(ctx?.sessionId) || process.cwd())
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
+    if (!/[{}!\[\]]/.test(pattern)) {
+      try {
+        const rustEngine = require('../native/rustEngine')
+        if (rustEngine.isCoreAvailable()) {
+          const re = simpleGlobToRegExp(pattern)
+          if (re) {
+            const walkRes = await rustEngine.walk({ root: cwd, maxFiles: 20000 })
+            if (walkRes && walkRes.ok && Array.isArray(walkRes.files)) {
+              const matched = []
+              for (const f of walkRes.files) {
+                const rel = String(f.path || '').replace(/\\/g, '/')
+                if (re.test(rel)) {
+                  matched.push(path.join(cwd, f.path))
+                  if (matched.length >= 100) break
+                }
+              }
+              if (!walkRes.truncated || matched.length >= 100) {
+                return matched.join('\n') || '(no matches)'
+              }
+            }
+          }
+        }
+      } catch {}
+    }
     const m = await globFiles(pattern, { cwd: cwd || undefined, absolute: true, nodir: true })
     return m.slice(0, 100).join('\n') || '(no matches)'
   }},

@@ -722,6 +722,83 @@ function getPushSummary(gitRoot, details, scan) {
 
 // ─── pipeline ────────────────────────────────────────────────────────────────
 
+const HIGH_CONFIDENCE_NATIVE_KINDS = new Set([
+  'private_key',
+  'anthropic_key',
+  'openai_key',
+  'github_token',
+  'aws_access_key',
+])
+
+/**
+ * Optional strictly-additive native Rust secret scan over added diff lines.
+ * Never skips, relaxes, or replaces the synchronous JS `scanForSecrets` gate.
+ * High-confidence native detections block; heuristic detections become review notes.
+ *
+ * @param {string} gitRoot
+ * @param {Array<{ range: string }>} targets
+ * @returns {Promise<Array<{ file: string, type: string, severity: 'block' | 'review', detail: string }>>}
+ */
+async function scanDiffWithRust(gitRoot, targets) {
+  if (process.env[SKIP_ENV_VAR] === '1' || !Array.isArray(targets) || targets.length === 0) {
+    return []
+  }
+  let rustEngine
+  try {
+    rustEngine = require('../native/rustEngine')
+    if (!rustEngine.isCoreAvailable()) return []
+  } catch {
+    return []
+  }
+
+  const lineFiles = []
+  const addedLines = []
+  for (const { range } of targets) {
+    const patch = gitText(
+      gitRoot,
+      ['-c', 'core.quotePath=false', 'diff', '--no-color', '-U0', '--diff-filter=d', range],
+      { timeout: DIFF_TIMEOUT_MS }
+    )
+    if (!patch) continue
+    let currentFile = ''
+    for (const line of patch.split('\n')) {
+      if (line.startsWith('+++ b/')) {
+        currentFile = unquotePath(line.slice(6).trim())
+        continue
+      }
+      if (!line.startsWith('+') || line.startsWith('+++')) continue
+      lineFiles.push(currentFile || '(unknown file)')
+      addedLines.push(line.slice(1))
+    }
+  }
+  if (addedLines.length === 0) return []
+
+  try {
+    const res = await rustEngine.scanSecrets({ text: addedLines.join('\n') })
+    if (!res || !res.ok || res.fallback || !Array.isArray(res.findings)) return []
+    const out = []
+    const seen = new Set()
+    for (const f of res.findings) {
+      const idx = Number(f.line || 0) - 1
+      const file = (idx >= 0 && idx < lineFiles.length) ? lineFiles[idx] : '(unknown file)'
+      const kind = String(f.kind || 'unknown')
+      const key = `${file}\u0000${kind}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      const isBlock = HIGH_CONFIDENCE_NATIVE_KINDS.has(kind)
+      out.push({
+        file,
+        type: isBlock ? 'native_secret_pattern' : 'native_secret_heuristic',
+        severity: isBlock ? 'block' : 'review',
+        detail: `Native scanner detected ${kind} (${String(f.preview || '[REDACTED]')})`,
+      })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
+
 /**
  * Inspect a shell command before execution.
  *
@@ -756,6 +833,29 @@ async function inspectPushCommand(command, context = {}) {
   const scan = scanForSecrets(gitRoot, details)
   if (!scan.ok) return { ok: false, isPush: true, ...scan }
 
+  // Additive native Rust scan (never skips or weakens synchronous checks above).
+  const extraFindings = scan.skipped ? [] : await scanDiffWithRust(gitRoot, scan.targets)
+  const combinedFindings = extraFindings.length ? [...scan.findings, ...extraFindings] : scan.findings
+  const extraBlocking = extraFindings.filter(f => f.severity === 'block')
+  if (extraBlocking.length > 0) {
+    const list = extraBlocking.map(f => `  • ${f.file}: ${f.detail} [${f.type}]`).join('\n')
+    return {
+      ok: false,
+      isPush: true,
+      rule: 'secret_leak',
+      findings: combinedFindings,
+      blocking: extraBlocking,
+      targets: scan.targets,
+      ranges: scan.ranges,
+      range: scan.range,
+      wholeTree: scan.wholeTree,
+      reason: `[PrePushGuard] Push BLOCKED: potential secret or credential in what is about to be pushed.\n${describeScope(scan.targets)}\n${list}\n\n`
+        + `Pushing credentials to a remote is irreversible — treat any key listed above as burned.\n`
+        + `Remove or redact it from the commits (e.g. git reset HEAD~1), rotate the key, then push again.\n`
+        + `To push anyway, re-run with ${SKIP_ENV_VAR}=1.`,
+    }
+  }
+
   const summary = getPushSummary(gitRoot, details, scan)
   return {
     ok: true,
@@ -773,7 +873,7 @@ async function inspectPushCommand(command, context = {}) {
       filesCount: summary.files.length,
       files: summary.files,
       // Non-blocking observations, e.g. a file named `…credential…`.
-      notes: scan.findings.filter(f => f.severity === 'review').map(f => `${f.file}: ${f.detail}`),
+      notes: combinedFindings.filter(f => f.severity === 'review').map(f => `${f.file}: ${f.detail}`),
     },
   }
 }
@@ -785,6 +885,7 @@ module.exports = {
   resolveScanRange,
   resolveScanTargets,
   scanForSecrets,
+  scanDiffWithRust,
   getPushSummary,
   inspectPushCommand,
   isSensitiveFilename,

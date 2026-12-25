@@ -55,7 +55,7 @@ describe('rustEngine (native binary + JS fallback)', () => {
     expect(ping.ok).toBe(true)
     expect(ping.engine).toBe('aether-core')
     expect(ping.fallback).toBeUndefined()
-    expect(ping.capabilities).toEqual(['walk', 'grep', 'scan_secrets', 'estimate_tokens'])
+    expect(ping.capabilities).toEqual(['walk', 'grep', 'scan_secrets', 'estimate_tokens', 'predict_next'])
 
     const walk = await rustEngine.walk({ root: tmpDir, maxFiles: 100 })
     expect(walk.ok).toBe(true)
