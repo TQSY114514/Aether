@@ -751,8 +751,8 @@ async function scanDiffWithRust(gitRoot, targets) {
     return []
   }
 
-  const lineFiles = []
-  const addedLines = []
+  /** @type {Map<string, string[]>} */
+  const linesByFile = new Map()
   for (const { range } of targets) {
     const patch = gitText(
       gitRoot,
@@ -761,42 +761,47 @@ async function scanDiffWithRust(gitRoot, targets) {
     )
     if (!patch) continue
     let currentFile = ''
-    for (const line of patch.split('\n')) {
-      if (line.startsWith('+++ b/')) {
-        currentFile = unquotePath(line.slice(6).trim())
+    for (const rawLine of patch.split(/\r?\n/)) {
+      if (rawLine.startsWith('+++ b/')) {
+        currentFile = unquotePath(rawLine.slice(6).trim())
         continue
       }
-      if (!line.startsWith('+') || line.startsWith('+++')) continue
-      lineFiles.push(currentFile || '(unknown file)')
-      addedLines.push(line.slice(1))
+      if (!rawLine.startsWith('+') || rawLine.startsWith('+++')) continue
+      const fileKey = currentFile || '(unknown file)'
+      let bucket = linesByFile.get(fileKey)
+      if (!bucket) {
+        bucket = []
+        linesByFile.set(fileKey, bucket)
+      }
+      bucket.push(rawLine.slice(1))
     }
   }
-  if (addedLines.length === 0) return []
+  if (linesByFile.size === 0) return []
 
-  try {
-    const res = await rustEngine.scanSecrets({ text: addedLines.join('\n') })
-    if (!res || !res.ok || res.fallback || !Array.isArray(res.findings)) return []
-    const out = []
-    const seen = new Set()
-    for (const f of res.findings) {
-      const idx = Number(f.line || 0) - 1
-      const file = (idx >= 0 && idx < lineFiles.length) ? lineFiles[idx] : '(unknown file)'
-      const kind = String(f.kind || 'unknown')
-      const key = `${file}\u0000${kind}`
-      if (seen.has(key)) continue
-      seen.add(key)
-      const isBlock = HIGH_CONFIDENCE_NATIVE_KINDS.has(kind)
-      out.push({
-        file,
-        type: isBlock ? 'native_secret_pattern' : 'native_secret_heuristic',
-        severity: isBlock ? 'block' : 'review',
-        detail: `Native scanner detected ${kind} (${String(f.preview || '[REDACTED]')})`,
-      })
+  const out = []
+  const seen = new Set()
+  for (const [file, lines] of linesByFile.entries()) {
+    try {
+      const res = await rustEngine.scanSecrets({ text: lines.join('\n') })
+      if (!res || !res.ok || res.fallback || !Array.isArray(res.findings)) continue
+      for (const f of res.findings) {
+        const kind = String(f.kind || 'unknown')
+        const key = `${file}\u0000${kind}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        const isBlock = HIGH_CONFIDENCE_NATIVE_KINDS.has(kind)
+        out.push({
+          file,
+          type: isBlock ? 'native_secret_pattern' : 'native_secret_heuristic',
+          severity: isBlock ? 'block' : 'review',
+          detail: `Native scanner detected ${kind} (${String(f.preview || '[REDACTED]')})`,
+        })
+      }
+    } catch {
+      // keep scanning remaining files
     }
-    return out
-  } catch {
-    return []
   }
+  return out
 }
 
 /**

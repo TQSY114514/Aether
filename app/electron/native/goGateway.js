@@ -139,12 +139,21 @@ function requestJSON(baseUrl, method, pathname, opts = {}) {
     headers['Content-Length'] = String(Buffer.byteLength(payload, 'utf8'))
   }
 
+  const MAX_RESPONSE_BYTES = 1024 * 1024
   return new Promise((resolve, reject) => {
     const url = new URL(pathname, baseUrl)
     const req = http.request(url, { method, headers, timeout: timeoutMs }, (res) => {
       let body = ''
+      let totalBytes = 0
       res.setEncoding('utf8')
-      res.on('data', (chunk) => { body += chunk })
+      res.on('data', (chunk) => {
+        totalBytes += Buffer.byteLength(chunk, 'utf8')
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          req.destroy(new Error(`${pathname} response exceeded ${MAX_RESPONSE_BYTES} bytes`))
+          return
+        }
+        body += chunk
+      })
       res.on('end', () => {
         if ((res.statusCode || 500) >= 400) {
           reject(new Error(`${pathname} returned HTTP ${res.statusCode}`))

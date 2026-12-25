@@ -215,16 +215,14 @@ function getDaemonStats() {
  * @returns {Promise<import('child_process').ChildProcess | null>}
  */
 function ensureDaemon(bin) {
-  if (daemonProc && daemonBin !== bin) {
-    // Binary override changed: do not reuse a stale daemon.
+  const prevBin = daemonBin
+  if (prevBin && prevBin !== bin) {
+    // Binary override changed: do not reuse a stale daemon or carry over its crash cooldown.
     crashTimestamps = []
     cooldownUntil = 0
-    void shutdownDaemon()
-  }
-
-  if (daemonBin && daemonBin !== bin) {
-    crashTimestamps = []
-    cooldownUntil = 0
+    if (daemonProc) {
+      void shutdownDaemon()
+    }
   }
 
   if (Date.now() < cooldownUntil) {

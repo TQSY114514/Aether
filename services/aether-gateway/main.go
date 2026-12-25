@@ -205,6 +205,10 @@ func main() {
 	srv := &http.Server{
 		Handler:           newGatewayServer(cfg),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// Global WriteTimeout is intentionally omitted so long-lived SSE streams
+		// on /v1/events and /v1/proxy are not terminated mid-stream.
 	}
 
 	readyJSON, _ := json.Marshal(map[string]any{

@@ -627,6 +627,19 @@ function runWasmInWorker(bytes, exportName, args = [], opts = {}) {
       : DEFAULT_WORKER_TIMEOUT_MS
 
   // Copy bytes so caller buffers are never detached by transfer.
+  const safeArgs = Array.isArray(args) ? args : []
+  for (let i = 0; i < safeArgs.length; i++) {
+    const v = safeArgs[i]
+    const ok = (typeof v === 'number' && Number.isFinite(v)) || typeof v === 'bigint'
+    if (!ok) {
+      return Promise.resolve({
+        ok: false,
+        error: 'invalid_args',
+        message: `WASM argument at index ${i} must be a finite number or bigint`,
+        exportName,
+      })
+    }
+  }
   const payloadBytes = new Uint8Array(u8)
 
   return new Promise((resolve) => {
@@ -656,7 +669,7 @@ function runWasmInWorker(bytes, exportName, args = [], opts = {}) {
           hostModulePath: __filename,
           bytes: payloadBytes,
           exportName,
-          args,
+          args: safeArgs.slice(),
           maxMemoryPages: limits.maxMemoryPages,
           maxModuleBytes: limits.maxModuleBytes,
           requireMemoryMax: limits.requireMemoryMax,
@@ -694,6 +707,7 @@ function runWasmInWorker(bytes, exportName, args = [], opts = {}) {
     })
 
     worker.once('error', (err) => {
+      worker.terminate().catch(() => {})
       finish({
         ok: false,
         error: 'worker_error',
