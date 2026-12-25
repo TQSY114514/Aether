@@ -229,7 +229,7 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
     if (process.platform === 'win32') {
       try {
         let directPy = real.command
-        if (real.argsPrefix && real.argsPrefix.length > 0) {
+        if (!path.isAbsolute(directPy) || (real.argsPrefix && real.argsPrefix.length > 0)) {
           const probe = await pythonBridge.runPythonJson({
             code: 'import json, sys; print(json.dumps({"exe": sys.executable}))',
           })
