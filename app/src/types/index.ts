@@ -53,6 +53,7 @@ export interface Session {
   created_at: string
   last_message?: string
   pinned: number
+  archived?: number
   updated_at: string
 }
 

@@ -12,6 +12,11 @@ function registerSessionHandlers(ipcMain, db) {
   ipcMain.handle('session:create', (_e, data) => db.createSession(data))
   ipcMain.handle('session:rename', (_e, id, title) => db.renameSession(id, title))
   ipcMain.handle('session:pin', (_e, id, pinned) => db.pinSession(id, pinned))
+  ipcMain.handle('session:archive', (_e, id, archived) => {
+    const sid = Number(id)
+    if (!Number.isInteger(sid) || sid <= 0) return { ok: false, error: 'invalid session id' }
+    return db.archiveSession(sid, archived ? 1 : 0)
+  })
   ipcMain.handle('session:fork', (_e, { sessionId, title }) => {
     try { require('../llm/backgroundTasks').bumpBranchGeneration(sessionId) } catch {}
     return db.forkSession(sessionId, title)

@@ -22,6 +22,27 @@ let _isWritingFile = new Set()     // lock to prevent self-trigger loop
  * @param {Array<Object>} rows
  * @returns {string}
  */
+function formatProvenanceTag(row) {
+  if (!row || typeof row !== 'object') return ''
+  const parts = []
+  if (row.source_session_id != null && row.source_session_id !== '') {
+    parts.push(`source: session:${row.source_session_id}`)
+  }
+  if (row.created_at) {
+    const raw = String(row.created_at).trim()
+    const dateMatch = raw.match(/^(\d{4}-\d{2}-\d{2})/)
+    if (dateMatch) {
+      parts.push(`added: ${dateMatch[1]}`)
+    } else {
+      const parsed = Date.parse(raw)
+      if (Number.isFinite(parsed)) {
+        parts.push(`added: ${new Date(parsed).toISOString().slice(0, 10)}`)
+      }
+    }
+  }
+  return parts.length > 0 ? ` [${parts.join('; ')}]` : ''
+}
+
 function formatMemoriesToMarkdown(rows) {
   const groups = {
     project: [],
@@ -33,8 +54,9 @@ function formatMemoriesToMarkdown(rows) {
 
   for (const r of rows) {
     if (r.origin === 'external') continue // don't pollute workspace with untrusted web snippets
-    const text = String(r.content || '').replace(/\s+/g, ' ').trim()
-    if (!text) continue
+    const baseText = String(r.content || '').replace(/\s+/g, ' ').trim()
+    if (!baseText) continue
+    const text = `${baseText}${formatProvenanceTag(r)}`
 
     const t = String(r.type || 'fact').toLowerCase()
     if (t === 'project') groups.project.push(text)
@@ -135,6 +157,9 @@ function parseMarkdownToMemories(text) {
           content = prefixMatch[2].trim()
         }
       }
+      // Strip auto-projected provenance tag so bidirectional sync roundtrips cleanly
+      content = content.replace(/\s+\[(?:source:\s*session:[^;\]]+;\s*)?added:\s*\d{4}-\d{2}-\d{2}\]$/i, '').trim()
+      content = content.replace(/\s+\[source:\s*session:[^\]]+\]$/i, '').trim()
       if (content.length > 0) {
         result.push({ content, type })
       }
@@ -206,7 +231,7 @@ function projectWorkspaceMemory(db, workspaceRoot) {
     }
 
     const rows = db.prepare(
-      'SELECT id, content, type, origin FROM memory WHERE workspace = ? ORDER BY type ASC, created_at ASC'
+      'SELECT id, content, type, origin, source_session_id, created_at FROM memory WHERE workspace = ? ORDER BY type ASC, created_at ASC'
     ).all(ws) || []
 
     const content = formatMemoriesToMarkdown(rows)

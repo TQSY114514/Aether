@@ -45,10 +45,77 @@ const crypto = require('crypto')
 
 function safeTimingEqual(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string') return false
-  const bufA = Buffer.from(a, 'utf8')
-  const bufB = Buffer.from(b, 'utf8')
-  if (bufA.length !== bufB.length) return false
-  return crypto.timingSafeEqual(bufA, bufB)
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest()
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest()
+  return crypto.timingSafeEqual(digestA, digestB)
+}
+
+const SECRET_HEADER_NAMES = new Set([
+  'authorization',
+  'proxy-authorization',
+  'x-api-key',
+  'x-webhook-secret',
+  'cookie',
+  'set-cookie',
+])
+
+function isSecretHeaderName(name) {
+  const lower = String(name || '').toLowerCase().trim()
+  return SECRET_HEADER_NAMES.has(lower) || lower.startsWith('x-hub-signature')
+}
+
+function stripSecretHeaders(headers) {
+  const out = {}
+  if (!headers || typeof headers !== 'object') return out
+  for (const [k, v] of Object.entries(headers)) {
+    if (isSecretHeaderName(k)) continue
+    out[k.toLowerCase()] = v
+  }
+  return out
+}
+
+function isSensitivePayloadKey(key) {
+  const lower = String(key || '').toLowerCase().trim()
+  return (
+    lower === 'secret' ||
+    lower === 'password' ||
+    lower === 'passwd' ||
+    lower === 'token' ||
+    lower === 'access_token' ||
+    lower === 'refresh_token' ||
+    lower === 'auth_token' ||
+    lower === 'api_key' ||
+    lower === 'apikey' ||
+    lower === 'x-api-key' ||
+    lower === 'authorization' ||
+    lower === 'cookie' ||
+    lower === 'set-cookie' ||
+    lower === 'private_key' ||
+    lower === 'webhook_secret' ||
+    lower === 'client_secret' ||
+    lower === 'signature' ||
+    lower.includes('secret') ||
+    lower.includes('api_key') ||
+    lower.includes('password') ||
+    lower.startsWith('x-hub-signature')
+  )
+}
+
+function redactWebhookPayload(value, depth = 0) {
+  if (depth > 8 || value == null) return value
+  if (Array.isArray(value)) return value.map(item => redactWebhookPayload(item, depth + 1))
+  if (typeof value === 'object') {
+    const out = {}
+    for (const [k, v] of Object.entries(value)) {
+      if (isSensitivePayloadKey(k)) {
+        out[k] = '[REDACTED]'
+      } else {
+        out[k] = redactWebhookPayload(v, depth + 1)
+      }
+    }
+    return out
+  }
+  return value
 }
 
 class WebhookChannel extends Channel {
@@ -73,7 +140,7 @@ class WebhookChannel extends Channel {
             if (this.secret && !safeTimingEqual(String(data.secret || ''), String(this.secret))) {
               res.writeHead(401, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: 'Unauthorized' })); return
             }
-            const msg = this.normalizeMessage(data)
+            const msg = this.normalizeMessage(data, req.headers)
             this.gateway.handleMessage(this, msg)
             res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ status: 'ok' }))
           } catch (e) {
@@ -114,11 +181,20 @@ class WebhookChannel extends Channel {
     }
   }
 
-  normalizeMessage(raw) {
+  normalizeMessage(raw, headers) {
+    const sanitized = redactWebhookPayload(raw && typeof raw === 'object' ? raw : {})
+    const safeHeaders = stripSecretHeaders(headers || sanitized.headers)
+    if (sanitized && typeof sanitized === 'object' && sanitized.headers) {
+      sanitized.headers = safeHeaders
+    }
+    const textVal = (typeof sanitized.text === 'string' && sanitized.text)
+      || (typeof sanitized.message === 'string' && sanitized.message)
+      || JSON.stringify(sanitized)
     return {
-      userId: raw.userId || raw.chatId || 'anonymous',
-      text: raw.text || raw.message || JSON.stringify(raw),
-      timestamp: raw.timestamp || Date.now(),
+      userId: sanitized.userId || sanitized.chatId || 'anonymous',
+      text: textVal,
+      timestamp: sanitized.timestamp || Date.now(),
+      headers: safeHeaders,
       platform: 'webhook',
     }
   }
@@ -296,4 +372,14 @@ class Gateway {
 
 const gateway = new Gateway()
 
-module.exports = { Gateway, gateway, Channel, WebhookChannel, TelegramChannel, DiscordChannel }
+module.exports = {
+  Gateway,
+  gateway,
+  Channel,
+  WebhookChannel,
+  TelegramChannel,
+  DiscordChannel,
+  stripSecretHeaders,
+  redactWebhookPayload,
+  isSecretHeaderName,
+}

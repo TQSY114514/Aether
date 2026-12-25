@@ -6,6 +6,8 @@ import {
   computeGhostCompletion,
   extractRecentUserPrompts,
   canRequestIdlePrediction,
+  cyclePredictionIndex,
+  normalizePredictionAlternatives,
   resolveEffectiveGhostSuffix,
   type ActiveReferenceSuggestion,
   type SlashArgCandidate,
@@ -52,7 +54,8 @@ export function useComposerGhost({
   const [isComposing, setIsComposing] = useState(false)
   const [ghostDismissed, setGhostDismissed] = useState(false)
   const [selection, setSelection] = useState<{ start: number; end: number }>({ start: 0, end: 0 })
-  const [idlePrediction, setIdlePrediction] = useState('')
+  const [idleAlternatives, setIdleAlternatives] = useState<string[]>([])
+  const [idleAltIndex, setIdleAltIndex] = useState(0)
   const [predictionAnchor, setPredictionAnchor] = useState<string | null>(null)
   const predSeqRef = useRef(0)
   const lastPredictedAnchorRef = useRef<string | null>(null)
@@ -130,7 +133,7 @@ export function useComposerGhost({
     const anchorKey = gate.anchorKey
     const timer = setTimeout(async () => {
       try {
-        const res = await window.electronAPI?.chat?.predictNextPrompt?.(reqSid, activeModelId)
+        const res = await window.electronAPI?.chat?.predictNextPrompt?.(reqSid, activeModelId) as { suggestion?: string; alternatives?: string[] } | undefined
         const live = liveStateRef.current
         if (
           predSeqRef.current !== seq ||
@@ -144,7 +147,9 @@ export function useComposerGhost({
         }
         lastPredictedAnchorRef.current = anchorKey
         setPredictionAnchor(anchorKey)
-        setIdlePrediction((res?.suggestion || '').trim())
+        setIdleAlternatives(normalizePredictionAlternatives(res))
+        setIdleAltIndex(0)
+        setGhostDismissed(false)
       } catch {
         // Silent fallback on prediction failure
       }
@@ -162,15 +167,19 @@ export function useComposerGhost({
     modelId: activeModelId,
     messages,
   }).anchorKey
+  const anchorMatches = Boolean(predictionAnchor && predictionAnchor === liveAnchor)
+  const safeAltIndex = idleAlternatives.length > 0 ? Math.min(Math.max(0, idleAltIndex), idleAlternatives.length - 1) : 0
+  const activeIdlePrediction = anchorMatches && idleAlternatives.length > 0 ? idleAlternatives[safeAltIndex] : ''
   const effectiveGhostSuffix = resolveEffectiveGhostSuffix({
     input,
     deterministicGhost: ghost.ghostSuffix,
     // A prediction belongs to the anchor it was generated for.
-    idlePrediction: predictionAnchor && predictionAnchor === liveAnchor ? idlePrediction : '',
+    idlePrediction: activeIdlePrediction,
     isComposing,
     dismissed: ghostDismissed,
     cursorAtEnd,
   })
+  const isIdlePrediction = Boolean(effectiveGhostSuffix && input === '' && !ghost.ghostSuffix && activeIdlePrediction)
 
   const applyComposerText = useCallback((next: string, cursorAt?: number) => {
     const pos = cursorAt ?? next.length
@@ -216,6 +225,16 @@ export function useComposerGhost({
     applyComposerText(lines.join('\n'))
   }, [input, applyComposerText])
 
+  const dismissGhost = useCallback(() => {
+    setIdleAlternatives([])
+    setIdleAltIndex(0)
+    setGhostDismissed(true)
+  }, [])
+
+  const cyclePrediction = useCallback((delta: 1 | -1 = 1) => {
+    setIdleAltIndex((i) => cyclePredictionIndex(i, idleAlternatives.length, delta))
+  }, [idleAlternatives.length])
+
   const acceptGhost = useCallback(() => {
     if (!effectiveGhostSuffix) return
     if (ghost.source === 'slash-cmd') {
@@ -229,7 +248,8 @@ export function useComposerGhost({
       }
     }
     const extraSpace = ghost.source === 'slash-arg' && ghost.activeSlashCommandId === 'role' ? ' ' : ''
-    setIdlePrediction('')
+    setIdleAlternatives([])
+    setIdleAltIndex(0)
     applyComposerText(input + effectiveGhostSuffix + extraSpace)
   }, [effectiveGhostSuffix, ghost, slashResults, slashIndex, input, applyComposerText])
 
@@ -264,10 +284,27 @@ export function useComposerGhost({
     }
     if (effectiveGhostSuffix) {
       if (e.key === 'Tab') { e.preventDefault(); acceptGhost(); return true }
-      if (e.key === 'Escape') { setIdlePrediction(''); setGhostDismissed(true); return true }
+      if (isIdlePrediction) {
+        if (e.key === 'ArrowRight' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && input === '') {
+          e.preventDefault()
+          acceptGhost()
+          return true
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === ']' && idleAlternatives.length > 1) {
+          e.preventDefault()
+          cyclePrediction(1)
+          return true
+        }
+        if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === '[' && idleAlternatives.length > 1) {
+          e.preventDefault()
+          cyclePrediction(-1)
+          return true
+        }
+      }
+      if (e.key === 'Escape') { e.preventDefault(); dismissGhost(); return true }
     }
     return false
-  }, [showSlash, slashResults, slashIndex, input, applyComposerText, handleSlashSelect, setShowSlash, slashArgCandidates, ghostDismissed, argIndex, handleSelectSlashArg, effectiveGhostSuffix, acceptGhost])
+  }, [showSlash, slashResults, slashIndex, input, applyComposerText, handleSlashSelect, setShowSlash, slashArgCandidates, ghostDismissed, argIndex, handleSelectSlashArg, effectiveGhostSuffix, isIdlePrediction, idleAlternatives.length, cyclePrediction, acceptGhost, dismissGhost])
 
   return {
     slashIndex, setSlashIndex, slashResults,
@@ -276,6 +313,12 @@ export function useComposerGhost({
     ghostDismissed, setGhostDismissed,
     setActiveRefSuggestion,
     ghostSuffix: effectiveGhostSuffix,
+    isIdlePrediction,
+    predictionCount: anchorMatches ? idleAlternatives.length : 0,
+    predictionIndex: safeAltIndex,
+    cyclePrediction,
+    acceptGhost,
+    dismissGhost,
     applyComposerText, syncSelection,
     handleSlashSelect, handleSelectSlashArg,
     handleCompletionKeyDown,

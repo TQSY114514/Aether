@@ -245,10 +245,50 @@ export function canRequestIdlePrediction(opts: {
     return { ok: false, anchorKey: null }
   }
   const last = messages[messages.length - 1]
-  if (!last || last.role !== 'assistant' || last.status === 'error' || !String(last.content || '').trim()) {
+  if (!last || last.role !== 'assistant' || last.status === 'error' || last.status === 'aborted' || !String(last.content || '').trim()) {
     return { ok: false, anchorKey: null }
   }
   return { ok: true, anchorKey: `${sessionId}:${last.id ?? messages.length}` }
+}
+
+const MAX_IDLE_PREDICTION_ALTERNATIVES = 3
+const MAX_IDLE_PREDICTION_CHARS = 160
+
+/**
+ * Normalize a Stage 2 prediction IPC payload into up to 3 unique single-line alternatives.
+ * Falls back to `[res.suggestion]` when `res.alternatives` is absent or empty.
+ */
+export function normalizePredictionAlternatives(
+  res?: { suggestion?: string; alternatives?: string[] } | null
+): string[] {
+  const source = Array.isArray(res?.alternatives) && res.alternatives.length > 0
+    ? res.alternatives
+    : (res?.suggestion ? [res.suggestion] : [])
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of source) {
+    if (typeof item !== 'string') continue
+    let line = item.split(/\r?\n/).map((p) => p.trim()).find(Boolean) || ''
+    line = line.replace(/^(?:\d+[.)]\s+|[-*•]\s+)/, '').trim()
+    line = line.replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '').trim()
+    if (!line || /^none$/i.test(line)) continue
+    const clipped = line.slice(0, MAX_IDLE_PREDICTION_CHARS).trim()
+    if (!clipped) continue
+    const key = clipped.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(clipped)
+    if (out.length >= MAX_IDLE_PREDICTION_ALTERNATIVES) break
+  }
+  return out
+}
+
+/**
+ * Wrap-around index step for cycling through idle prediction alternatives.
+ */
+export function cyclePredictionIndex(current: number, length: number, delta: 1 | -1): number {
+  if (length <= 0) return 0
+  return ((current + delta) % length + length) % length
 }
 
 /**

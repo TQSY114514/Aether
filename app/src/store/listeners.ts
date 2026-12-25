@@ -4,7 +4,6 @@ import type { TaskInfo } from "./types"
 import { taskProgressText, taskApi } from "./types"
 import { reconcileMessages } from "./chatSlice"
 import { t } from "../utils/i18n"
-import { composePromptWithSnippets } from "../utils/exportMarkdown"
 
 // Lazy store reference - set by initStoreListeners() after store creation.
 let _store: StoreApi<AppState> | null = null
@@ -37,6 +36,9 @@ let _thinkingStreamRaf = 0
 let _pendingThinkingDeltas: Record<number, string> = {}
 let _toolStreamRaf = 0
 let _pendingToolStreams: Record<number, { text: string; done: boolean }> = {}
+let _queueDrainTimer: ReturnType<typeof setTimeout> | null = null
+const _lastCacheByTurn = new Map<number, { cacheRead: number; cacheWrite: number }>()
+const MAX_CACHE_TURN_TRACK = 200
 let _statusListenerInstalled = false
 let _habitSuggestionInstalled = false
 let _todoListenerInstalled = false
@@ -178,6 +180,17 @@ export function ensureChunkListener() {
           delete nextTurnStarts[sid]
           return { next, nextTurnStarts }
         }
+        const scheduleQueueDrain = () => {
+          if (isStopping || _queueDrainTimer) return
+          const st2 = getStore().getState()
+          if (st2.queuePaused || st2.queuedMessages.length === 0 || Object.keys(st2.streamingBySession).length > 0) {
+            return
+          }
+          _queueDrainTimer = setTimeout(() => {
+            _queueDrainTimer = null
+            void getStore().getState().flushNextQueued?.()
+          }, 50)
+        }
         if (st.currentSessionId === sid && !isStopping) {
           window.electronAPI.message.list(sid).then(msgs => {
             if (getStore().getState().currentSessionId === sid) {
@@ -195,47 +208,24 @@ export function ensureChunkListener() {
                 return { streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
               })
             }
+            scheduleQueueDrain()
           }).catch(() => {
             getStore().setState((s) => {
               const { next, nextTurnStarts } = clearSessionStream(s)
               return { streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
             })
+            scheduleQueueDrain()
           })
         } else if (!isStopping) {
           getStore().setState((s) => {
             const { next, nextTurnStarts } = clearSessionStream(s)
             return { streamingBySession: next, turnStartsBySession: nextTurnStarts, sending: Object.keys(next).length > 0 }
           })
+          scheduleQueueDrain()
         }
         getStore().getState().pinSession(sid, 0).catch(() => {})
         getStore().getState().loadSessions()
-        const st2 = getStore().getState()
-        if (st2.queuedMessages.length > 0 && Object.keys(st2.streamingBySession).length === 0) {
-          setTimeout(async function processNextQueued() {
-            const st = getStore().getState()
-            if (st.queuedMessages.length === 0 || Object.keys(st.streamingBySession).length > 0) return
-            const q = st.queuedMessages[0]
-            getStore().setState((s) => ({ queuedMessages: s.queuedMessages.slice(1) }))
-            const targetSid = q.sessionId ?? st.currentSessionId
-            if (!targetSid) return processNextQueued()
-            const exists = st.sessions.some((s) => s.id === targetSid)
-            if (!exists) {
-              return processNextQueued()
-            }
-            if (st.currentSessionId !== targetSid) {
-              await st.selectSession(targetSid)
-            }
-            const st4 = getStore().getState()
-            const finalContent = composePromptWithSnippets(
-              q.content,
-              q.snippets,
-              (n) => t('paste.snippet_n', n)
-            )
-            const atts = q.attachments && q.attachments.length > 0 ? q.attachments : undefined
-            if (st4.chatMode === "arena") st4.runArena(finalContent)
-            else st4.sendMessage(finalContent, atts)
-          }, 50)
-        }
+        scheduleQueueDrain()
       })
     } else {
       _pendingDeltas[sessionId] = (_pendingDeltas[sessionId] || "") + delta
@@ -620,12 +610,60 @@ export function ensureLoopStateListener() {
 
 // Live usage listener (chat:usage — tool turns). The payload carries the
 // loop-accumulated totals; recordUsageEvent computes the per-round delta so
-// multiple rounds within one turn sum correctly.
+// multiple rounds within one turn sum correctly. Also tracks cumulative prompt
+// cache tokens and rolling output throughput on SessionUsage.
 export function ensureUsageListener() {
   if (_usageListenerInstalled) return
   _usageListenerInstalled = true
-  window.electronAPI.chat.onUsage?.(({ sessionId, messageId, inputTokens, outputTokens, costUsd }) => {
+  window.electronAPI.chat.onUsage?.(({ sessionId, messageId, inputTokens, outputTokens, costUsd, cacheReadTokens, cacheWriteTokens, tokensPerSec }) => {
+    const prevUsage = sessionId ? getStore().getState().usageBySession[sessionId] : undefined
+    const prevCacheRead = prevUsage?.cacheReadTokens || 0
+    const prevCacheWrite = prevUsage?.cacheWriteTokens || 0
+    const prevTps = prevUsage?.lastTokensPerSec
+
     getStore().getState().recordUsageEvent(sessionId, messageId, inputTokens, outputTokens, costUsd)
+
+    if (!sessionId) return
+    const curCacheRead = Math.max(0, Number(cacheReadTokens) || 0)
+    const curCacheWrite = Math.max(0, Number(cacheWriteTokens) || 0)
+    const turnPrev = messageId
+      ? (_lastCacheByTurn.get(messageId) || { cacheRead: 0, cacheWrite: 0 })
+      : { cacheRead: 0, cacheWrite: 0 }
+    const dCacheRead = Math.max(0, curCacheRead - turnPrev.cacheRead)
+    const dCacheWrite = Math.max(0, curCacheWrite - turnPrev.cacheWrite)
+    if (messageId) {
+      if (_lastCacheByTurn.size >= MAX_CACHE_TURN_TRACK && !_lastCacheByTurn.has(messageId)) {
+        const oldest = _lastCacheByTurn.keys().next().value
+        if (oldest !== undefined) _lastCacheByTurn.delete(oldest)
+      }
+      _lastCacheByTurn.set(messageId, {
+        cacheRead: Math.max(turnPrev.cacheRead, curCacheRead),
+        cacheWrite: Math.max(turnPrev.cacheWrite, curCacheWrite),
+      })
+    }
+
+    const nextCacheRead = prevCacheRead + dCacheRead
+    const nextCacheWrite = prevCacheWrite + dCacheWrite
+    const validTps = typeof tokensPerSec === 'number' && Number.isFinite(tokensPerSec) && tokensPerSec > 0
+      ? Math.round(tokensPerSec * 10) / 10
+      : prevTps
+
+    if (nextCacheRead > 0 || nextCacheWrite > 0 || validTps != null) {
+      getStore().setState((s) => {
+        const base = s.usageBySession[sessionId] || { turns: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 }
+        return {
+          usageBySession: {
+            ...s.usageBySession,
+            [sessionId]: {
+              ...base,
+              ...(nextCacheRead > 0 ? { cacheReadTokens: nextCacheRead } : {}),
+              ...(nextCacheWrite > 0 ? { cacheWriteTokens: nextCacheWrite } : {}),
+              ...(validTps != null ? { lastTokensPerSec: validTps } : {}),
+            },
+          },
+        }
+      })
+    }
   })
 }
 

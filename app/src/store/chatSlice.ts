@@ -17,7 +17,8 @@ import type { Message } from "@/types"
 import type { AppState, AgentMode } from "./types"
 import { decodeDataUrlText } from "./types"
 import { t } from "@/utils/i18n"
-import { chooseCodeFence } from "@/utils/exportMarkdown"
+import { chooseCodeFence, composePromptWithSnippets } from "@/utils/exportMarkdown"
+import { loadQueuedMessages, saveQueuedMessages, computeTokensPerSec } from "@/utils/composerHistory"
 import log from "@/utils/logger"
 import { ensureChunkListener, ensureToolCallListener, ensurePlanStepListener, ensurePlanSnapshotListener, ensureStatusListener, ensureTodoListener, ensureSubagentListener, ensureThinkingListener, ensureLoopStateListener, ensureUsageListener, ensureTurnSummaryListener, setStoppingSessionId } from "./listeners"
 
@@ -150,6 +151,50 @@ export function reconcileMessages(
   return { messages: changed ? merged : prev, changed }
 }
 
+function recordReturnUsageWithTelemetry(
+  set: (fn: (s: AppState) => Partial<AppState> | AppState) => void,
+  get: () => AppState,
+  sessionId: number,
+  messageId: number,
+  usage: {
+    prompt_tokens?: number
+    completion_tokens?: number
+    cost?: number
+    cache_read_tokens?: number
+    cache_creation_tokens?: number
+    latency_ms?: number
+  }
+) {
+  const prevUsage = get().usageBySession[sessionId]
+  const turnStart = get().turnStartsBySession?.[sessionId]
+  get().recordReturnUsage(sessionId, messageId, usage)
+
+  const elapsedMs = typeof usage.latency_ms === 'number' && usage.latency_ms > 0
+    ? usage.latency_ms
+    : (turnStart ? Date.now() - turnStart : 0)
+  const nextTps = computeTokensPerSec(Number(usage.completion_tokens) || 0, elapsedMs) ?? prevUsage?.lastTokensPerSec
+  const nextCacheRead = (prevUsage?.cacheReadTokens || 0) + Math.max(0, Number(usage.cache_read_tokens) || 0)
+  const nextCacheWrite = (prevUsage?.cacheWriteTokens || 0) + Math.max(0, Number(usage.cache_creation_tokens) || 0)
+
+  if (nextCacheRead > 0 || nextCacheWrite > 0 || nextTps != null) {
+    set((s) => {
+      const base = s.usageBySession[sessionId]
+      if (!base) return s
+      return {
+        usageBySession: {
+          ...s.usageBySession,
+          [sessionId]: {
+            ...base,
+            ...(nextCacheRead > 0 ? { cacheReadTokens: nextCacheRead } : {}),
+            ...(nextCacheWrite > 0 ? { cacheWriteTokens: nextCacheWrite } : {}),
+            ...(nextTps != null ? { lastTokensPerSec: nextTps } : {}),
+          },
+        },
+      }
+    })
+  }
+}
+
 export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> = (set, get) => ({
   chatMode: "normal",
   sending: false,
@@ -199,7 +244,10 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
   pendingQuestions: [],
   permissionRequests: [],
   proposedHabits: [],
-  queuedMessages: [],
+  queuedMessages: (() => {
+    return loadQueuedMessages()
+  })(),
+  queuePaused: loadQueuedMessages().length > 0,
   loopingSessions: new Set<number>(),
   thinkingEnabled: true,
   effortLevel: 'medium',
@@ -357,7 +405,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       // Non-tool turns report usage in the chat.send result; fold it into the
       // same accumulator (tool turns arrive via chat:usage events instead).
       if (result?.usage && result.messageId) {
-        get().recordReturnUsage(targetSessionId, result.messageId, result.usage)
+        recordReturnUsageWithTelemetry(set, get, targetSessionId, result.messageId, result.usage)
       }
       if (overrides?.throwOnError) {
         if (result?.error) {
@@ -390,6 +438,9 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
   stopGeneration: async () => {
     const st0 = get()
     const sid0 = st0.currentSessionId
+    if (st0.queuedMessages.length > 0) {
+      set({ queuePaused: true })
+    }
     const preservedContent = (sid0 ? st0.streamingBySession[sid0]?.content : "") ?? ""
     const preservedMsgId = sid0 ? st0.streamingBySession[sid0]?.messageId : null
     const preservedTurnStart = sid0 ? st0.turnStartsBySession?.[sid0] : undefined
@@ -528,7 +579,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       })
       // Regenerated turns count toward cost too — same non-tool usage path.
       if (result?.usage && result.messageId) {
-        get().recordReturnUsage(currentSessionId, result.messageId, result.usage)
+        recordReturnUsageWithTelemetry(set, get, currentSessionId, result.messageId, result.usage)
       }
     } catch (err) {
       set(clearStreaming(currentSessionId))
@@ -655,7 +706,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       })
       // Edited-and-rerun turns count toward cost too — same non-tool path.
       if (result?.usage && result.messageId) {
-        get().recordReturnUsage(currentSessionId, result.messageId, result.usage)
+        recordReturnUsageWithTelemetry(set, get, currentSessionId, result.messageId, result.usage)
       }
     } catch (err) {
       set(clearStreaming(currentSessionId))
@@ -822,6 +873,45 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     set((s) => ({ proposedHabits: s.proposedHabits.filter((h) => h.key !== key) }))
   },
 
+  setQueuePaused: (paused) => {
+    set({ queuePaused: Boolean(paused) })
+  },
+
+  flushNextQueued: async () => {
+    const st = get()
+    if (st.queuePaused || st.queuedMessages.length === 0 || Object.keys(st.streamingBySession).length > 0) {
+      return
+    }
+    const [q, ...rest] = st.queuedMessages
+    set({
+      queuedMessages: rest,
+      ...(rest.length === 0 ? { queuePaused: false } : {}),
+    })
+    saveQueuedMessages(rest)
+    const targetSid = q.sessionId ?? st.currentSessionId
+    if (!targetSid) {
+      if (rest.length > 0) await get().flushNextQueued()
+      return
+    }
+    const exists = st.sessions.some((s) => s.id === targetSid)
+    if (!exists) {
+      if (rest.length > 0) await get().flushNextQueued()
+      return
+    }
+    if (st.currentSessionId !== targetSid) {
+      await st.selectSession(targetSid)
+    }
+    const st4 = get()
+    const finalContent = composePromptWithSnippets(
+      q.content,
+      q.snippets,
+      (n) => t('paste.snippet_n', n)
+    )
+    const atts = q.attachments && q.attachments.length > 0 ? q.attachments : undefined
+    if (st4.chatMode === "arena") st4.runArena(finalContent)
+    else st4.sendMessage(finalContent, atts)
+  },
+
   enqueueMessage: (content, sessionId, extras) => {
     const targetSid = sessionId ?? get().currentSessionId ?? undefined
     const item = {
@@ -831,12 +921,23 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       ...(extras?.attachments && extras.attachments.length > 0 ? { attachments: extras.attachments } : {}),
       ...(extras?.snippets && extras.snippets.length > 0 ? { snippets: extras.snippets } : {}),
     }
-    set((s) => ({ queuedMessages: [...s.queuedMessages, item] }))
+    set((s) => {
+      const next = [...s.queuedMessages, item]
+      saveQueuedMessages(next)
+      return { queuedMessages: next }
+    })
     get().triggerHint("first_queue", t("hint.first_queue"))
   },
 
   removeQueued: (id) => {
-    set((s) => ({ queuedMessages: s.queuedMessages.filter((m) => m.id !== id) }))
+    set((s) => {
+      const next = s.queuedMessages.filter((m) => m.id !== id)
+      saveQueuedMessages(next)
+      return {
+        queuedMessages: next,
+        ...(next.length === 0 ? { queuePaused: false } : {}),
+      }
+    })
   },
 
   reorderQueued: (fromIndex, toIndex) => {
@@ -846,18 +947,22 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       const next = [...s.queuedMessages]
       const [item] = next.splice(fromIndex, 1)
       next.splice(toIndex, 0, item)
+      saveQueuedMessages(next)
       return { queuedMessages: next }
     })
   },
 
   updateQueued: (id, content) => {
-    set((s) => ({
-      queuedMessages: s.queuedMessages.map((m) => m.id === id ? { ...m, content } : m)
-    }))
+    set((s) => {
+      const next = s.queuedMessages.map((m) => m.id === id ? { ...m, content } : m)
+      saveQueuedMessages(next)
+      return { queuedMessages: next }
+    })
   },
 
   clearQueued: () => {
-    set({ queuedMessages: [] })
+    saveQueuedMessages([])
+    set({ queuedMessages: [], queuePaused: false })
   },
 
   appendArenaResult: (sessionId, result) => {

@@ -421,6 +421,9 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   let thinkingStartedAt = null
   let accumulatedThinking = ''
   let thinkingDurationMs = 0
+  let roundStartedAt = Date.now()
+  let roundFirstTokenAt = null
+  let lastReportedOutputTokens = 0
 
   const thinkingBatcher = createLeadingBatcher((delta) => {
     safeSend('chat:thinking-chunk', { messageId: msgId, sessionId, delta, done: false })
@@ -444,6 +447,7 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   // Always hook up thinking start/end/delta for all models so any model with reasoning or <think> tags streams live
   callbacks.onThinkingStart = () => {
     thinkingStartedAt = Date.now()
+    if (roundFirstTokenAt == null) roundFirstTokenAt = thinkingStartedAt
     safeSend('chat:thinking-start', { messageId: msgId, sessionId, startedAt: thinkingStartedAt })
   }
   callbacks.onThinkingEnd   = () => {
@@ -452,12 +456,21 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     thinkingStartedAt = null
     safeSend('chat:thinking-end',   { messageId: msgId, sessionId, durationMs })
   }
-  callbacks.onThinkingDelta = (text) => { if (text) accumulatedThinking += text; thinkingBatcher.push(text) }
+  callbacks.onThinkingDelta = (text) => {
+    if (text) {
+      if (roundFirstTokenAt == null) roundFirstTokenAt = Date.now()
+      accumulatedThinking += text
+    }
+    thinkingBatcher.push(text)
+  }
   callbacks.getThinkingData = () => ({
     content: accumulatedThinking,
     durationMs: thinkingDurationMs + (thinkingStartedAt ? Date.now() - thinkingStartedAt : 0),
   })
-  callbacks.onStreamDelta = (delta) => streamBatcher.push(delta)
+  callbacks.onStreamDelta = (delta) => {
+    if (delta && roundFirstTokenAt == null) roundFirstTokenAt = Date.now()
+    streamBatcher.push(delta)
+  }
 
   callbacks.onToolCall = (entry) => {
     callbacks.flushStreams()
@@ -484,19 +497,75 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   callbacks.onSubagentEvent = (event) =>
     safeSend('chat:subagent-event', { messageId: msgId, sessionId, event })
 
-  // Live token/cost reporting: toolLoop calls onUsage({input, output}) after
+  // Live token/cost reporting: toolLoop calls onUsage({input, output, ...}) after
   // each model round with the loop-accumulated totals. Compute the USD cost
-  // from the resolved model's price columns (0 when unpriced) and emit a
-  // chat:usage event so the renderer can show per-turn + cumulative cost live.
+  // from the resolved model's price columns (0 when unpriced), extract any
+  // prompt cache & throughput telemetry, and emit a chat:usage event.
   callbacks.onUsage = (usage) => {
-    const inputTokens = Number(usage?.input) || 0
-    const outputTokens = Number(usage?.output) || 0
+    const now = Date.now()
+    const inputTokens = Number(usage?.input ?? usage?.prompt_tokens ?? usage?.input_tokens) || 0
+    const outputTokens = Number(usage?.output ?? usage?.completion_tokens ?? usage?.output_tokens) || 0
+    const cacheReadTokens = Number(
+      usage?.cacheReadTokens ??
+      usage?.cache_read_tokens ??
+      usage?.cache_read_input_tokens ??
+      usage?.cached_tokens ??
+      usage?.prompt_tokens_details?.cached_tokens ??
+      0
+    ) || 0
+    const cacheWriteTokens = Number(
+      usage?.cacheWriteTokens ??
+      usage?.cache_write_tokens ??
+      usage?.cache_creation_tokens ??
+      usage?.cache_creation_input_tokens ??
+      0
+    ) || 0
+
+    const deltaOutput = Math.max(0, outputTokens - lastReportedOutputTokens)
+    lastReportedOutputTokens = Math.max(lastReportedOutputTokens, outputTokens)
+
+    let tokensPerSec
+    const explicitTps = Number(usage?.tokensPerSec)
+    if (Number.isFinite(explicitTps) && explicitTps > 0) {
+      tokensPerSec = Math.round(explicitTps * 10) / 10
+    } else {
+      const explicitMs = Number(usage?.latencyMs ?? usage?.durationMs)
+      const measuredMs = Number.isFinite(explicitMs) && explicitMs > 0
+        ? explicitMs
+        : (now - (roundFirstTokenAt ?? roundStartedAt))
+      const tokForRate = deltaOutput > 0 ? deltaOutput : outputTokens
+      if (tokForRate > 0 && measuredMs >= 50) {
+        const computed = tokForRate / (measuredMs / 1000)
+        if (Number.isFinite(computed) && computed > 0) {
+          tokensPerSec = Math.round(computed * 10) / 10
+        }
+      }
+    }
+    roundStartedAt = now
+    roundFirstTokenAt = null
+
     let costUsd = 0
     try {
       const { computeCost } = require('../utils/cost')
-      costUsd = computeCost(model, { prompt_tokens: inputTokens, completion_tokens: outputTokens })
+      costUsd = computeCost(model, {
+        prompt_tokens: inputTokens,
+        completion_tokens: outputTokens,
+        cache_read_tokens: cacheReadTokens,
+      })
     } catch {}
-    safeSend('chat:usage', { sessionId, messageId: msgId, inputTokens, outputTokens, costUsd })
+    const payload = {
+      sessionId,
+      messageId: msgId,
+      inputTokens,
+      outputTokens,
+      costUsd,
+      cacheReadTokens,
+      cacheWriteTokens,
+    }
+    if (tokensPerSec !== undefined) {
+      payload.tokensPerSec = tokensPerSec
+    }
+    safeSend('chat:usage', payload)
   }
 
   // Stream tool output (run_command stdout, etc.) in real-time with 50ms leading batching.

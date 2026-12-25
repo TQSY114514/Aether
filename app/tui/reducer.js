@@ -44,6 +44,9 @@ export const initialTuiState = Object.freeze({
   // open=true → 渲染实时思考（运行中）; END 后 open=false 块仍保留供 Enter 展开;
   // 下次 THINKING_START 或 RESET 才清除。
   thinking: { open: false, text: '' },
+  // ── 工作台右侧边栏与子代理状态（Ctrl+B / /sidebar / /subagents）────────
+  sidebarOpen: false,
+  subagents: [], // [{ id, name, role, task, status, currentTool, summary, output, error, startedAt, updatedAt, finishedAt, latencyMs, toolCount, childSessionId }]
 })
 
 // 审批模式预设（Shift+Tab 循环顺序）; 对齐行业: manual → acceptEdits → plan
@@ -499,6 +502,153 @@ export function tuiReducer(state = initialTuiState, action) {
       if (!state.thinking.text) return state
       return { ...state, thinking: { ...state.thinking, open: !state.thinking.open } }
 
+    // ── 工作台右侧边栏（Ctrl+B / /sidebar）─────────────────────────────
+    case 'SIDEBAR_TOGGLE':
+      return { ...state, sidebarOpen: !state.sidebarOpen }
+
+    case 'SIDEBAR_SET':
+      return { ...state, sidebarOpen: Boolean(action.open) }
+
+    // ── 子代理实时进度与历史（SUBAGENT_UPDATE / SUBAGENT_CLEAR）───────────
+    case 'SUBAGENT_UPDATE': {
+      const evt = (action.event && typeof action.event === 'object')
+        ? action.event
+        : (action.subagent && typeof action.subagent === 'object' ? action.subagent : null)
+      if (!evt) return state
+      const rawId = evt.id ?? evt.subagentId ?? evt.taskId
+      if (rawId == null || String(rawId).trim() === '') return state
+      const id = String(rawId).trim()
+
+      const existingIdx = state.subagents.findIndex((s) => s.id === id)
+      const prev = existingIdx >= 0 ? state.subagents[existingIdx] : null
+      const now = Number.isFinite(evt.updatedAt)
+        ? evt.updatedAt
+        : (Number.isFinite(evt.timestamp) ? evt.timestamp : Date.now())
+
+      const evtType = String(evt.type || '').toLowerCase()
+      const explicitStatus = evt.status ? String(evt.status).toLowerCase() : ''
+      let status = prev ? prev.status : 'running'
+      if (explicitStatus) {
+        if (explicitStatus === 'completed' || explicitStatus === 'success') status = 'done'
+        else if (explicitStatus === 'failed' || explicitStatus === 'timeout') status = 'error'
+        else if (explicitStatus === 'canceled' || explicitStatus === 'aborted' || explicitStatus === 'stopped') status = 'cancelled'
+        else if (['running', 'queued', 'done', 'error', 'cancelled'].includes(explicitStatus)) status = explicitStatus
+      } else if (evtType === 'done' || evtType === 'complete' || evtType === 'completed') {
+        status = 'done'
+      } else if (evtType === 'error' || evtType === 'failed' || evtType === 'timeout') {
+        status = 'error'
+      } else if (evtType === 'cancelled' || evtType === 'canceled' || evtType === 'cancel') {
+        status = 'cancelled'
+      } else if (evtType === 'start') {
+        status = 'running'
+      }
+
+      const isTerminal = status === 'done' || status === 'error' || status === 'cancelled'
+
+      // 工具进度追踪
+      let currentTool = prev ? prev.currentTool : null
+      let toolCount = prev && Number.isFinite(prev.toolCount) ? prev.toolCount : 0
+      if (evt.tool != null) {
+        if (typeof evt.tool === 'string') {
+          currentTool = evt.tool || null
+        } else if (typeof evt.tool === 'object') {
+          const toolName = evt.tool.name ? String(evt.tool.name) : null
+          const finishedTool = evt.tool.result !== undefined || evt.tool.error !== undefined
+          if (finishedTool) {
+            if (!toolName || currentTool === toolName) currentTool = null
+          } else if (toolName) {
+            currentTool = toolName
+            toolCount += 1
+          }
+        }
+      } else if (evt.currentTool !== undefined) {
+        currentTool = evt.currentTool ? String(evt.currentTool) : null
+      }
+      if (Number.isFinite(evt.toolCount)) toolCount = Math.max(0, Math.floor(evt.toolCount))
+      if (isTerminal) currentTool = null
+
+      // 输出累积（支持完整 output 或流式 text delta，尾部保留 20000 上限）
+      let output = prev ? (prev.output || '') : ''
+      if (typeof evt.output === 'string') {
+        output = evt.output.length > SUBAGENT_OUTPUT_LIMIT
+          ? evt.output.slice(evt.output.length - SUBAGENT_OUTPUT_LIMIT)
+          : evt.output
+      } else if ((evtType === 'text' || evtType === 'stream') && typeof evt.delta === 'string' && evt.delta) {
+        const joined = output + evt.delta
+        output = joined.length > SUBAGENT_OUTPUT_LIMIT
+          ? joined.slice(joined.length - SUBAGENT_OUTPUT_LIMIT)
+          : joined
+      }
+
+      const error = evt.error != null ? String(evt.error) : (prev ? prev.error : null)
+      let summary = prev ? (prev.summary || '') : ''
+      if (typeof evt.summary === 'string' && evt.summary.trim()) {
+        summary = evt.summary.trim()
+      } else if (evtType === 'status' && typeof evt.text === 'string' && evt.text.trim()) {
+        summary = evt.text.trim()
+      } else if (status === 'error' && error) {
+        summary = error
+      } else if (status === 'done' && output) {
+        const firstLine = output.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || ''
+        if (firstLine) summary = firstLine.slice(0, 120)
+      }
+
+      const role = evt.role != null ? String(evt.role) : (prev ? prev.role : null)
+      const fallbackName = evt.index != null ? `subagent-#${Number(evt.index) + 1}` : id
+      const name = evt.name != null && String(evt.name).trim()
+        ? String(evt.name).trim()
+        : (prev ? prev.name : (role || fallbackName))
+      const task = evt.task != null ? String(evt.task) : (prev ? prev.task : '')
+      const startedAt = prev && Number.isFinite(prev.startedAt)
+        ? prev.startedAt
+        : (Number.isFinite(evt.startedAt) ? evt.startedAt : now)
+      const finishedAt = isTerminal
+        ? (Number.isFinite(evt.finishedAt) ? evt.finishedAt : now)
+        : (prev ? prev.finishedAt : null)
+      const latencyMs = Number.isFinite(evt.latencyMs)
+        ? evt.latencyMs
+        : (isTerminal && finishedAt != null && startedAt != null
+          ? Math.max(0, finishedAt - startedAt)
+          : (prev ? prev.latencyMs : null))
+      const childSessionId = evt.childSessionId != null
+        ? evt.childSessionId
+        : (prev ? prev.childSessionId : null)
+
+      const record = {
+        id,
+        name,
+        role,
+        task,
+        status,
+        currentTool,
+        summary,
+        output,
+        error,
+        startedAt,
+        updatedAt: now,
+        finishedAt,
+        latencyMs,
+        toolCount,
+        childSessionId,
+      }
+
+      const nextList = [...state.subagents]
+      if (existingIdx >= 0) {
+        nextList[existingIdx] = record
+      } else {
+        nextList.push(record)
+        // 超过上限时优先保留运行中记录，淘汰最早的终态记录
+        while (nextList.length > SUBAGENT_HISTORY_LIMIT) {
+          const dropIdx = nextList.findIndex((s) => s.status !== 'running' && s.status !== 'queued')
+          nextList.splice(dropIdx >= 0 ? dropIdx : 0, 1)
+        }
+      }
+      return { ...state, subagents: nextList }
+    }
+
+    case 'SUBAGENT_CLEAR':
+      return state.subagents.length ? { ...state, subagents: [] } : state
+
     case 'RESET':
       return { ...initialTuiState }
 
@@ -526,11 +676,17 @@ export function summarizeState(state) {
     quitRequested: state.quitRequested,
     todos: Array.isArray(state.todos) ? state.todos.length : 0, // W1-t9: 计数（smoke JSON 紧凑）
     thinkingLen: state.thinking ? state.thinking.text.length : 0, // W3-t21: 仅计数, 保持 smoke JSON 紧凑
+    sidebarOpen: Boolean(state.sidebarOpen),
+    subagents: Array.isArray(state.subagents) ? state.subagents.length : 0,
   }
 }
 
 // ── W3-t21: 思考缓冲上限（THINKING_DELTA 累积尾部保留）──────────────────
 export const THINKING_BUFFER_LIMIT = 4000
+
+// ── 子代理历史与输出缓冲上限 ─────────────────────────────────────────────
+export const SUBAGENT_HISTORY_LIMIT = 50
+export const SUBAGENT_OUTPUT_LIMIT = 20000
 
 // ── W0-t7: 消息渲染文本（截断/展开纯函数, App.mjs MessageLine 共用）──────────
 // expanded=true → 完整文本（无 4000 上限、无提示）;

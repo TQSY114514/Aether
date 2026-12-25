@@ -120,6 +120,59 @@ function registerGitHandlers(ipcMain, db) {
     if (!gitRoot) return { success: false, error: 'not a git repository' }
     return gitAutoCommit.getDiffForReview(gitRoot, { targetRef, maxDiffLines, focus })
   })
+
+  // Shared helper for structured diff & granular staging/revert handlers.
+  function resolveAuthorizedRoot(opts) {
+    if (opts != null && (typeof opts !== 'object' || Array.isArray(opts))) {
+      return { ok: false, error: 'invalid options' }
+    }
+    const o = opts || {}
+    const rawRoot = o.cwd ? String(o.cwd) : getWorkspaceRoot(o.sessionId)
+    const root = rawRoot ? path.resolve(String(rawRoot)) : null
+    if (!root) return { ok: false, error: 'no workspace configured' }
+    if (!isAuthorizedWorkspace(db, root)) return { ok: false, error: 'unauthorized workspace path' }
+    return { ok: true, root }
+  }
+
+  // Structured per-file git diff (unstaged / staged / all / branch / last-turn).
+  ipcMain.handle('git:diff', (_e, opts = {}) => {
+    const resolved = resolveAuthorizedRoot(opts)
+    if (!resolved.ok) return { success: false, error: resolved.error }
+    const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
+    if (!gitRoot) return { success: true, isGitRepo: false, files: [] }
+    const { scope, baseBranch } = opts || {}
+    return gitAutoCommit.getStructuredDiff(gitRoot, { scope, baseBranch })
+  })
+
+  // Granular stage (file list, unified patch hunk, or all).
+  ipcMain.handle('git:stage', (_e, opts = {}) => {
+    const resolved = resolveAuthorizedRoot(opts)
+    if (!resolved.ok) return { success: false, error: resolved.error }
+    const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
+    if (!gitRoot) return { success: false, error: 'not a git repository' }
+    const { files, patch, all } = opts || {}
+    return gitAutoCommit.stageChanges(gitRoot, { files, patch, all })
+  })
+
+  // Granular unstage (file list, unified patch hunk, or all).
+  ipcMain.handle('git:unstage', (_e, opts = {}) => {
+    const resolved = resolveAuthorizedRoot(opts)
+    if (!resolved.ok) return { success: false, error: resolved.error }
+    const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
+    if (!gitRoot) return { success: false, error: 'not a git repository' }
+    const { files, patch, all } = opts || {}
+    return gitAutoCommit.unstageChanges(gitRoot, { files, patch, all })
+  })
+
+  // Granular safe revert (file list, unified patch hunk, or tracked-only all; never reset --hard or clean -fd).
+  ipcMain.handle('git:revert', (_e, opts = {}) => {
+    const resolved = resolveAuthorizedRoot(opts)
+    if (!resolved.ok) return { success: false, error: resolved.error }
+    const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
+    if (!gitRoot) return { success: false, error: 'not a git repository' }
+    const { files, patch, all } = opts || {}
+    return gitAutoCommit.revertChanges(gitRoot, { files, patch, all })
+  })
 }
 
 module.exports = { registerGitHandlers }

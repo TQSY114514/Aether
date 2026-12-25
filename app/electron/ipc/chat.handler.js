@@ -582,29 +582,36 @@ The user is asking a quick side question about the ongoing conversation.
 
   // ─── Stage 2 Idle Next-Prompt Prediction IPC ────────────────────────────
   ipcMain.handle('chat:predict-next', async (_e, arg1, arg2) => {
+    const empty = { suggestion: '', alternatives: [] }
     try {
       const featureFlags = require('../featureFlags')
-      if (!featureFlags.isEnabled(db, 'composer.nextPromptPrediction')) {
-        return { suggestion: '' }
-      }
+      if (!featureFlags.isEnabled(db, 'composer.nextPromptPrediction')) return empty
+      if (featureFlags.isEnabled(db, 'agent.poorMode')) return empty
       const payload = (arg1 && typeof arg1 === 'object') ? arg1 : { sessionId: arg1, modelId: arg2 }
       const rawSid = payload.sessionId
-      if (rawSid === undefined || rawSid === null || rawSid === '') {
-        return { suggestion: '' }
-      }
+      if (rawSid === undefined || rawSid === null || rawSid === '') return empty
       const sid = Number(rawSid) || rawSid
+
+      const session = db?.getSession?.(sid) || null
+      let sessionCfg = null
+      if (session && session.config) {
+        try { sessionCfg = JSON.parse(session.config) } catch {}
+      }
+      const activeMode = payload.agentMode || sessionCfg?.agentMode
+      if (activeMode === 'plan') return empty
+
       const recent = (typeof db?.getRecentChatMessages === 'function'
         ? db.getRecentChatMessages(sid, 6)
         : ((db?.getMessagesForContext?.(sid) || db?.getMessages?.(sid) || [])
             .filter(m => (m.role === 'user' || m.role === 'assistant') && m.content)
             .slice(-6))) || []
-      if (recent.length === 0) return { suggestion: '' }
-
-      const session = db?.getSession?.(sid) || null
-      let targetModelId = payload.modelId
-      if (!targetModelId && session && session.config) {
-        try { targetModelId = JSON.parse(session.config)?.modelId } catch {}
+      if (recent.length === 0) return empty
+      const lastMsg = recent[recent.length - 1]
+      if (!lastMsg || lastMsg.error || lastMsg.status === 'error' || lastMsg.status === 'aborted') {
+        return empty
       }
+
+      let targetModelId = payload.modelId || sessionCfg?.modelId
       const isProvEnabled = (p) => Boolean(p) && p.enabled !== 0 && p.enabled !== false
       let model = targetModelId ? db?.getModel?.(targetModelId) : null
       let provider = model?.provider_id ? db?.getProvider?.(model.provider_id) : null
@@ -643,9 +650,9 @@ The user is asking a quick side question about the ongoing conversation.
           }
         }
       }
-      if (!model || !model.provider_id) return { suggestion: '' }
+      if (!model || !model.provider_id) return empty
       if (!provider) provider = db?.getProvider?.(model.provider_id)
-      if (!isProvEnabled(provider)) return { suggestion: '' }
+      if (!isProvEnabled(provider)) return empty
 
       const prevCtrl = predictAbortControllers.get(sid)
       if (prevCtrl) {
@@ -655,7 +662,7 @@ The user is asking a quick side question about the ongoing conversation.
       predictAbortControllers.set(sid, ctrl)
       const timer = setTimeout(() => {
         try { ctrl.abort() } catch {}
-      }, 4000)
+      }, 6000)
       if (typeof timer.unref === 'function') timer.unref()
 
       try {
@@ -670,20 +677,30 @@ The user is asking a quick side question about the ongoing conversation.
           messages: [
             {
               role: 'system',
-              content: 'Predict the user\'s most likely short next prompt based on the conversation. Output ONLY one concise single-line prompt in the user\'s language, with no quotes, markdown, or explanation. Output NONE if nothing clear follows.',
+              content: 'Predict up to 3 concise single-line next prompts the user is most likely to send based on the conversation. Output one prompt per line in the user\'s language, with no bullets, numbering, quotes, markdown, or explanation. Output NONE if nothing clear follows.',
             },
             { role: 'user', content: transcript },
           ],
-          options: { max_tokens: 48, temperature: 0.2 },
+          options: { max_tokens: 128, temperature: 0.3 },
         })
-        if (ctrl.signal.aborted) return { suggestion: '' }
-        const firstLine = String(raw || '')
-          .split(/\r?\n/)
-          .map(l => l.trim())
-          .find(Boolean) || ''
-        const cleaned = firstLine.replace(/^["'`]+|["'`]+$/g, '').trim()
-        if (!cleaned || /^none$/i.test(cleaned)) return { suggestion: '' }
-        return { suggestion: cleaned.slice(0, 160).trim() }
+        if (ctrl.signal.aborted) return empty
+        const seen = new Set()
+        const alternatives = []
+        for (const rawLine of String(raw || '').split(/\r?\n/)) {
+          let line = rawLine.trim()
+          if (!line) continue
+          line = line.replace(/^(?:\d+[.)]\s+|[-*•]\s+)/, '').trim()
+          line = line.replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '').trim()
+          if (!line || /^none$/i.test(line)) continue
+          const clipped = line.slice(0, 160).trim()
+          if (!clipped) continue
+          const key = clipped.toLowerCase()
+          if (seen.has(key)) continue
+          seen.add(key)
+          alternatives.push(clipped)
+          if (alternatives.length >= 3) break
+        }
+        return { suggestion: alternatives[0] || '', alternatives }
       } finally {
         clearTimeout(timer)
         if (predictAbortControllers.get(sid) === ctrl) {
@@ -691,7 +708,7 @@ The user is asking a quick side question about the ongoing conversation.
         }
       }
     } catch {
-      return { suggestion: '' }
+      return empty
     }
   })
 

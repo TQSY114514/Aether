@@ -1,4 +1,4 @@
-﻿// ─────────────────────────────────────────────────────────────────────────────
+// ─────────────────────────────────────────────────────────────────────────────
 // App.mjs — TUI 根组件（todo 1）+ 权限审批面板 + diff/回滚（todo 4）
 // createElement 风格、无 JSX：Node v24 无法加载 .jsx（ISSUE-01 实证），且引入
 // 加载器会违反「新依赖仅限纯 JS」护栏——故组件一律用 react.createElement 手写。
@@ -8,7 +8,7 @@ import { readFileSync, existsSync, writeFileSync, appendFileSync, rmSync } from 
 import { execFile } from 'node:child_process' // W3-t19: !shell 执行 / W3-t23: git diff
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Box, Text, useInput, useApp } from 'ink'
+import { Box, Text, useInput, useApp, useStdout } from 'ink'
 import { tuiReducer, initialTuiState, messageDisplay, THINKING_BUFFER_LIMIT } from './reducer.js'
 import { runSession, createTuiPermissionHandler, decidePermission, toolToSnapshotPath, injectSteering, resolveSessionResources } from './runSession.js'
 import { createAllowRulesStore, decideTuiPermission } from './allowRules.js'
@@ -36,6 +36,7 @@ import { parseDiffStat, splitDiffFiles, diffToViewLines } from './diffParse.js' 
 import { loadKeybindings } from './keybindings.js'
 import { loadAuthKeys, saveAuthKey } from './authStore.js'
 import { isLegacyConsole } from './terminal.js'
+import { SidebarPanel, SubagentOverlay, computeSidebarLayout, createSubagentOverlayState } from './sidebar.js'
 
 // Tokyo Night 风格配色（克制、低饱和，参考 opencode 现代终端观感）
 // 语义 tokens（对齐 opencode theme 结构）：组件只引用 token，不写裸色值。
@@ -196,6 +197,8 @@ function fmtElapsed(sec) {
 // 其余（approval/effort/budget/tool/steer/todos/think/tools）从行内移到
 // 输入框 meta 行（下方 App 渲染处保留 effort 等高频项）。
 function StatusBar({ state, tick, ctxK, extra, elapsedSec }) {
+  const subagents = Array.isArray(state.subagents) ? state.subagents : []
+  const runningSubagents = subagents.filter((s) => s && s.status === 'running').length
   const bits = [
     state.running ? `${tick} running ${fmtElapsed(elapsedSec)}` : '● idle',
     state.modelName ? `model:${state.modelName}` : null,
@@ -204,6 +207,7 @@ function StatusBar({ state, tick, ctxK, extra, elapsedSec }) {
     state.approvalMode !== 'manual' ? `approval:${state.approvalMode}` : null,
     state.currentTool ? `tool:${state.currentTool}` : null,
     state.todos.length ? `todos:${state.todos.length}` : null,
+    subagents.length ? (runningSubagents > 0 ? `subagents:${runningSubagents}/${subagents.length}` : `subagents:${subagents.length}`) : null,
     state.thinking && state.thinking.text ? (state.thinking.open ? (state.running ? 'think:on' : 'think:end') : `think:${state.thinking.text.length}`) : null,
     extra || null,
   ].filter(Boolean)
@@ -232,6 +236,26 @@ function ThinkingBlock({ thinking, running }) {
 
 export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCmd, stdin: stdinProp, tuiLog, resumeContinue, resumeSessionId, resumeFork }) {
   const { stdin, stdout, exit } = useApp()
+  const { stdout: inkStdout } = useStdout()
+  const activeStdout = inkStdout || stdout || process.stdout
+  const [termCols, setTermCols] = useState(() => (
+    activeStdout && Number.isFinite(activeStdout.columns) && activeStdout.columns > 0 ? activeStdout.columns : 80
+  ))
+  const termColsRef = useRef(termCols)
+  termColsRef.current = termCols
+  useEffect(() => {
+    if (!activeStdout || typeof activeStdout.on !== 'function') return
+    const onResize = () => {
+      if (Number.isFinite(activeStdout.columns) && activeStdout.columns > 0) {
+        setTermCols(activeStdout.columns)
+      }
+    }
+    activeStdout.on('resize', onResize)
+    return () => {
+      if (typeof activeStdout.off === 'function') activeStdout.off('resize', onResize)
+      else if (typeof activeStdout.removeListener === 'function') activeStdout.removeListener('resize', onResize)
+    }
+  }, [activeStdout])
   const [state, realDispatch] = useReducer(tuiReducer, initialTuiState)
   // 诊断日志(--tui-log <path>): 记录所有 dispatch 动作与时间戳, 排查无输出问题
   const dispatch = useCallback((a) => {
@@ -243,7 +267,8 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     }
     realDispatch(a)
   }, [tuiLog])
-  const tick = useTicker(500, SPINNER, state.running)
+  const hasRunningSubagent = Array.isArray(state.subagents) && state.subagents.some((s) => s && s.status === 'running')
+  const tick = useTicker(500, SPINNER, state.running || hasRunningSubagent)
   // 运行时长（codex-cli StatusIndicator 同款）: running 起计时, 结束清零。
   // 独立 1s ticker 只更新这个数字, 避免拖累整帧重绘。
   const [elapsedSec, setElapsedSec] = useState(0)
@@ -253,6 +278,26 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     const t = setInterval(() => setElapsedSec(Math.floor((Date.now() - t0) / 1000)), 1000)
     return () => clearInterval(t)
   }, [state.running])
+  // 模型 context_window 缓存（供右侧侧边栏上下文百分比条复用）
+  const [contextLimit, setContextLimit] = useState(null)
+  useEffect(() => {
+    let db = null
+    try {
+      db = openSessionDb(dbPath)
+      if (!db) { setContextLimit(null); return }
+      const resolved = resolveProviderModel(db, { modelName: state.modelName || modelName })
+      if (resolved && resolved.model && resolved.model.id != null) {
+        const row = db.prepare('SELECT context_window FROM model WHERE id = ?').get(resolved.model.id)
+        setContextLimit(row && Number(row.context_window) > 0 ? Number(row.context_window) : null)
+      } else {
+        setContextLimit(null)
+      }
+    } catch {
+      setContextLimit(null)
+    } finally {
+      try { db?.close() } catch {}
+    }
+  }, [dbPath, state.modelName, modelName])
   const sessionBusyRef = useRef(false)
   // W2-t16: /delete 两步确认——pendingDeleteRef 持有待确认删除的 dbSessionId;
   // 任何其他命令/普通输入都会清除（见 handleCommand 入口与 startSession）。
@@ -291,6 +336,16 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const [paletteFilter, setPaletteFilter] = useState('')
   // W1-t9: todo 清单面板（Claude Code Ctrl+T 同款; App 本地状态, 不进核心状态机）
   const [todoOpen, setTodoOpen] = useState(false)
+  // /subagents 子代理检视器浮层: null=关闭, { idx, selectedId, scrollOffset }=打开
+  const [subagentOverlay, setSubagentOverlay] = useState(null)
+  // 侧边栏或子代理检视器可见且有运行中子代理时，每秒刷新 elapsed 计时
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  useEffect(() => {
+    if (!hasRunningSubagent || (!state.sidebarOpen && !subagentOverlay)) return
+    setNowMs(Date.now())
+    const t = setInterval(() => setNowMs(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [hasRunningSubagent, state.sidebarOpen, subagentOverlay])
   // 模型选择器: null=关闭, { models, idx, filter }=打开（opencode DialogSelect 风格）
   const [modelPicker, setModelPicker] = useState(null)
   // W3-t18: @文件候选面板: null=关闭, { items, idx, tokenStart, partial }=打开
@@ -324,7 +379,32 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const [leaderArmed, setLeaderArmed] = useState(false)
   // 消息区滚动偏移（0 = 跟随最新）
   const [scrollOffset, setScrollOffset] = useState(0)
-  const PALETTE_ITEMS = ['New chat', 'Model', 'History (sessions)', 'Timeline', 'Export JSONL', 'Help', 'Quit']
+  const PALETTE_ITEMS = ['New chat', 'Model', 'Sidebar', 'Subagents', 'History (sessions)', 'Timeline', 'Export JSONL', 'Help', 'Quit']
+
+  // 右侧工作台侧边栏开关（Ctrl+B / /sidebar / 命令面板共用）
+  const toggleSidebar = useCallback((explicitOpen) => {
+    const nextOpen = typeof explicitOpen === 'boolean' ? explicitOpen : !latestState.current.sidebarOpen
+    dispatch({ type: 'SIDEBAR_SET', open: nextOpen })
+    const layout = computeSidebarLayout({ sidebarOpen: nextOpen, columns: termColsRef.current })
+    if (layout.autoHidden) {
+      dispatch({ type: 'STATUS', text: layout.hint })
+    } else {
+      dispatch({ type: 'STATUS', text: nextOpen ? 'sidebar: 已展开 (Ctrl+B 切换)' : 'sidebar: 已收起 (Ctrl+B 切换)' })
+    }
+  }, [dispatch])
+
+  // 打开 /subagents 子代理检视器浮层
+  const openSubagents = useCallback((subagentId = null) => {
+    const list = latestState.current.subagents || []
+    setNowMs(Date.now())
+    setSubagentOverlay(createSubagentOverlayState(subagentId, list))
+    dispatch({
+      type: 'STATUS',
+      text: list.length
+        ? `subagents: ${list.length} 个 — ↑↓ 选择 · Enter 详情 · Esc 关闭`
+        : 'subagents: 暂无子代理记录 (Esc 关闭)',
+    })
+  }, [dispatch])
 
   // todo 4：TUI 键盘应答权限回调（B2 接线 a 方案 → agentCore.runAgent 透传）。
   // 审批模式包装(opencode 离散预设): manual=询问 / auto-edits=edit·write 自动放行 /
@@ -1151,7 +1231,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
           dispatch({ type: 'STATUS', text: `API key saved for "${cmd.provider || '(global)'}" → auth.json (0600)` })
         }
       } else if (cmd.type === 'help') {
-        dispatch({ type: 'APPEND_SYSTEM', text: `commands: ${SLASH_COMMANDS.join(' ')} | 快捷键: Alt+m 模式 / Alt+v diff / ↑↓ 历史 / Tab 补全 / Ctrl+P 面板 / Ctrl+C 退出` })
+        dispatch({ type: 'APPEND_SYSTEM', text: `commands: ${SLASH_COMMANDS.join(' ')} | 快捷键: Ctrl+B 侧边栏 / Alt+m 模式 / Alt+v diff / ↑↓ 历史 / Tab 补全 / Ctrl+P 面板 / Ctrl+C 退出` })
       } else if (cmd.type === 'compact' || cmd.type === 'compress-fast') {
         // ── W1-t10: /compact（AI 摘要, 复用桌面 compaction 引擎）+/compress-fast（纯裁剪）──
         // 审计结论见 compact.js 文件头：compaction.js 传递闭包 Electron-free →
@@ -1426,13 +1506,17 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
           setDiffView({ files: snapFiles, idx: 0, mode: 'file' })
           dispatch({ type: 'STATUS', text: `diff: ${snapFiles.length} 个快照文件 (↑↓ 切文件 · ←→ 视图 · Esc 关闭)` })
         }
+      } else if (cmd.type === 'sidebar') {
+        toggleSidebar(typeof cmd.open === 'boolean' ? cmd.open : undefined)
+      } else if (cmd.type === 'subagents') {
+        openSubagents(cmd.subagentId || null)
       }
     } catch (err) {
       dispatch({ type: 'STATUS', text: `error: ${err && err.message ? err.message : String(err)}` })
     } finally {
       try { db?.close() } catch {}
     }
-  }, [dbPath, state.currentSessionId])
+  }, [dbPath, state.currentSessionId, toggleSidebar, openSubagents])
 
   // 展开 diff 视图：读当前文件内容 + 快照 → buildDiff → 挂到卡。
   const expandDiff = useCallback((index) => {
@@ -1466,6 +1550,8 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     timeline, setTimeline,
     paletteOpen, setPaletteOpen, paletteIdx, setPaletteIdx, paletteFilter, setPaletteFilter,
     todoOpen, setTodoOpen,
+    subagentOverlay, setSubagentOverlay, // /subagents 子代理检视器浮层
+    toggleSidebar, openSubagents,
     permIdx, setPermIdx,
     permDialog, setPermDialog, // W4-t25: /permissions 对话框（keyHandlers permDialog 模态）
     permDialogDelete, persistPendingAllow, // W4-t25 删除 / W4-t24 #4 'a' 持久化
@@ -1506,8 +1592,10 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const visibleMessages = msgTotal <= MSG_WINDOW ? state.messages
     : state.messages.slice(msgTotal - MSG_WINDOW - msgOffset, msgTotal - msgOffset)
 
-  // 上下文估算(粗): 消息文本字符/4 ~ tokens, 千分位
-  const ctxK = Math.round(state.messages.reduce((n, m) => n + String(m.text || '').length, 0) / 4 / 1000)
+  // 上下文估算(复用 contextInfo.js 估算器供侧边栏精确展示，状态栏仍保持紧凑千分位)
+  const estTokens = useMemo(() => estimateMessagesTokens(state.messages), [state.messages])
+  const ctxK = Math.round(estTokens / 1000)
+  const sidebarLayout = computeSidebarLayout({ sidebarOpen: state.sidebarOpen, columns: termCols })
 
   // 输入光标( todo 4): 钳制到 [0, input.length]; 行尾时渲染为空格块
   const inputCursor = Math.max(0, Math.min(state.inputCursor || 0, state.input.length))
@@ -1515,9 +1603,10 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   // 帮助屏内容(快捷键表)。完整参考见 docs/tui-keys.md——此处只收常用条目, 保持简洁。
   const HELP_ROWS = [
     ['Shift+Tab', '审批模式循环: manual → auto-edits → plan'],
+    ['Ctrl+B', '开关右侧工作台侧边栏(终端需 ≥100 列，窄屏自动隐藏)'],
     ['Alt+m / Alt+v', '切模式 ask/plan/auto / 展开最新工具 diff'],
     ['Ctrl+X 然后 m/n/l/g/r/q/e', 'leader: 模型/新会话/会话列表/时间线/rewind/退出/外部编辑器'],
-    ['Ctrl+P 或 x', '命令面板(New chat/Model/History/Timeline/Export/Help/Quit)'],
+    ['Ctrl+P 或 x', '命令面板(New chat/Model/Sidebar/Subagents/History/Timeline/Help/Quit)'],
     ['Ctrl+T', 'todo 任务清单(空输入)'],
     ['Ctrl+F / F2', '收藏当前模型 / 循环最近模型(均空输入)'],
     ['@文件 / !cmd', '文件引用(候选 Tab 接受) / shell 执行(sandbox 拦截)'],
@@ -1531,6 +1620,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     ['?', '本帮助屏'],
     ['Esc', '清空输入(草稿入历史); 空输入再按退出(双击 Esc)'],
     ['/命令', '斜杠命令(输入 / 弹出补全, Tab 填入)'],
+    ['/sidebar /subagents', '开关侧边栏 / 打开子代理检视器'],
     ['/compact /context /clear /undo', '上下文压缩 / 用量 / 新会话 / 撤销'],
     ['/recap /rename /delete /diff /export', '摘要 / 重命名 / 删除 / 变更查看 / 导出'],
     ['/provider /apikey /permissions add', 'provider / 密钥 / 权限规则'],
@@ -1539,9 +1629,13 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     ['exit / quit / :q', '退出'],
   ]
 
-  return h(Box, { flexDirection: 'column' },
+  const mainPane = h(Box, {
+    flexDirection: 'column',
+    flexGrow: 1,
+    width: sidebarLayout.visible ? sidebarLayout.mainWidth : undefined,
+  },
     h(Logo, { tick: state.running ? tick : null }),
-    h(Text, { color: C.dim }, `  ${state.mode} · Shift+Tab 审批模式 · Alt+m 模式 · ? 帮助 · x/Ctrl+P 面板 · Ctrl+C 退出`),
+    h(Text, { color: C.dim }, `  ${state.mode} · Shift+Tab 审批模式 · Ctrl+B 侧边栏 · Alt+m 模式 · ? 帮助 · x/Ctrl+P 面板 · Ctrl+C 退出`),
     ...visibleMessages.map((m, i) => h(MessageLine, {
       key: m.id, msg: m,
       tick,
@@ -1733,6 +1827,15 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
             }),
           h(Text, { color: C.dim }, '  Esc/Enter 关闭 · 任意键关闭'))
         : null,
+      // /subagents 子代理检视器浮层（列表 + Enter 完整输出详情）
+      subagentOverlay
+        ? h(SubagentOverlay, {
+          subagents: state.subagents,
+          overlay: subagentOverlay,
+          now: nowMs,
+          tick: (state.running || hasRunningSubagent) ? tick : null,
+        })
+        : null,
       // W4-t25: /permissions 交互对话框（输入框上方; 空态提示 + 过滤 + 来源标注）
       permDialog
         ? (() => {
@@ -1757,12 +1860,28 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
             state.input.slice(0, inputCursor),
             h(Text, { backgroundColor: C.primary, color: C.bgHighlight }, state.input[inputCursor] || ' '),
             state.input.slice(inputCursor + 1))
-          : h(Text, { color: C.dim }, 'Ask anything…  Ctrl+X 快捷键 · / 命令 · Ctrl+P 面板 · Shift+Enter 换行'),
+          : h(Text, { color: C.dim }, 'Ask anything…  Ctrl+X 快捷键 · / 命令 · Ctrl+B 侧边栏 · Ctrl+P 面板 · Shift+Enter 换行'),
       ),
       // 输入框 meta 行（opencode prompt meta: mode · model · effort · running）
       h(Text, { color: C.dim }, `  ${state.mode}${state.modelName ? ` · ${state.modelName}` : ''} · effort:${state.effort}${state.running ? ` · ${tick}` : ''} · PgUp/PgDn 滚动`),
       leaderArmed ? h(Text, { color: C.primary }, '  ctrl+x leader: m 模型 · n 新会话 · l 列表 · g 时间线 · r rewind · e 编辑器 · q 退出') : null,
+      sidebarLayout.autoHidden ? h(Text, { color: C.warning }, `  △ ${sidebarLayout.hint}`) : null,
       h(StatusBar, { state, tick: state.running ? tick : '●', ctxK, extra: statusBarExtra, elapsedSec }),
+  )
+
+  return h(Box, { flexDirection: 'row', alignItems: 'flex-start' },
+    mainPane,
+    sidebarLayout.visible
+      ? h(SidebarPanel, {
+        state,
+        columns: termCols,
+        contextLimit,
+        estTokens,
+        cwd: workspaceRef.current,
+        tick: (state.running || hasRunningSubagent) ? tick : null,
+        now: nowMs,
+      })
+      : null,
   )
 }
 

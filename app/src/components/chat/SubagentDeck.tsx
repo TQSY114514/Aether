@@ -8,9 +8,20 @@ import {
   AlertCircle,
   AlertTriangle,
   Ban,
+  PanelRightOpen,
 } from 'lucide-react'
 import { t } from '@/utils/i18n'
 import { taskApi } from '@/store'
+
+function tr(key: string, fallback: string): string {
+  const resolved = t(key)
+  return resolved !== key ? resolved : fallback
+}
+
+function dispatchInspectSubagent(subagentId?: string) {
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return
+  window.dispatchEvent(new CustomEvent('aether:inspect-subagent', { detail: { subagentId } }))
+}
 
 export type EndpointKind = 'official_direct' | 'major_aggregator' | 'third_party_relay' | 'local_engine'
 
@@ -268,39 +279,48 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
     ? t('task.status.cancelled', 'Cancelled')
     : t('chat.subagent_running', '子代理运行中')
 
+  const primaryInspectTarget = items.find((x) => x.status === 'running') || items[0]
+  const inspectBtnCls =
+    'inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-medium rounded border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] active:scale-95 disabled:opacity-45 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0'
+
   return (
     <div
-      className="rounded-lg border mb-2 overflow-hidden transition-colors"
-      style={{
-        borderColor: 'var(--border)',
-        backgroundColor: 'var(--bg-secondary)',
-      }}
+      className="rounded-lg border mb-2 overflow-hidden transition-colors motion-reduce:transition-none"
+      style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
     >
-      <button
-        type="button"
-        onClick={() => {
-          setUserToggled(true)
-          setManualOpen(!open)
-        }}
-        className="w-full flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-[var(--border)]/40 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.99] cursor-pointer"
-      >
-        {open ? <ChevronDown size={12} style={{ color: accentColor }} /> : <ChevronRight size={12} style={{ color: accentColor }} />}
-        <Bot size={13} style={{ color: accentColor }} />
-        <span className="font-medium" style={{ color: 'var(--text-primary)' }} aria-live="polite">
-          {titleText}
-        </span>
-        <span
-          className="text-[10px] px-1.5 py-0.5 rounded-md tabular-nums shrink-0 border font-mono"
-          style={{ borderColor: accentColor, color: accentColor, backgroundColor: 'transparent' }}
+      <div className="w-full flex items-center gap-1 pr-2">
+        <button
+          type="button"
+          onClick={() => { setUserToggled(true); setManualOpen(!open) }}
+          className="flex-1 min-w-0 flex items-center gap-2 px-3 py-1.5 text-xs hover:bg-[var(--border)]/40 transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.99] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
         >
-          {completed}/{total}
-        </span>
-        {!open && items.length > 0 && (
-          <span className="text-[11px] truncate ml-1" style={{ color: 'var(--text-muted)' }}>
-            {items.map((it) => it.name || it.task).filter(Boolean).join(' · ')}
+          {open ? <ChevronDown size={12} style={{ color: accentColor }} /> : <ChevronRight size={12} style={{ color: accentColor }} />}
+          <Bot size={13} style={{ color: accentColor }} />
+          <span className="font-medium shrink-0" style={{ color: 'var(--text-primary)' }} aria-live="polite">{titleText}</span>
+          <span
+            className="text-[10px] px-1.5 py-0.5 rounded-md tabular-nums shrink-0 border font-mono"
+            style={{ borderColor: accentColor, color: accentColor, backgroundColor: 'transparent' }}
+          >
+            {completed}/{total}
           </span>
+          {!open && items.length > 0 && (
+            <span className="text-[11px] truncate ml-1" style={{ color: 'var(--text-muted)' }}>
+              {items.map((it) => it.name || it.task).filter(Boolean).join(' · ')}
+            </span>
+          )}
+        </button>
+        {primaryInspectTarget && (
+          <button
+            type="button"
+            onClick={(e) => { e.stopPropagation(); dispatchInspectSubagent(primaryInspectTarget.id) }}
+            className={inspectBtnCls}
+            title={tr('subagent.inspect_panel', 'Inspect in Workspace panel')}
+          >
+            <PanelRightOpen size={10} />
+            <span>{tr('subagent.inspect', 'Inspect')}</span>
+          </button>
         )}
-      </button>
+      </div>
 
       {open && (
         <div className="px-3 pb-2 pt-1 space-y-2 border-t border-[var(--border)]/50">
@@ -329,10 +349,10 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                 key={item.id || idx}
                 className="rounded-md border border-[var(--border)]/70 bg-[var(--bg-primary)] p-2.5 text-xs space-y-1.5"
               >
-                {/* Header Row: Status Icon, Index, Task Title, Active Tool, Cancel, Elapsed */}
+                {/* Header Row: Status Icon, Index, Task Title, Active Tool, Inspect, Cancel, Elapsed */}
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    {isRunning && <Loader2 size={12} className="animate-spin text-[var(--accent)] shrink-0" />}
+                    {isRunning && <Loader2 size={12} className="animate-spin motion-reduce:animate-none text-[var(--accent)] shrink-0" />}
                     {isDone && <CheckCircle2 size={12} className="shrink-0" style={{ color: 'var(--success)' }} />}
                     {isItemError && <AlertCircle size={12} className="shrink-0" style={{ color: 'var(--error)' }} />}
                     {isCancelled && <Ban size={12} className="text-[var(--text-muted)] shrink-0" />}
@@ -355,71 +375,60 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                       </span>
                     )}
 
+                    <button
+                      type="button"
+                      disabled={!item.id}
+                      onClick={(e) => { e.stopPropagation(); dispatchInspectSubagent(item.id) }}
+                      className={inspectBtnCls}
+                      title={tr('subagent.inspect_detail', 'Open full inspector, transcript & steering')}
+                    >
+                      <PanelRightOpen size={10} />
+                      <span>{tr('subagent.inspect', 'Inspect')}</span>
+                    </button>
+
                     {isRunning && item.taskId != null && (
                       <button
                         type="button"
                         onClick={async (e) => {
                           e.stopPropagation()
                           const api = taskApi()
-                          if (api && item.taskId != null) {
-                            await api.cancel(item.taskId).catch(() => {})
-                          }
+                          if (api && item.taskId != null) await api.cancel(item.taskId).catch(() => {})
                         }}
                         style={{ color: 'var(--error)', borderColor: 'var(--border)' }}
-                        className="px-2 py-0.5 text-[10px] rounded border hover:bg-[var(--bg-secondary)] active:scale-95 transition-all shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--error)] disabled:opacity-50 disabled:pointer-events-none"
+                        className="px-2 py-0.5 text-[10px] rounded border hover:bg-[var(--bg-secondary)] active:scale-95 transition-colors motion-reduce:transition-none shrink-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--error)] disabled:opacity-50 disabled:pointer-events-none cursor-pointer"
                         title={t('chat.cancel', '取消')}
                       >
                         {t('chat.cancel', '取消')}
                       </button>
                     )}
 
-                    <SubagentElapsedBadge
-                      latencyMs={item.latencyMs}
-                      startedAt={item.startedAt}
-                      isRunning={isRunning}
-                    />
+                    <SubagentElapsedBadge latencyMs={item.latencyMs} startedAt={item.startedAt} isRunning={isRunning} />
                   </div>
                 </div>
 
-                {/* Feature 25 Metadata Bar: Provider, baseUrl Category, ModelId, TTFT (when measured), Idle (when non-trivial or expanded), Swaps */}
+                {/* Feature 25 Metadata Bar: Provider, baseUrl Category, ModelId, TTFT, Idle, Swaps */}
                 {(providerDisplay || endpointKind || item.modelId || item.ttftMs != null || isExpanded || showIdleHint || hasSwapped) && (
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10px] font-mono">
                     {providerDisplay && (
-                      <span
-                        className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] shrink-0 font-medium"
-                        title={rawProvider}
-                      >
+                      <span className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)] shrink-0 font-medium" title={rawProvider}>
                         {providerDisplay}
                       </span>
                     )}
-
                     {endpointKind && (
-                      <span
-                        className={`px-1.5 py-0.5 rounded border font-medium shrink-0 ${getCategoryTagClass(endpointKind)}`}
-                        title={`Endpoint category: ${endpointKind}`}
-                      >
+                      <span className={`px-1.5 py-0.5 rounded border font-medium shrink-0 ${getCategoryTagClass(endpointKind)}`} title={`Endpoint category: ${endpointKind}`}>
                         {getEndpointKindLabel(endpointKind)}
                       </span>
                     )}
-
                     {item.modelId && (
-                      <span
-                        className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)] truncate max-w-[150px] shrink-0"
-                        title={item.modelId}
-                      >
+                      <span className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)] truncate max-w-[150px] shrink-0" title={item.modelId}>
                         {item.modelId}
                       </span>
                     )}
-
                     {(item.ttftMs != null || isExpanded) && (
-                      <span
-                        className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)] tabular-nums shrink-0"
-                        title="Time To First Token"
-                      >
+                      <span className="px-1.5 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-muted)] tabular-nums shrink-0" title="Time To First Token">
                         TTFT: {formatTtftBadge(item.ttftMs)}
                       </span>
                     )}
-
                     <SubagentIdleBadge
                       idleSinceLastActivityMs={item.idleSinceLastActivityMs}
                       idleSeconds={item.idleSeconds}
@@ -427,7 +436,6 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                       isRunning={isRunning}
                       isExpanded={isExpanded}
                     />
-
                     {hasSwapped && swaps.length > 0 && swaps.map((sw, sIdx) => (
                       <span
                         key={sIdx}
@@ -459,9 +467,7 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                 )}
 
                 {isRunning && item.currentStatus && (
-                  <div className="text-[10px] text-[var(--text-muted)] italic truncate pl-4">
-                    {item.currentStatus}
-                  </div>
+                  <div className="text-[10px] text-[var(--text-muted)] italic truncate pl-4">{item.currentStatus}</div>
                 )}
 
                 {thinkingContent && (
@@ -471,7 +477,14 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                 )}
 
                 {isItemError && item.error && (
-                  <div className="text-[11px] text-red-500 bg-red-50 dark:bg-red-950/20 p-2 rounded border border-red-500/30 font-mono break-all">
+                  <div
+                    className="text-[11px] p-2 rounded border font-mono break-all"
+                    style={{
+                      color: 'var(--error)',
+                      borderColor: 'color-mix(in srgb, var(--error) 35%, var(--border))',
+                      backgroundColor: 'color-mix(in srgb, var(--error) 8%, transparent)',
+                    }}
+                  >
                     {item.error}
                   </div>
                 )}
@@ -487,11 +500,9 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                   <button
                     type="button"
                     onClick={() => setExpandedIndex(isExpanded ? null : idx)}
-                    className="text-[10px] text-[var(--accent)] hover:underline flex items-center gap-1 mt-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded active:scale-[0.98] transition-all"
+                    className="text-[10px] text-[var(--accent)] hover:underline flex items-center gap-1 mt-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none cursor-pointer"
                   >
-                    {isExpanded
-                      ? t('chat.subagent_hide_output', '收起详情')
-                      : t('chat.subagent_view_output', '查看执行结果')}
+                    {isExpanded ? t('chat.subagent_hide_output', '收起详情') : t('chat.subagent_view_output', '查看执行结果')}
                   </button>
 
                   {/* Expanded Stream Inspection Tabs (T1-F25-05: thinking, output, tools) */}
@@ -503,9 +514,9 @@ export default function SubagentDeck({ items }: { items: SubagentItem[] }) {
                             key={tab}
                             type="button"
                             onClick={() => setActiveTabs((prev) => ({ ...prev, [idx]: tab }))}
-                            className={`px-2 py-0.5 text-[10px] rounded font-medium transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-95 ${
+                            className={`px-2 py-0.5 text-[10px] rounded font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${
                               activeTab === tab
-                                ? 'bg-[var(--accent)] text-white'
+                                ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
                                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)]'
                             }`}
                           >

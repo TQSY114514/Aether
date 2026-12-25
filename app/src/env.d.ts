@@ -117,6 +117,118 @@ interface TurnFileSummary {
   fileCount: number
 }
 
+interface FsReadFileResult {
+  ok: boolean
+  content?: string
+  size?: number
+  truncated?: boolean
+  binary?: boolean
+  language?: string
+  error?: string
+}
+
+interface GitDiffFile {
+  path: string
+  status: 'created' | 'modified' | 'deleted' | 'renamed'
+  added: number
+  removed: number
+  diff: string
+  staged?: boolean
+  unstaged?: boolean
+  untracked?: boolean
+}
+
+interface GitDiffResult {
+  success: boolean
+  isGitRepo?: boolean
+  branch?: string
+  baseBranch?: string
+  files?: GitDiffFile[]
+  error?: string
+}
+
+interface WorktreeEntry {
+  path: string
+  name: string
+  head: string | null
+  branch: string | null
+  detached: boolean
+  bare: boolean
+  isMain: boolean
+  isManaged: boolean
+  dirty: boolean
+  changedFiles: number
+}
+
+interface ReviewIssue {
+  id: string
+  severity: 'critical' | 'high' | 'medium' | 'low'
+  dimension: string
+  file: string
+  line: number | null
+  issue: string
+  suggestion: string
+}
+
+interface BackgroundReviewItem {
+  id: number
+  sessionId: number | null
+  title: string
+  status: string
+  cwd: string
+  files: string[]
+  issues: ReviewIssue[]
+  summary: string
+  error: string | null
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+interface SubagentSummary {
+  id: string
+  childSessionId: number | null
+  parentSessionId: number | null
+  name: string
+  role: string | null
+  task: string
+  status: string
+  providerName: string | null
+  providerId: string | number | null
+  endpointKind: string | null
+  modelId: string | null
+  ttftMs: number | null
+  latencyMs: number | null
+  startedAt: number | null
+  idleSinceLastActivityMs: number | null
+  currentTool: string | null
+  currentStatus: string | null
+  swapHistory: any[]
+  output: string | null
+  error: string | null
+  inputTokens: number
+  outputTokens: number
+  costUsd: number
+  createdAt: string | null
+}
+
+interface SubagentTranscriptResult {
+  ok: boolean
+  messages: Array<{
+    id?: number
+    role: string
+    content: string
+    thinking_content?: string | null
+    model_used?: string | null
+    status?: string | null
+    created_at?: string | null
+  }>
+  toolCalls: any[]
+  liveThinkingTail: string
+  liveOutputTail: string
+  streamEvents: any[]
+  error?: string
+}
+
 interface Window {
   electronAPI: {
     provider: {
@@ -157,6 +269,7 @@ interface Window {
       createAndSelect: (opts: { providerId?: number | null; modelId?: number | null; personaId?: number | null; cwd?: string | null; projectId?: number | null; project_id?: number | null }) => Promise<{ session: Session & { id: number; cwd?: string | null }; config: { providerId: number | null; modelId: number | null; personaId: number | null; cwd?: string | null }; messages: Message[] }>
       rename: (id: number, title: string) => Promise<void>
       pin: (id: number, pinned: number) => Promise<void>
+      archive: (id: number, archived: number | boolean) => Promise<{ ok: boolean; id?: number; archived?: number; error?: string }>
       fork: (params: { sessionId: number; title?: string }) => Promise<{ id: number; title: string }>
       delete: (id: number) => Promise<void>
       touch: (id: number) => Promise<void>
@@ -203,7 +316,7 @@ interface Window {
       onInjectionQueued: (callback: (payload: { sessionId: number; content: string }) => void) => () => void
       onToolLoopStart: (callback: (payload: { sessionId: number }) => void) => () => void
       onToolLoopEnd: (callback: (payload: { sessionId: number }) => void) => () => void
-      onUsage: (callback: (payload: { sessionId: number; messageId: number; inputTokens: number; outputTokens: number; costUsd: number }) => void) => () => void
+      onUsage: (callback: (payload: { sessionId: number; messageId: number; inputTokens: number; outputTokens: number; costUsd: number; cacheReadTokens?: number; cacheWriteTokens?: number; tokensPerSec?: number }) => void) => () => void
       compact: (sessionId: number) => Promise<{ ok: boolean; beforeCount?: number; afterCount?: number; beforeTokens?: number; afterTokens?: number; error?: string }>
       onThinkingStart: (callback: (payload: { messageId: number; sessionId: number; startedAt?: number }) => void) => () => void
       onThinkingEnd: (callback: (payload: { messageId: number; sessionId: number; durationMs?: number }) => void) => () => void
@@ -243,7 +356,7 @@ interface Window {
       fork: (params: { sessionId: number; messageId?: number | null; title?: string }) => Promise<{ id: number; title: string }>
       handoffDraft: (params: { sessionId: number; goal?: string }) => Promise<{ ok: boolean; title?: string; draftPrompt?: string; source?: 'llm' | 'fallback'; modelUsed?: string | null; error?: string }>
       handoffCommit: (params: { sessionId: number; prompt: string; title?: string | null; modelId?: number | null; insertInitialMessage?: boolean }) => Promise<{ ok: boolean; id?: number; sessionId?: number; parentSessionId?: number; title?: string; initialPrompt?: string; error?: string }>
-      predictNextPrompt: (sessionId: number | string, modelId?: number | string | null) => Promise<{ suggestion: string }>
+      predictNextPrompt: (sessionId: number | string, modelId?: number | string | null) => Promise<{ suggestion: string; alternatives?: string[] }>
     }
     arena: {
       send: (params: { sessionId: number; content: string; modelIds: number[]; personaId?: number | null; temperatures?: number[] | null }) => Promise<{ results: ArenaResult[]; cancelled?: boolean }>
@@ -377,6 +490,8 @@ interface Window {
     }
     fs: {
       listDir: (dir: string, sessionId?: number | null) => Promise<{ ok: boolean; dir?: string; entries?: { name: string; isDir: boolean }[]; error?: string }>
+      readFile: (filePath: string, opts?: { sessionId?: number; maxBytes?: number }) => Promise<FsReadFileResult>
+      writeFile: (filePath: string, content: string, opts?: { sessionId?: number }) => Promise<{ ok: boolean; error?: string }>
     },
     agent: {
       getWorkspace: (sessionId?: number) => Promise<string>
@@ -409,6 +524,10 @@ interface Window {
         suggestedReviewPrompt?: string
         error?: string
       }>
+      diff: (opts?: { cwd?: string; sessionId?: number | string; scope?: 'unstaged' | 'staged' | 'all' | 'branch' | 'last-turn'; baseBranch?: string }) => Promise<GitDiffResult>
+      stage: (opts?: { cwd?: string; sessionId?: number | string; files?: string[]; patch?: string; all?: boolean }) => Promise<{ success: boolean; error?: string }>
+      unstage: (opts?: { cwd?: string; sessionId?: number | string; files?: string[]; patch?: string; all?: boolean }) => Promise<{ success: boolean; error?: string }>
+      revert: (opts?: { cwd?: string; sessionId?: number | string; files?: string[]; patch?: string; all?: boolean }) => Promise<{ success: boolean; error?: string }>
     }
     model: {
       routeTier: (params: { taskType: string; userMessage: string }) => Promise<{ tier: string; modelName: string | null; modelId: number | null; rationale: string; eloScore: number | null; autoMode: boolean }>
@@ -531,6 +650,33 @@ interface Window {
     }
     trajectory: {
       getStats: (sessionId: number) => Promise<{ totalCompressed: number; turnsSinceCompression: number }>
+    }
+    worktree: {
+      list: (opts?: { cwd?: string; sessionId?: number | string }) => Promise<{ ok: boolean; isGitRepo?: boolean; root?: string; worktrees?: WorktreeEntry[]; error?: string }>
+      create: (opts?: { cwd?: string; sessionId?: number | string; taskId?: number | string; name?: string; branch?: string; baseBranch?: string }) => Promise<{ ok: boolean; path?: string; dir?: string; name?: string; branch?: string; reused?: boolean; error?: string }>
+      merge: (opts?: { cwd?: string; sessionId?: number | string; taskId?: number | string; name?: string; branch?: string; autoCommit?: boolean; mergeMessage?: string; removeAfter?: boolean }) => Promise<{ ok: boolean; conflicts?: string[]; message?: string; error?: string }>
+      remove: (opts?: { cwd?: string; sessionId?: number | string; taskId?: number | string; name?: string; worktreePath?: string; branch?: string; pruneBranch?: boolean; force?: boolean }) => Promise<{ ok: boolean; path?: string; branch?: string | null; error?: string }>
+    }
+    review: {
+      run: (opts?: { cwd?: string; sessionId?: number | string; scope?: 'unstaged' | 'staged' | 'all' | 'branch'; baseBranch?: string; modelId?: number | string; focus?: string }) => Promise<{ success: boolean; issues: ReviewIssue[]; summary: string; modelName?: string; error?: string }>
+      listBackground: (opts?: { sessionId?: number | string; limit?: number }) => Promise<BackgroundReviewItem[]>
+    }
+    subagent: {
+      list: (opts?: { parentSessionId?: number | string; includeCompleted?: boolean }) => Promise<SubagentSummary[]>
+      peek: (opts?: { subagentIds?: string | string[]; fromSeq?: number; tailCount?: number }) => Promise<{ ok: boolean; reports?: any[]; error?: string }>
+      transcript: (opts?: { subagentId?: string; childSessionId?: number | string }) => Promise<SubagentTranscriptResult>
+      intervene: (opts: { subagentId: string; action: 'steer' | 'hot_swap_model' | 'cancel'; message?: string; steeringMessage?: string; providerId?: number | string; modelId?: number | string; newProviderId?: number | string; newModelId?: number | string; reason?: string; preservePartialDraft?: boolean }) => Promise<{ ok: boolean; report?: any; error?: string }>
+      onStream: (cb: (payload: { subagentId: string; type: 'thinking' | 'text' | string; delta: string }) => void) => () => void
+      onTool: (cb: (payload: { subagentId: string; tool: any }) => void) => () => void
+      onProgress: (cb: (payload: { subagentId: string; [key: string]: any }) => void) => () => void
+    }
+    terminal: {
+      spawn: (opts?: { cwd?: string; sessionId?: number | string; shell?: string; reuse?: boolean }) => Promise<{ ok: boolean; id?: string; sessionId?: number | string | null; cwd?: string; shell?: string; pid?: number | null; status?: 'running' | 'exited'; exitCode?: number | null; exitSignal?: string | null; startedAt?: number; endedAt?: number | null; bufferBytes?: number; buffer?: string; reused?: boolean; error?: string }>
+      write: (opts: { id: string; data: string }) => Promise<{ ok: boolean; error?: string }>
+      kill: (opts: { id: string }) => Promise<{ ok: boolean; error?: string }>
+      list: (opts?: { sessionId?: number | string }) => Promise<Array<{ id: string; sessionId: number | string | null; cwd: string; shell: string; pid: number | null; status: 'running' | 'exited'; exitCode: number | null; exitSignal: string | null; startedAt: number; endedAt: number | null; bufferBytes: number; buffer?: string }>>
+      onData: (cb: (payload: { id: string; chunk: string; stream: 'stdout' | 'stderr' }) => void) => () => void
+      onExit: (cb: (payload: { id: string; code: number | null; signal: string | null }) => void) => () => void
     }
   }
 }

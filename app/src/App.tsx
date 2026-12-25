@@ -198,6 +198,40 @@ export default function App() {
     return () => off?.()
   }, [])
 
+  // Tray "New Task" (ui:open-tasks) -> switch to chat view and open Tasks & Cron in WorkspaceRail
+  useEffect(() => {
+    const off = window.electronAPI?.task?.onOpenTasks?.(() => {
+      const s = useStore.getState()
+      const inChat = s.currentView === 'chat' || s.currentView === 'workspace'
+      const win = window as unknown as { __aetherPendingOpenTasks?: boolean }
+      win.__aetherPendingOpenTasks = true
+      if (!inChat) s.setCurrentView('chat')
+      const fire = () => window.dispatchEvent(new CustomEvent('aether:open-tasks-panel'))
+      if (inChat) fire()
+      else requestAnimationFrame(fire)
+    })
+    return () => off?.()
+  }, [])
+
+  // Conflict-free global shortcut (Ctrl/Cmd+Shift+E) to toggle the right WorkspaceRail
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'e') {
+        e.preventDefault()
+        const s = useStore.getState()
+        const inChat = s.currentView === 'chat' || s.currentView === 'workspace'
+        if (!inChat) {
+          ;(window as unknown as { __aetherPendingToggleRail?: boolean }).__aetherPendingToggleRail = true
+          s.setCurrentView('chat')
+        } else {
+          window.dispatchEvent(new CustomEvent('aether:toggle-workspace-rail'))
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   // Keyboard shortcuts — bound from the central registry (src/shortcuts.ts).
   // New shortcuts are registered there and show up in the help overlay for free.
   useShortcuts([

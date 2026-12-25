@@ -231,6 +231,8 @@ export async function runSession({
   resolveImpl = resolveSessionResources,
   onAskUser,
   onTodoUpdate,
+  // 子代理事件转发（runSession 内部 dispatch SUBAGENT_UPDATE 后透传给调用方）
+  onSubagentEvent,
   // W3-t21: 思考过程事件链式转发（runSession 内部 dispatch THINKING_* 之后
   // 原样透传给调用方, 与 onTodoUpdate 链式模式一致）
   onThinkingStart,
@@ -551,6 +553,18 @@ export async function runSession({
     onTodoUpdate: (todos) => {
       if (Array.isArray(todos)) dispatch({ type: 'TODO_SET', todos })
       if (onTodoUpdate && typeof onTodoUpdate === 'function') onTodoUpdate(todos)
+    },
+    // 子代理进度事件转发：兼容单对象 (evt) 与 supervisor (channel, payload) 两种回调形态
+    onSubagentEvent: (evtOrChannel, maybePayload) => {
+      let event = null
+      if (typeof evtOrChannel === 'string' && maybePayload && typeof maybePayload === 'object') {
+        event = { ...maybePayload, channel: evtOrChannel }
+        if (evtOrChannel === 'subagent:tool' && !event.type) event.type = 'tool_call'
+      } else if (evtOrChannel && typeof evtOrChannel === 'object') {
+        event = evtOrChannel
+      }
+      if (event) dispatch({ type: 'SUBAGENT_UPDATE', event })
+      if (onSubagentEvent && typeof onSubagentEvent === 'function') onSubagentEvent(evtOrChannel, maybePayload)
     },
     })
   } finally {

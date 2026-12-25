@@ -79,11 +79,14 @@ function markLastPassMs(db, name, ts = Date.now()) {
 // ─── Task Registry ─────────────────────────────────────────────────────────
 
 const TASKS = {}
+const _inFlight = new Set()
+const DEFAULT_TASK_TIMEOUT_MS = 5 * 60 * 1000
 
 function defineTask(name, intervalMs, fn, opts = {}) {
   const task = {
     name,
     intervalMs,
+    timeoutMs: Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0 ? opts.timeoutMs : DEFAULT_TASK_TIMEOUT_MS,
     fn,
     timer: null,
     running: false,
@@ -302,6 +305,7 @@ function registerUserTask(t) {
   }
   TASKS[String(t.id)] = {
     intervalMs: t.interval_ms,
+    timeoutMs: Number.isFinite(t.timeout_ms) && t.timeout_ms > 0 ? t.timeout_ms : DEFAULT_TASK_TIMEOUT_MS,
     fn: taskFn,
     timer: null,
     running: false,
@@ -321,6 +325,7 @@ function removeUserTask(id) {
     clearInterval(task.timer)
     task.timer = null
   }
+  _inFlight.delete(key)
   delete TASKS[key]
 }
 
@@ -333,7 +338,8 @@ function listUserTasks() {
       name: t.userTask.name,
       type: t.userTask.type,
       intervalMs: t.intervalMs,
-      running: t.running,
+      timeoutMs: t.timeoutMs || DEFAULT_TASK_TIMEOUT_MS,
+      running: _inFlight.has(key) || t.running,
     }))
 }
 
@@ -341,6 +347,7 @@ function listUserTasks() {
 function runUserTaskNow(id) {
   const key = String(id)
   if (!TASKS[key] || !TASKS[key].userTask) return false
+  if (_inFlight.has(key)) return false
   runTask(key)
   return true
 }
@@ -393,23 +400,44 @@ function initScheduler(db) {
   }
 }
 
+function runWithTimeout(promise, timeoutMs, name) {
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) return promise
+  let timer = null
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`task '${name}' timed out after ${timeoutMs}ms`))
+    }, timeoutMs)
+    timer.unref?.()
+  })
+  return Promise.race([promise, timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer)
+  })
+}
+
 function runTask(name, opts = {}) {
   const task = TASKS[name]
-  if (!task || task.running) return
+  if (!task || task.running || _inFlight.has(name)) return false
+  _inFlight.add(name)
   task.running = true
+  const timeoutMs = Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+    ? opts.timeoutMs
+    : (task.timeoutMs || DEFAULT_TASK_TIMEOUT_MS)
   const exec = task.gate
     ? task.gate.tick({ force: Boolean(opts.force) })
-    : Promise.resolve(task.fn(_db))
-  Promise.resolve(exec)
+    : Promise.resolve().then(() => task.fn(_db))
+  runWithTimeout(Promise.resolve(exec), timeoutMs, name)
     .catch(e => log.warn(`cron: ${name} error:`, e.message))
-    .finally(() => { task.running = false })
+    .finally(() => {
+      task.running = false
+      _inFlight.delete(name)
+    })
+  return true
 }
 
 // Run a specific task immediately (for manual triggers — bypasses idle/cooldown gates).
 function runNow(name) {
-  if (!TASKS[name] || TASKS[name].running) return false
-  runTask(name, { force: true })
-  return true
+  if (!TASKS[name] || TASKS[name].running || _inFlight.has(name)) return false
+  return runTask(name, { force: true })
 }
 
 // Cooperatively trigger an idle-gated task through its IdleGate without
@@ -418,9 +446,8 @@ function nudgeIdleTask(name, dbOverride = null) {
   const task = TASKS[name]
   if (!task) return false
   if (!_db && dbOverride) _db = dbOverride
-  if (task.running || isSystemBusy()) return false
-  runTask(name, { force: false })
-  return true
+  if (task.running || _inFlight.has(name) || isSystemBusy()) return false
+  return runTask(name, { force: false })
 }
 
 // List all registered tasks with their intervals.
@@ -428,7 +455,8 @@ function listTasks() {
   return Object.entries(TASKS).map(([name, t]) => ({
     name,
     intervalMs: t.intervalMs,
-    running: t.running,
+    timeoutMs: t.timeoutMs || DEFAULT_TASK_TIMEOUT_MS,
+    running: _inFlight.has(name) || t.running,
     idleGated: Boolean(t.gate),
   }))
 }
@@ -463,4 +491,5 @@ module.exports = {
   registerBusyChecker,
   isSystemBusy,
   nudgeIdleTask,
+  DEFAULT_TASK_TIMEOUT_MS,
 }

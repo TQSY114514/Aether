@@ -210,7 +210,7 @@ describe('PR #143 Runtime, Perf, Security & YOLO/Soft-CWD Fixes', () => {
 
       registerChatHandlers(fakeIpcMain, makeDb({ id: 5, name: 'Disabled', enabled: 0 }), () => null)
       const disabledRes = await handlers['chat:predict-next'](null, { sessionId: 1 })
-      expect(disabledRes).toEqual({ suggestion: '' })
+      expect(disabledRes).toEqual({ suggestion: '', alternatives: [] })
       expect(completeCalls).toBe(0)
 
       registerChatHandlers(fakeIpcMain, makeDb({ id: 5, name: 'PartialMock' }), () => null)

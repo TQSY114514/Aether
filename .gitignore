@@ -93,3 +93,8 @@ MEMORY.md
 
 /.serena/
 /.agents/
+
+# ── Polyglot native binaries (built locally or in CI) ──
+native/aether-core/target/
+services/aether-gateway/aether-gateway
+services/aether-gateway/aether-gateway.exe
