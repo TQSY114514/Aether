@@ -189,22 +189,23 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
     description: t('slash.review_desc', '对工作区改动或指定提交进行资深工程架构与安全审查'),
     category: 'dev',
     paramHint: '[focus]',
-    action: async (arg?: string) => {
-      const sid = useStore.getState().currentSessionId
-      try {
-        useStore.getState().triggerToast(t('slash.review_extracting', '正在提取 Git 差异并构建审查提示词...'), 'info')
-        const res = await window.electronAPI.git.getDiffForReview({ focus: arg, sessionId: sid || undefined })
-        if (!res.success) {
-          useStore.getState().triggerToast(`提示：${res.error || '无法获取 Git 审查差异'}`, 'info')
-          return
-        }
-        if (sid && res.suggestedReviewPrompt) {
-          useStore.getState().sendMessage(res.suggestedReviewPrompt)
-        } else {
-          showToast(t('slash.review_no_session', '请先选择或新建一个会话以发起代码审查'), { type: 'info' })
-        }
-      } catch (e: any) {
-        useStore.getState().triggerToast(t('slash.review_failed', e.message || e), 'error')
+    action: (arg?: string) => {
+      const store = useStore.getState()
+      const sid = store.currentSessionId
+      if (!sid) {
+        showToast(t('slash.review_no_session', '请先选择或新建一个会话以发起代码审查'), { type: 'info' })
+        return
+      }
+      const focus = (arg || '').trim()
+      if (store.currentView !== 'chat' && store.currentView !== 'workspace') {
+        store.setCurrentView('chat')
+      }
+      if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+        window.dispatchEvent(
+          new CustomEvent('aether:open-review-panel', {
+            detail: { autoReview: true, focus: focus || undefined },
+          })
+        )
       }
     },
   },
@@ -542,7 +543,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         '',
         '#### 开发与验证 (Dev & Verification)',
         '- `/doctor` — 运行系统运行环境与工具链全面自检',
-        '- `/review` — 审查工作区 Git Diff 代码修改',
+        '- `/review [focus]` — 在右侧工作区面板打开 Git Diff 代码审查',
         '- `/test [args]` — 执行项目测试套件',
         '- `/lint [args]` — 执行代码规范与类型检查',
         '- `/commit [msg]` — 智能语义化 Git Commit',

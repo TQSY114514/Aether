@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { SLASH_COMMANDS } from './sessionCommands.js'
 import { filterRules } from './permDialog.js' // W4-t25: 权限对话框过滤
+import { createSubagentOverlayState, stepSubagentOverlay } from './sidebar.js'
 
 // ── 按键归一: ink 的 (input, key) → 稳定 keyId ──────────────────────────────
 export function normalizeKey(input, key) {
@@ -14,6 +15,7 @@ export function normalizeKey(input, key) {
   const ctrl = key.ctrl === true
   if (ctrl && input === 'c') return 'ctrl-c'
   if (ctrl && input === 'x') return 'ctrl-x'
+  if (ctrl && (input === 'b' || key.name === 'b')) return 'ctrl-b' // 右侧边栏切换
   if (ctrl && input === 't') return 'ctrl-t'   // W1-t9: todo 清单面板
   if (ctrl && input === 'f') return 'ctrl-f'   // W3-t22: 模型收藏切换
   if (ctrl && input === 'p') return 'ctrl-p'
@@ -57,6 +59,8 @@ export function resolveMode(ctx) {
   if (ctx.filePick) return 'filePick'
   // W4-t25: /permissions 对话框（模态, 优先于 base 与 todo）
   if (ctx.permDialog) return 'permDialog'
+  // /subagents 子代理检视器浮层（模态，支持 ↑↓/Enter/Backspace/Esc）
+  if (ctx.subagentOverlay) return 'subagentOverlay'
   // W1-t9: todo 面板优先于 base（App 本地状态, 与 paletteOpen 同级）
   if (ctx.todoOpen) return 'todo'
   if (ctx.modelPicker) return 'modelPicker'
@@ -92,6 +96,8 @@ const paletteRun = (ctx, item) => {
   else if (item === 'Model') ctx.openModelPicker()
   else if (item === 'History (sessions)') ctx.openSessions()
   else if (item === 'Timeline') ctx.openTimeline()
+  else if (item === 'Sidebar') (ctx.toggleSidebar ? ctx.toggleSidebar() : ctx.dispatch({ type: 'SIDEBAR_TOGGLE' }))
+  else if (item === 'Subagents') (ctx.openSubagents ? ctx.openSubagents() : ctx.setSubagentOverlay?.(createSubagentOverlayState()))
   else if (item === 'Export JSONL') ctx.handleCommand('/export')
   else if (item === 'Help') ctx.setHelpOpen(true)
 }
@@ -337,6 +343,20 @@ export const modeHandlers = {
     'ctrl-t': (ctx) => ctx.setTodoOpen(false),
   },
 
+  // /subagents 子代理检视器浮层：列表态 ↑↓ 选择 / Enter 进入详情；详情态 ↑↓/PgUp/PgDn 滚动 / Backspace|Left|Enter 返回；Esc 关闭
+  subagentOverlay: {
+    up: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'up', ctx.state.subagents)),
+    'ctrl-p': (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'up', ctx.state.subagents)),
+    down: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'down', ctx.state.subagents)),
+    'ctrl-n': (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'down', ctx.state.subagents)),
+    pageup: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'pageup', ctx.state.subagents)),
+    pagedown: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'pagedown', ctx.state.subagents)),
+    enter: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'enter', ctx.state.subagents)),
+    backspace: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'back', ctx.state.subagents)),
+    left: (ctx) => ctx.setSubagentOverlay?.((o) => stepSubagentOverlay(o, 'back', ctx.state.subagents)),
+    esc: (ctx) => ctx.setSubagentOverlay?.(null),
+  },
+
   steering: {
     'ctrl-c': (ctx) => { ctx.dispatch({ type: 'STEER_MODE', on: false }); ctx.dispatch({ type: 'STATUS', text: 'follow-up cancelled' }) },
     enter: (ctx) => {
@@ -358,6 +378,11 @@ export const modeHandlers = {
 
   base: {
     'alt-m': (ctx) => { if (!ctx.state.input) ctx.dispatch({ type: 'MODE_CYCLE' }) },
+    // Ctrl+B: 开关右侧工作台侧边栏（不占字符输入，随时可用）
+    'ctrl-b': (ctx) => {
+      if (ctx.toggleSidebar) ctx.toggleSidebar()
+      else ctx.dispatch({ type: 'SIDEBAR_TOGGLE' })
+    },
     // W1-t9: Ctrl+T todo 清单面板（Claude Code 同款; 空输入才响应）
     'ctrl-t': (ctx) => { if (!ctx.state.input) ctx.setTodoOpen(!ctx.todoOpen) },
     'ctrl-p': (ctx) => {

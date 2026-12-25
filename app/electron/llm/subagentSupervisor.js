@@ -841,9 +841,20 @@ async function controlSubagent(opts = {}) {
   return { ok: false, error: `Unknown action: ${action}` }
 }
 
+/**
+ * Returns a read-only array of all currently tracked subagent records.
+ * Pure in-memory read, O(N), zero locks, zero disk I/O.
+ * @returns {Array<object>}
+ */
+function listActiveSubagents() {
+  pruneCompletedSubagents()
+  return Array.from(activeSubagents.values())
+}
+
 module.exports = {
   SubagentLiveBuffer,
   activeSubagents,
+  listActiveSubagents,
   formatSubagentReport,
   spawnSupervisedSubagent,
   peekSubagentStream,

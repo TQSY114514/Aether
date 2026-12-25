@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
 import { useStore } from '@/store'
 import { cn } from '@/lib/utils'
 import InputReference from '@/components/chat/InputReference'
-import { Send, Square, Paperclip, Zap, Leaf, MessageSquareDashed, ListPlus, Folder, FolderOpen, ExternalLink } from 'lucide-react'
+import { Send, Square, Paperclip, Zap, Leaf, MessageSquareDashed, ListPlus, Folder, FolderOpen, ExternalLink, ChevronRight } from 'lucide-react'
 import QueueDock from './QueueDock'
 import QuestionDialog from './QuestionDialog'
 import { t } from '@/utils/i18n'
@@ -25,6 +25,14 @@ import SlashCommandMenu from './input/SlashCommandMenu'
 import CodeMirrorComposer, { type CodeMirrorComposerHandle } from './input/CodeMirrorComposer'
 import { useComposerGhost } from './input/useComposerGhost'
 import AttachmentBar, { type PendingAttachment, type Snippet, SENSITIVE_FILE_PATTERN } from './input/AttachmentBar'
+import {
+  createPromptHistoryNavState,
+  getPromptHistory,
+  recordPromptHistory,
+  stepPromptHistory,
+  type PromptHistoryNavState,
+} from '@/utils/composerHistory'
+import type { ActiveReferenceSuggestion } from '@/utils/ghostCompletion'
 
 function classifyFile(file: File): 'text' | 'image' {
   if (file.type.startsWith('image/')) return 'image'
@@ -104,7 +112,7 @@ export default function ChatInput() {
   const [showSlash, setShowSlash] = useState(false)
   const [slashQuery, setSlashQuery] = useState('')
   const poorMode = useFeatureFlag('agent.poorMode')
-  const nextPromptEnabled = useFeatureFlag('composer.nextPromptPrediction', false)
+  const nextPromptEnabled = useFeatureFlag('composer.nextPromptPrediction', true)
   const [pending, setPending] = useState<PendingAttachment[]>([])
   const [snippets, setSnippets] = useState<Snippet[]>([])
   const [fileError, setFileError] = useState<string | null>(null)
@@ -233,9 +241,13 @@ export default function ChatInput() {
 
   useEffect(() => () => flushPendingDraft(), [flushPendingDraft])
 
+  const historyNavRef = useRef<PromptHistoryNavState>(createPromptHistoryNavState())
+  const activeRefOpenRef = useRef(false)
+
   useEffect(() => {
     const onEditLast = (e: Event) => {
       const { content } = (e as CustomEvent).detail
+      historyNavRef.current = createPromptHistoryNavState()
       setInput(content)
       requestAnimationFrame(() => {
         editorRef.current?.focus()
@@ -245,6 +257,7 @@ export default function ChatInput() {
     const onQuoteMessage = (e: Event) => {
       const { content: quoted } = (e as CustomEvent<{ content?: string }>).detail || {}
       if (!quoted) return
+      historyNavRef.current = createPromptHistoryNavState()
       const quoteBlock = quoted
         .split(/\r?\n/)
         .map((line) => `> ${line}`)
@@ -259,11 +272,57 @@ export default function ChatInput() {
         return next
       })
     }
+    const onSendReviewComments = async (e: Event) => {
+      const detail = (e as CustomEvent<{ prompt?: string; autoSend?: boolean }>).detail || {}
+      const prompt = typeof detail.prompt === 'string' ? detail.prompt.trim() : ''
+      if (!prompt) return
+      const autoSend = detail.autoSend !== false
+      const st = useStore.getState()
+      const sid = st.currentSessionId
+      const streaming = Boolean(sid && st.streamingBySession[sid])
+      if (!autoSend) {
+        historyNavRef.current = createPromptHistoryNavState()
+        setInput((prev) => {
+          const next = prev.trim() ? `${prev.trimEnd()}\n\n${prompt}` : prompt
+          requestAnimationFrame(() => {
+            editorRef.current?.focus()
+            editorRef.current?.setSelection(next.length)
+          })
+          return next
+        })
+        return
+      }
+      if (streaming) {
+        st.enqueueMessage(prompt, sid ?? undefined)
+        return
+      }
+      let targetSid = sid
+      if (!targetSid) {
+        targetSid = await st.createSession()
+      }
+      if (!targetSid) {
+        historyNavRef.current = createPromptHistoryNavState()
+        setInput(prompt)
+        requestAnimationFrame(() => {
+          editorRef.current?.focus()
+          editorRef.current?.setSelection(prompt.length)
+        })
+        return
+      }
+      const latest = useStore.getState()
+      if (latest.chatMode === 'arena') {
+        latest.runArena(prompt)
+      } else {
+        void latest.sendMessage(prompt)
+      }
+    }
     window.addEventListener('aether:edit-last-user', onEditLast)
     window.addEventListener('aether:quote-message', onQuoteMessage)
+    window.addEventListener('aether:send-review-comments', onSendReviewComments)
     return () => {
       window.removeEventListener('aether:edit-last-user', onEditLast)
       window.removeEventListener('aether:quote-message', onQuoteMessage)
+      window.removeEventListener('aether:send-review-comments', onSendReviewComments)
     }
   }, [])
 
@@ -271,6 +330,7 @@ export default function ChatInput() {
     if (prevSessionRef.current === currentSessionId) return
     flushPendingDraft()
     prevSessionRef.current = currentSessionId
+    historyNavRef.current = createPromptHistoryNavState()
     try {
       const draft = localStorage.getItem(`draft:${currentSessionId ?? 'new'}`) || ''
       if (draft) {
@@ -295,6 +355,8 @@ export default function ChatInput() {
     ghostDismissed,
     setActiveRefSuggestion,
     ghostSuffix, applyComposerText, syncSelection,
+    isIdlePrediction, predictionCount, predictionIndex,
+    cyclePrediction, acceptGhost, dismissGhost,
     handleSlashSelect, handleSelectSlashArg,
     handleCompletionKeyDown,
   } = useComposerGhost({
@@ -312,8 +374,13 @@ export default function ChatInput() {
     activeModelId,
     isStreaming,
     isArenaRunning,
-    nextPromptEnabled,
+    nextPromptEnabled: nextPromptEnabled && !poorMode && agentMode !== 'plan',
   })
+
+  const handleActiveRefChange = useCallback((sug: ActiveReferenceSuggestion | null) => {
+    activeRefOpenRef.current = Boolean(sug)
+    setActiveRefSuggestion(sug)
+  }, [setActiveRefSuggestion])
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault()
@@ -354,6 +421,10 @@ export default function ChatInput() {
       if (handled) return
     }
 
+    historyNavRef.current = createPromptHistoryNavState()
+    if (content) {
+      recordPromptHistory(content, currentSessionId)
+    }
     setStoppedHint(false)
 
     if (!overrides || overrides.agentMode !== 'plan') {
@@ -391,6 +462,7 @@ export default function ChatInput() {
     if (!sessionId) {
       sessionId = await createSession()
       if (!sessionId) return
+      if (content) recordPromptHistory(content, sessionId)
     }
 
     const atts = pending
@@ -473,12 +545,14 @@ export default function ChatInput() {
   }
 
   const handleComposerChange = useCallback((val: string, pos: number) => {
+    historyNavRef.current = createPromptHistoryNavState()
     applyComposerText(val, pos)
   }, [applyComposerText])
 
   const handleReferenceSelect = ({ prefix, replacement }: { prefix: string; query: string; replacement: string }) => {
     const res = applyReferenceReplacement(input, refCursor, { prefix, replacement })
     if (!res) return
+    historyNavRef.current = createPromptHistoryNavState()
     applyComposerText(res.next, res.pos)
   }
 
@@ -486,6 +560,7 @@ export default function ChatInput() {
     const onOpenFile = (e: Event) => {
       const p = (e as CustomEvent<string>).detail
       if (!p) return
+      historyNavRef.current = createPromptHistoryNavState()
       const before = input.slice(0, refCursor)
       const sp = before && !before.endsWith(' ') ? ' ' : ''
       const next = before + sp + '@' + p + ' ' + input.slice(refCursor)
@@ -499,6 +574,37 @@ export default function ChatInput() {
     if (e.isComposing || e.keyCode === 229 || isComposing) return false
     if (handleCompletionKeyDown(e)) return true
     const ed = editorRef.current
+    if (
+      (e.key === 'ArrowUp' || e.key === 'ArrowDown') &&
+      !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey &&
+      !showSlash &&
+      !(slashArgCandidates.length > 0 && !ghostDismissed) &&
+      !activeRefOpenRef.current
+    ) {
+      const curVal = ed ? ed.getValue() : input
+      const sel = ed ? ed.getSelection() : { start: refCursor, end: refCursor }
+      const fallbackPrompts = messages
+        .filter((m) => m.role === 'user' && typeof m.content === 'string' && m.content.trim().length > 0)
+        .map((m) => m.content.trim())
+        .reverse()
+      const entries = getPromptHistory(currentSessionId, { fallbackPrompts })
+      const step = stepPromptHistory({
+        direction: e.key === 'ArrowUp' ? 'up' : 'down',
+        entries,
+        state: historyNavRef.current,
+        currentValue: curVal,
+        selectionStart: sel.start,
+        selectionEnd: sel.end,
+      })
+      if (step.handled) {
+        e.preventDefault()
+        historyNavRef.current = step.state
+        applyComposerText(step.nextValue, step.cursorPos)
+        setShowSlash(false)
+        setSlashQuery('')
+        return true
+      }
+    }
     if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
       const key = e.key.toLowerCase()
       if (key === 'u' && ed) {
@@ -506,6 +612,7 @@ export default function ChatInput() {
         const v = ed.getValue()
         const pos = ed.getSelection().start
         const lineStart = v.lastIndexOf('\n', pos - 1) + 1
+        historyNavRef.current = createPromptHistoryNavState()
         applyComposerText(v.slice(0, lineStart) + v.slice(pos), lineStart)
         return true
       }
@@ -555,6 +662,7 @@ export default function ChatInput() {
     // The current turn may have ended while the confirm dialog was open and
     // the queue may have auto-sent this item already.
     if (!useStore.getState().queuedMessages.some((m) => m.id === item.id)) return false
+    historyNavRef.current = createPromptHistoryNavState()
     setInput(item.content)
     setPending(item.attachments ? [...item.attachments] : [])
     setSnippets(item.snippets ? [...item.snippets] : [])
@@ -626,7 +734,7 @@ export default function ChatInput() {
             cursorPos={refCursor}
             visible
             onSelect={handleReferenceSelect}
-            onActiveSuggestionChange={setActiveRefSuggestion}
+            onActiveSuggestionChange={handleActiveRefChange}
           />
           <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileSelect} />
 
@@ -645,6 +753,49 @@ export default function ChatInput() {
               onPaste={handlePaste}
             />
           </div>
+
+          {isIdlePrediction && ghostSuffix && (
+            <div
+              className="flex items-center justify-between gap-2 pt-1.5 text-[11px] flex-wrap"
+              style={{ color: 'var(--text-muted)' }}
+              role="status"
+              aria-live="polite"
+            >
+              <span className="inline-flex items-center gap-1 min-w-0 truncate">
+                <ChevronRight size={11} className="shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
+                <span className="truncate">Tab / Right to accept · Esc to dismiss</span>
+              </span>
+              <div className="inline-flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={acceptGhost}
+                  className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-medium hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
+                  style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
+                >
+                  Accept
+                </button>
+                {predictionCount > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => cyclePrediction(1)}
+                    title="Next suggestion (Alt+])"
+                    className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-mono tabular-nums hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
+                    style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
+                  >
+                    Next ({predictionIndex + 1}/{predictionCount})
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={dismissGhost}
+                  className="px-1.5 py-0.5 rounded-[4px] border border-transparent text-[10.5px] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
+                  style={{ color: 'var(--text-muted)' }}
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Integrated Bottom Toolbar inside Composer */}
           <div className="flex items-center justify-between gap-1.5 pt-2 mt-1.5 border-t flex-nowrap min-w-0" style={{ borderColor: 'color-mix(in srgb, var(--border) 65%, transparent)' }}>

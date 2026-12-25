@@ -52,6 +52,9 @@ export interface SessionUsage {
   inputTokens: number
   outputTokens: number
   costUsd: number
+  cacheReadTokens?: number
+  cacheWriteTokens?: number
+  lastTokensPerSec?: number
 }
 
 export interface FileChangeEntry {
@@ -344,6 +347,9 @@ export interface AppState {
   // Message queue: when the user sends while a turn is streaming, the message
   // is queued (not lost, not interrupting) and auto-sent after the current turn.
   queuedMessages: QueuedMessageItem[]
+  queuePaused: boolean
+  setQueuePaused: (paused: boolean) => void
+  flushNextQueued: () => Promise<void>
   enqueueMessage: (content: string, sessionId?: number, extras?: { attachments?: QueuedAttachment[]; snippets?: QueuedSnippet[] }) => void
   removeQueued: (id: number) => void
   reorderQueued: (fromIndex: number, toIndex: number) => void

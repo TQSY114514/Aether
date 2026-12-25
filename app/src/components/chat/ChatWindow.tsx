@@ -4,6 +4,14 @@ import MessageBubble from './MessageBubble'
 import EmptyState from './EmptyState'
 import { renderMarkdown, renderMarkdownTail, splitMarkdownBlocks, getHighlightVersion } from '@/utils/markdown'
 import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
+import {
+  SCROLL_AT_BOTTOM_THRESHOLD,
+  computeRestoredScrollTop,
+  flushSessionScrollPositions,
+  getSessionScrollPosition,
+  saveSessionScrollPosition,
+  type SessionScrollPosition,
+} from '@/utils/composerHistory'
 import { messageMatchesSearch } from '@/utils/exportMarkdown'
 import { t } from '@/utils/i18n'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
@@ -476,10 +484,45 @@ export default function ChatWindow() {
     return () => window.removeEventListener('focus', onFocus)
   }, [currentSessionId, loadMessages])
 
+  const prevScrollSessionRef = useRef<number | null>(currentSessionId)
+  const pendingScrollRestoreRef = useRef<{ sessionId: number; saved: SessionScrollPosition | null } | null>(null)
+  const scrollPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
-    setIsAtBottom(el.scrollHeight - el.scrollTop - el.clientHeight < 80)
+    if (pendingScrollRestoreRef.current) return
+    const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+    const atBottom = distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
+    setIsAtBottom(atBottom)
+    const sid = useStore.getState().currentSessionId
+    if (sid != null) {
+      saveSessionScrollPosition(sid, { distanceFromBottom, atBottom }, { persist: false })
+      if (!scrollPersistTimerRef.current) {
+        scrollPersistTimerRef.current = setTimeout(() => {
+          scrollPersistTimerRef.current = null
+          flushSessionScrollPositions()
+        }, 150)
+      }
+    }
+  }, [])
+
+  useEffect(() => () => {
+    if (scrollPersistTimerRef.current) {
+      clearTimeout(scrollPersistTimerRef.current)
+      scrollPersistTimerRef.current = null
+    }
+    const sid = prevScrollSessionRef.current
+    const el = scrollRef.current
+    if (sid != null && el && !pendingScrollRestoreRef.current) {
+      const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      saveSessionScrollPosition(sid, {
+        distanceFromBottom,
+        atBottom: distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
+      })
+    } else {
+      flushSessionScrollPositions()
+    }
   }, [])
 
   const scrollToBottom = useCallback((smooth = false) => {
@@ -512,8 +555,20 @@ export default function ChatWindow() {
   const jumpTargetIdRef = useRef<number | null>(null)
 
   // Reload messages when switching sessions unless selectSession/createSession
-  // already populated this exact session within the last second.
+  // already populated this exact session within the last second. Save outgoing
+  // session's scroll position and queue restoration for the incoming session.
   useEffect(() => {
+    const prevSid = prevScrollSessionRef.current
+    const el = scrollRef.current
+    if (prevSid != null && prevSid !== currentSessionId && el && !pendingScrollRestoreRef.current) {
+      const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      saveSessionScrollPosition(prevSid, {
+        distanceFromBottom,
+        atBottom: distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
+      })
+    }
+    prevScrollSessionRef.current = currentSessionId
+
     if (currentSessionId) {
       const { lastMessagesLoaded } = useStore.getState()
       const recentlyLoaded =
@@ -527,15 +582,58 @@ export default function ChatWindow() {
     const hasPendingJump =
       (pendingJumpRef.current && pendingJumpRef.current.sessionId === currentSessionId) ||
       (storePending && storePending.sessionId === currentSessionId)
-    if (!hasPendingJump) {
-      clearSearch()
-      setTimeout(() => scrollToBottom(false), 50)
+    if (hasPendingJump) {
+      pendingScrollRestoreRef.current = null
+      return
     }
-  }, [currentSessionId, loadMessages, scrollToBottom, clearSearch])
+
+    clearSearch()
+    const saved = getSessionScrollPosition(currentSessionId)
+    const shouldStayBottom = !saved || saved.atBottom || saved.distanceFromBottom <= SCROLL_AT_BOTTOM_THRESHOLD
+    setIsAtBottom(shouldStayBottom)
+    pendingScrollRestoreRef.current = currentSessionId != null ? { sessionId: currentSessionId, saved } : null
+  }, [currentSessionId, loadMessages, clearSearch])
+
+  // Apply saved reading scroll position (or bottom pin) once the session's rows render.
+  useEffect(() => {
+    const pending = pendingScrollRestoreRef.current
+    if (!pending || pending.sessionId !== currentSessionId) return
+    const belongsToSession = messages.length > 0 && messages.every((m) => m.session_id === currentSessionId)
+    const delayMs = belongsToSession ? 0 : 80
+    let raf1 = 0
+    let raf2 = 0
+    const timer = setTimeout(() => {
+      raf1 = requestAnimationFrame(() => {
+        const el = scrollRef.current
+        if (el) {
+          const restored = computeRestoredScrollTop(el.scrollHeight, el.clientHeight, pending.saved)
+          el.scrollTop = restored.scrollTop
+          setIsAtBottom(restored.atBottom)
+        }
+        raf2 = requestAnimationFrame(() => {
+          const el2 = scrollRef.current
+          if (el2) {
+            const restored = computeRestoredScrollTop(el2.scrollHeight, el2.clientHeight, pending.saved)
+            el2.scrollTop = restored.scrollTop
+            setIsAtBottom(restored.atBottom)
+          }
+          if (pendingScrollRestoreRef.current === pending) {
+            pendingScrollRestoreRef.current = null
+          }
+        })
+      })
+    }, delayMs)
+    return () => {
+      clearTimeout(timer)
+      if (raf1) cancelAnimationFrame(raf1)
+      if (raf2) cancelAnimationFrame(raf2)
+    }
+  }, [currentSessionId, messages])
 
   // Only auto-scroll when the user is already near the bottom (normal reading
   // position). If they scrolled up to read history, don't yank them back down.
   useEffect(() => {
+    if (pendingScrollRestoreRef.current) return
     if (isAtBottom) scrollToBottom(false)
   }, [messages, isAtBottom, scrollToBottom])
 
@@ -886,10 +984,14 @@ export default function ChatWindow() {
           <button
             type="button"
             onClick={() => {
+              pendingScrollRestoreRef.current = null
               setIsAtBottom(true)
+              if (currentSessionId != null) {
+                saveSessionScrollPosition(currentSessionId, { distanceFromBottom: 0, atBottom: true })
+              }
               scrollToBottom(true)
             }}
-            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-medium shadow-md hover:border-[var(--accent)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors transition-transform cursor-pointer"
+            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-medium shadow-md hover:border-[var(--accent)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors transition-transform motion-reduce:transition-none cursor-pointer"
             style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
             aria-label={t('chat.scroll_to_bottom', '回到最新回复')}
           >

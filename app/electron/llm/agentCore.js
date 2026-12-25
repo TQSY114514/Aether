@@ -194,6 +194,7 @@ async function runAgent({
   onUsage,
   onAskUser,
   onTodoUpdate,
+  onSubagentEvent,
   // W3-t21: 推理模型思考过程事件透传（toolLoop 已在消息循环内发出; 此前 runAgent
   // 不接收也不转发 → runSession 的 onThinkingDelta 一直是死代码）。
   onThinkingStart,
@@ -255,6 +256,8 @@ async function runAgent({
     options: { ...options },
     // W1-t9: todo_write 清单事件源透传（registry.js todo_write → toolLoop toolCtx → 此处原样转发）
     onTodoUpdate,
+    // Forward subagent lifecycle events to TUI/CLI/SDK consumers (runToolLoop toolCtx + subagent supervisor)
+    onSubagentEvent,
     // W3-t21: 思考事件原样转发（toolLoop 回调名一致: onThinkingStart/Delta/End）
     onThinkingStart,
     onThinkingDelta,
@@ -277,7 +280,7 @@ async function runAgent({
           onToolCall: (entry) => { emit(entry); if (onToolCall) onToolCall(entry) },
           onAskUser,
           onStream: (chunk) => { if (chunk?.text && onText) onText({ text: chunk.text, done: chunk.type === 'done' }) },
-          onStatus, onPlanStep, onTodoUpdate, onThinkingStart, onThinkingDelta, onThinkingEnd,
+          onStatus, onPlanStep, onTodoUpdate, onSubagentEvent, onThinkingStart, onThinkingDelta, onThinkingEnd,
         },
       })
       text = (orc && orc.ok && orc.summary) ? orc.summary : await runSingleLoop()

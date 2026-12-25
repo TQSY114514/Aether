@@ -1,0 +1,13 @@
+[package]
+name = "aether-core"
+version = "0.1.0"
+edition = "2021"
+description = "Zero-dependency native Rust engine for Aether (walk, grep, scan_secrets, estimate_tokens)"
+
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

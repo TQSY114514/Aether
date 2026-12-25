@@ -8,8 +8,7 @@
 // 命令补全候选（斜杠提示用, 按字母序）
 export const SLASH_COMMANDS = [
   '/approval-mode', '/apikey', '/clear', '/compact', '/compress-fast', '/context', '/delete', '/diff', '/effort', '/export', '/fork', '/handoff', '/help', '/memory', '/mode', '/model', '/permissions', '/permissions add', '/persona', '/provider',
-  '/provider add', '/provider list', '/quit', '/recap', '/rename', '/status',
-  '/sessions', '/skill accept', '/skill dismiss', '/skills', '/undo', '/use',
+  '/provider add', '/provider list', '/quit', '/recap', '/rename', '/sessions', '/sidebar', '/skill accept', '/skill dismiss', '/skills', '/status', '/subagents', '/undo', '/use',
 ]
 
 /**
@@ -133,6 +132,15 @@ export function parseSessionCommand(input) {
     case '/delete':
       // /delete = 删除当前会话（id 取 reducer.dbSessionId）; 确认流程在 App 层
       return { type: 'delete' }
+    // ── 工作台侧边栏 & 子代理检视器 ──────────────────────────────────────
+    case '/sidebar': {
+      const sub = arg.toLowerCase()
+      if (sub === 'on' || sub === 'open' || sub === 'show') return { type: 'sidebar', open: true }
+      if (sub === 'off' || sub === 'close' || sub === 'hide') return { type: 'sidebar', open: false }
+      return { type: 'sidebar' }
+    }
+    case '/subagents':
+      return arg ? { type: 'subagents', subagentId: arg } : { type: 'subagents' }
     default:
       return null
   }

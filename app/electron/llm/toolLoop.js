@@ -950,6 +950,8 @@ Reply in this format:
       if (msg && msg.usage) {
         usageAccum.input += Number(msg.usage.prompt_tokens || msg.usage.input_tokens || 0)
         usageAccum.output += Number(msg.usage.completion_tokens || msg.usage.output_tokens || 0)
+        usageAccum.cache_read_tokens = (usageAccum.cache_read_tokens || 0) + Number(msg.usage.cache_read_input_tokens || msg.usage.prompt_tokens_details?.cached_tokens || msg.usage.cached_tokens || 0)
+        usageAccum.cache_write_tokens = (usageAccum.cache_write_tokens || 0) + Number(msg.usage.cache_creation_input_tokens || 0)
         try { onUsage?.({ ...usageAccum }) } catch {}
       }
       // 用量统计 (/tokens): 每次主循环 LLM 调用计入 usage_log, TokenPage 可见。

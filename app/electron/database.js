@@ -466,6 +466,7 @@ function initDatabase() {
   addCol("persona", "avatar", "TEXT");
   addCol("persona", "created_at", "DATETIME");
   addCol("session", "pinned", "INTEGER NOT NULL DEFAULT 0");
+  addCol("session", "archived", "INTEGER NOT NULL DEFAULT 0");
   addCol("session", "config", "TEXT");
   addCol("session", "updated_at", "DATETIME");
   addCol("session", "is_placeholder", "INTEGER NOT NULL DEFAULT 0");
@@ -1156,6 +1157,52 @@ function pinSession(id, pinned = 1) {
     id,
   );
 }
+function archiveSession(id, archived = 1) {
+  const val = archived ? 1 : 0;
+  db.prepare("UPDATE session SET archived = ?, updated_at = ? WHERE id = ?").run(
+    val,
+    localNow(),
+    Number(id),
+  );
+  return { ok: true, id: Number(id), archived: val };
+}
+function listSubagentSessions(parentSessionId = null, limit = 100) {
+  if (!db) return [];
+  const safeLim = Math.max(1, Math.min(500, Number(limit) || 100));
+  const baseSql = `
+    SELECT s.*,
+      (SELECT content FROM message WHERE session_id = s.id AND role = 'user' ORDER BY id ASC LIMIT 1) AS first_user_message,
+      (SELECT content FROM message WHERE session_id = s.id AND role = 'assistant' ORDER BY id DESC LIMIT 1) AS last_assistant_message,
+      (SELECT status FROM message WHERE session_id = s.id AND role = 'assistant' ORDER BY id DESC LIMIT 1) AS last_assistant_status,
+      (SELECT error_message FROM message WHERE session_id = s.id AND role = 'assistant' ORDER BY id DESC LIMIT 1) AS last_error_message,
+      (SELECT model_used FROM message WHERE session_id = s.id AND role = 'assistant' ORDER BY id DESC LIMIT 1) AS last_model_used,
+      (SELECT provider_used FROM message WHERE session_id = s.id AND role = 'assistant' ORDER BY id DESC LIMIT 1) AS last_provider_used,
+      (SELECT COALESCE(SUM(prompt_tokens), 0) FROM usage_log WHERE session_id = s.id) AS input_tokens,
+      (SELECT COALESCE(SUM(completion_tokens), 0) FROM usage_log WHERE session_id = s.id) AS output_tokens,
+      (SELECT COALESCE(SUM(cost), 0) FROM usage_log WHERE session_id = s.id) AS cost_usd,
+      (SELECT COALESCE(SUM(latency_ms), 0) FROM usage_log WHERE session_id = s.id) AS total_latency_ms
+    FROM session s
+    WHERE s.session_kind = 'subagent'
+  `;
+  if (parentSessionId != null && parentSessionId !== "") {
+    const pid = Number(parentSessionId);
+    if (!Number.isFinite(pid)) return [];
+    return db
+      .prepare(`${baseSql} AND s.parent_session_id = ? ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`)
+      .all(pid, safeLim);
+  }
+  return db
+    .prepare(`${baseSql} ORDER BY s.updated_at DESC, s.id DESC LIMIT ?`)
+    .all(safeLim);
+}
+function getSessionMessages(sessionId) {
+  if (!db || sessionId == null) return [];
+  const sid = Number(sessionId);
+  if (!Number.isFinite(sid)) return [];
+  return db
+    .prepare("SELECT * FROM message WHERE session_id = ? ORDER BY id ASC")
+    .all(sid);
+}
 function deleteSession(id) {
   if (id == null) return null;
   const del = db.transaction((sid) => {
@@ -1210,6 +1257,7 @@ function updateSession(id, fields) {
     "title",
     "persona_id",
     "pinned",
+    "archived",
     "config",
     "status",
     "parent_session_id",
@@ -2858,6 +2906,9 @@ module.exports = {
   pruneEmptySessions,
   renameSession,
   pinSession,
+  archiveSession,
+  listSubagentSessions,
+  getSessionMessages,
   deleteSession,
   touchSession,
   updateSession,

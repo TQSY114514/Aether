@@ -33,6 +33,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   fs: {
     listDir: (dir, sessionId) => ipcRenderer.invoke('fs:list-dir', dir, sessionId),
+    readFile: (filePath, opts) => ipcRenderer.invoke('fs:read-file', filePath, opts),
+    writeFile: (filePath, content, opts) => ipcRenderer.invoke('fs:write-file', filePath, content, opts),
   },
   agent: {
     getWorkspace: (sessionId) => ipcRenderer.invoke('agent:workspace:get', sessionId),
@@ -53,6 +55,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
     craftCommitMessage: (opts) => ipcRenderer.invoke('git:craftCommitMessage', opts),
     commit: (opts) => ipcRenderer.invoke('git:commit', opts),
     getDiffForReview: (opts) => ipcRenderer.invoke('git:getDiffForReview', opts),
+    diff: (opts) => ipcRenderer.invoke('git:diff', opts),
+    stage: (opts) => ipcRenderer.invoke('git:stage', opts),
+    unstage: (opts) => ipcRenderer.invoke('git:unstage', opts),
+    revert: (opts) => ipcRenderer.invoke('git:revert', opts),
   },
   model: {
     list: (providerId) => ipcRenderer.invoke('model:list', providerId),
@@ -82,6 +88,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     createAndSelect: (opts) => ipcRenderer.invoke('session:create-and-select', opts),
     rename: (id, title) => ipcRenderer.invoke('session:rename', id, title),
     pin: (id, pinned) => ipcRenderer.invoke('session:pin', id, pinned),
+    archive: (id, archived) => ipcRenderer.invoke('session:archive', id, archived),
     fork: (params) => ipcRenderer.invoke('session:fork', params),
     delete: (id) => ipcRenderer.invoke('session:delete', id),
     touch: (id) => ipcRenderer.invoke('session:touch', id),
@@ -373,5 +380,32 @@ contextBridge.exposeInMainWorld('electronAPI', {
     status: (sessionId) => ipcRenderer.invoke('browser:status', sessionId),
     close: (sessionId) => ipcRenderer.invoke('browser:close', sessionId),
     action: (payload) => ipcRenderer.invoke('browser:action', payload),
+  },
+  worktree: {
+    list: (opts) => ipcRenderer.invoke('worktree:list', opts),
+    create: (opts) => ipcRenderer.invoke('worktree:create', opts),
+    merge: (opts) => ipcRenderer.invoke('worktree:merge', opts),
+    remove: (opts) => ipcRenderer.invoke('worktree:remove', opts),
+  },
+  review: {
+    run: (opts) => ipcRenderer.invoke('review:run', opts),
+    listBackground: (opts) => ipcRenderer.invoke('review:list-background', opts),
+  },
+  subagent: {
+    list: (opts) => ipcRenderer.invoke('subagent:list', opts),
+    peek: (opts) => ipcRenderer.invoke('subagent:peek', opts),
+    transcript: (opts) => ipcRenderer.invoke('subagent:transcript', opts),
+    intervene: (opts) => ipcRenderer.invoke('subagent:intervene', opts),
+    onStream: (cb) => subscribe('subagent:stream', cb),
+    onTool: (cb) => subscribe('subagent:tool', cb),
+    onProgress: (cb) => subscribe('agent:subagent-progress', cb),
+  },
+  terminal: {
+    spawn: (opts) => ipcRenderer.invoke('terminal:spawn', opts),
+    write: (opts) => ipcRenderer.invoke('terminal:write', opts),
+    kill: (opts) => ipcRenderer.invoke('terminal:kill', opts),
+    list: (opts) => ipcRenderer.invoke('terminal:list', opts),
+    onData: (cb) => subscribe('terminal:data', cb),
+    onExit: (cb) => subscribe('terminal:exit', cb),
   },
 })

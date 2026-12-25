@@ -164,6 +164,39 @@
 | **P2** | **生态冷启动：10 个开箱即用 Presets** | ① 内置 10 个工业级高水准预置单元（DeepSeek/OpenRouter/Ollama、Vitest/Jest 修复、Pytest 修复、Git 提交前秘密扫描、Playwright 页面审计等）<br/>② 附带权限声明、示例任务与基准成功率，避免空市场尴尬 | 规划中 |
 | **P2** | **可对外证明的质量指标与叙事** | ① 建立本地可复现效能指标（单改动成本、单测通过率、Diff 采纳率）<br/>② README 首屏重塑：从“功能超市”改为 45s 工作流证明（盲测 → 投票 → 报告 → 赢家一键修代码） | 规划中 |
 
+## 2026-12 工作台底座与多语言 Super Harness（`feat/workbench-foundations`）
+
+> 以下记录本分支已落地能力、外部竞品吸收结论与未验收边界。静态闸门与单测通过，视觉与 Electron 实机交互未渲染验收。
+
+### 1. Workbench Foundations（已落地）
+- **左侧 Sidebar**：项目分组、归档/取消归档、未读筛选、内联重命名、拖拽调宽、批量删除与 DSH 悬停滚动条。
+- **右侧 `WorkspaceRail`**：聚合 Changes / Review、Agents / Tasks、Files（内联查看/编辑/行号引用）、Preview（HTML/SVG/Markdown/Mermaid/CSV 与会话产物）及集成终端 `TerminalPane`（`Ctrl+J`，区分 Hide 保留状态 vs Close 释放）。
+- **顶部快捷菜单 `WorkspaceQuickMenu`**：Antigravity 风格右上角工作区入口（搜索/URL 预览、文件、审查、子代理、插件与终端）。
+- **命令面板 `CommandPalette`**：ZCode 风格多标签筛选与工作区文件快速跳转。
+- **下一句预测（OMP 风格）**：默认开启，支持 `Tab` / `ArrowRight` 采纳、备选切换，以及 `poorMode` / `plan` 模式自动跳过。
+- **Prompt Cache 遥测与终端安全**：Hermes 1.0 风格缓存命中/写入统计（含 `cache_write_tokens` 字段对齐）与 5 分钟保活倒计时；终端子进程启动剥离敏感环境变量。
+- **TUI 侧边栏**：新增 `/sidebar`、`/subagents` 与 `Ctrl+B` 快捷切换。
+
+### 2. Polyglot Super Harness Foundations（已落地）
+详见 `docs/super-harness-architecture.md`：
+- **Rust `native/aether-core/`**：纯标准库零外部依赖，Release 产物 535 KB（stripped, LTO thin）；实测 800 文件 `walk` 提速 ~17.5×、`grep` 提速 ~3.9×（相对纯 JS 回退）。
+- **Go `services/aether-gateway/`**：纯标准库零外部依赖，Linux / Windows amd64 交叉编译产物 9.1 MB；提供 SSE 流式代理与熔断故障转移、Webhook HMAC 校验与敏感头/字段脱敏、`/v1/events` SSE 事件扇出。
+- **渐进式 TS 校验与透明 JS 回退**：新增 `app/tsconfig.electron.json`（`allowJs` + `checkJs`）与 `app/shared/workbench-contracts.d.ts`；`rustEngine.js` / `goGateway.js` 在无原生二进制环境下无感回退纯 JS 实现。
+
+### 3. 竞品参考裁决（采纳 / 延后 / 跳过）
+
+| 参考对象 | 裁决 | 落地 / 原因 |
+|---|---|---|
+| **Hermes Agent v1.0.0** ("The Olympus Release") | 采纳 | Prompt Cache 遥测与 5 分钟保活倒计时、终端敏感环境变量剥离、`cache_write_tokens` 对齐。 |
+| **Alma (`yetone/alma`)** | 采纳 | 参考 Go+MyGo + `server-go` 演进模式，落地纯 stdlib Go `aether-gateway` sidecar 与平滑迁移路径。 |
+| **DeepSeek Harness** | 采纳 | 悬停滚动条、侧边栏工程密度与工作区面板组织。 |
+| **ZCode** | 采纳 | `CommandPalette` 分类标签与工作区文件快速跳转。 |
+| **Oh My Pi (`omp`)** | 采纳 | 默认开启的下一句预测与 `poorMode`/`plan` 自动跳过策略。 |
+| **OpenMausBot** | 延后 | 暂不引入额外 Bot 编排层，保持桌面 Workbench 聚焦。 |
+| **agentmemoryrepo** | 采纳（轻量） | 吸收出处溯源思路，在 `app/electron/llm/memoryProjector.js` 落地 `[source: session:<id>; added: YYYY-MM-DD]` 无损往返。 |
+| **Hermes-Bot-Mode** | 跳过 | 上游已归档，不作为长期依赖参考。 |
+| **esbuild** | 跳过 | 保留 Vite 8 / Rolldown 构建链；改为将纯渲染端依赖移入 `devDependencies` 以瘦身 ASAR。 |
+
 ## 明确不做（用户约束 + 评审共识）
 
 - ❌ 跨平台（macOS / Linux）— 只搞 Windows，官方定位不变

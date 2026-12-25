@@ -4,6 +4,8 @@ import {
   parseSlashArgumentContext,
   extractRecentUserPrompts,
   canRequestIdlePrediction,
+  cyclePredictionIndex,
+  normalizePredictionAlternatives,
   resolveEffectiveGhostSuffix,
   type GhostCommandLike,
 } from './ghostCompletion'
@@ -280,5 +282,51 @@ describe('ghostCompletion engine', () => {
       { role: 'user', content: 'Latest prompt' },
     ])
     expect(out).toEqual(['Latest prompt', 'First prompt'])
+  })
+
+  it('canRequestIdlePrediction rejects aborted assistant turns', () => {
+    expect(
+      canRequestIdlePrediction({
+        enabled: true,
+        input: '',
+        isStreaming: false,
+        isArenaRunning: false,
+        sessionId: 1,
+        modelId: 10,
+        messages: [
+          { id: 1, role: 'user', content: 'Hello', status: 'success' },
+          { id: 2, role: 'assistant', content: 'Partial...', status: 'aborted' },
+        ],
+      }).ok
+    ).toBe(false)
+  })
+
+  it('normalizePredictionAlternatives cleans bullets/quotes, filters NONE, dedupes, caps at 3, and falls back to suggestion', () => {
+    expect(
+      normalizePredictionAlternatives({
+        alternatives: [
+          '1. "Run the unit tests"',
+          '- Add error handling',
+          'run the unit tests',
+          'NONE',
+          '* Refactor helper',
+          'Fourth extra item',
+        ],
+      })
+    ).toEqual(['Run the unit tests', 'Add error handling', 'Refactor helper'])
+
+    expect(normalizePredictionAlternatives({ suggestion: '  `Summarize the diff`  ' })).toEqual([
+      'Summarize the diff',
+    ])
+    expect(normalizePredictionAlternatives({ suggestion: 'NONE', alternatives: [] })).toEqual([])
+    expect(normalizePredictionAlternatives({ suggestion: 'a'.repeat(200) })[0].length).toBe(160)
+  })
+
+  it('cyclePredictionIndex wraps forward and backward safely', () => {
+    expect(cyclePredictionIndex(0, 3, 1)).toBe(1)
+    expect(cyclePredictionIndex(2, 3, 1)).toBe(0)
+    expect(cyclePredictionIndex(0, 3, -1)).toBe(2)
+    expect(cyclePredictionIndex(1, 3, -1)).toBe(0)
+    expect(cyclePredictionIndex(0, 0, 1)).toBe(0)
   })
 })
