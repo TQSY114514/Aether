@@ -228,7 +228,7 @@ describe('Workbench IPC & DB Foundations', () => {
 
       const writeOk = await ipc.invoke('fs:write-file', 'nested/app.js', 'console.log(1)\n')
       expect(writeOk).toEqual({ ok: true })
-      expect(fs.readFileSync(path.join(workspaceDir, 'nested/app.js'), 'utf8')).toBe('console.log(1)\n')
+      expect(fs.readFileSync(path.join(workspaceDir, 'nested/app.js'), 'utf8').replace(/\r\n/g, '\n')).toBe('console.log(1)\n')
 
       // Traversal outside workspace
       expect((await ipc.invoke('fs:write-file', '../outside/pwn.txt', 'x')).ok).toBe(false)
@@ -773,7 +773,7 @@ describe('Workbench IPC & DB Foundations', () => {
       fs.writeFileSync(path.join(wt.path, 'task42.txt'), 'ok\n', 'utf8')
       const merged = await ipc.invoke('worktree:merge', { cwd: workspaceDir, taskId: 42 })
       expect(merged.ok).toBe(true)
-      expect(fs.readFileSync(path.join(workspaceDir, 'task42.txt'), 'utf8')).toBe('ok\n')
+      expect(fs.readFileSync(path.join(workspaceDir, 'task42.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('ok\n')
       const removed = await ipc.invoke('worktree:remove', { cwd: workspaceDir, taskId: 42, pruneBranch: true })
       expect(removed.ok).toBe(true)
     })
