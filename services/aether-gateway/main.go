@@ -45,7 +45,7 @@ func newGatewayServer(cfg GatewayConfig) *GatewayServer {
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
 	s.mux.HandleFunc("/v1/proxy", s.withAuth(s.pool.handleProxy))
 	s.mux.HandleFunc("/v1/events", s.withAuth(s.handleEvents))
-	s.mux.HandleFunc("/v1/webhook/", s.handleWebhook)
+	s.mux.HandleFunc("/v1/webhook/", s.withAuth(s.handleWebhook))
 	return s
 }
 
@@ -132,7 +132,8 @@ func (s *GatewayServer) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	var parsed any
 	if len(body) > 0 {
 		if err := json.Unmarshal(body, &parsed); err != nil {
-			parsed = map[string]any{"raw": string(body)}
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "webhook body must be valid JSON"})
+			return
 		}
 	} else {
 		parsed = map[string]any{}

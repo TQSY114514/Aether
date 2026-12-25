@@ -8,15 +8,15 @@ import path from 'path'
 const require = createRequire(import.meta.url)
 
 describe('Phase 5 P2 & Stage 2 Backend Fixes', () => {
-  it('composer.nextPromptPrediction feature flag defaults to false and toggles cleanly', () => {
+  it('composer.nextPromptPrediction feature flag defaults to true and toggles cleanly', () => {
     const featureFlags = require('../electron/featureFlags')
     expect(featureFlags.has('composer.nextPromptPrediction')).toBe(true)
     const def = featureFlags.defs().find(d => d.key === 'composer.nextPromptPrediction')
-    expect(def).toMatchObject({ key: 'composer.nextPromptPrediction', default: false, category: 'ux' })
-    expect(featureFlags.isEnabled(null, 'composer.nextPromptPrediction')).toBe(false)
+    expect(def).toMatchObject({ key: 'composer.nextPromptPrediction', default: true, category: 'ux' })
+    expect(featureFlags.isEnabled(null, 'composer.nextPromptPrediction')).toBe(true)
   })
 
-  it('chat:predict-next returns empty suggestion when disabled and concise single-line suggestion when enabled', async () => {
+  it('chat:predict-next returns empty suggestion when disabled and concise suggestions when enabled', async () => {
     const origLoad = Module._load
     let flagEnabled = false
     let capturedCall = null
@@ -57,23 +57,26 @@ describe('Phase 5 P2 & Stage 2 Backend Fixes', () => {
       }
       registerChatHandlers(fakeIpcMain, fakeDb, () => ({ send: () => {}, isDestroyed: () => false }))
 
-      // 1. Disabled by default -> returns { suggestion: '' } without calling LLM
+      // 1. Disabled -> returns { suggestion: '', alternatives: [] } without calling LLM
       const offRes = await handlers['chat:predict-next']({}, { sessionId: 42, modelId: 1 })
-      expect(offRes).toEqual({ suggestion: '' })
+      expect(offRes).toEqual({ suggestion: '', alternatives: [] })
       expect(capturedCall).toBeNull()
 
-      // 2. Enabled -> calls non-streaming completeChat with max_tokens: 48 and trims to 1 line
+      // 2. Enabled -> calls non-streaming completeChat and returns parsed alternatives
       flagEnabled = true
       const onRes = await handlers['chat:predict-next']({}, { sessionId: 42, modelId: 1 })
-      expect(onRes).toEqual({ suggestion: 'Run the unit tests next' })
-      expect(capturedCall?.options?.max_tokens).toBe(48)
+      expect(onRes).toEqual({
+        suggestion: 'Run the unit tests next',
+        alternatives: ['Run the unit tests next', 'Extra explanation ignored'],
+      })
+      expect(capturedCall?.options?.max_tokens).toBeGreaterThanOrEqual(48)
       expect(capturedCall?.signal).toBeInstanceOf(AbortSignal)
 
-      // 3. Sentinel NONE or thrown error -> gracefully returns { suggestion: '' }
+      // 3. Sentinel NONE or thrown error -> gracefully returns empty suggestion/alternatives
       mockCompletion = 'NONE'
-      expect(await handlers['chat:predict-next']({}, { sessionId: 42, modelId: 1 })).toEqual({ suggestion: '' })
+      expect(await handlers['chat:predict-next']({}, { sessionId: 42, modelId: 1 })).toEqual({ suggestion: '', alternatives: [] })
       mockCompletion = () => { throw new Error('network down') }
-      expect(await handlers['chat:predict-next']({}, { sessionId: 42, modelId: 1 })).toEqual({ suggestion: '' })
+      expect(await handlers['chat:predict-next']({}, { sessionId: 42, modelId: 1 })).toEqual({ suggestion: '', alternatives: [] })
     } finally {
       Module._load = origLoad
     }

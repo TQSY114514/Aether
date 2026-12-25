@@ -281,8 +281,8 @@ export default function ReviewPanel({
     const matched = activeFiles.find((f) => matchFindingToFile(target.file, f.path))
     if (matched) setExpandedPaths((prev) => ({ ...prev, [matched.path]: true }))
     requestAnimationFrame(() => {
-      const escaped = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(target.id) : target.id.replace(/"/g, '\\"')
-      const el = panelRef.current?.querySelector(`[data-finding-id="${escaped}"]`)
+      const candidates = panelRef.current?.querySelectorAll<HTMLElement>('[data-finding-id]')
+      const el = candidates ? Array.from(candidates).find((node) => node.getAttribute('data-finding-id') === target.id) : null
       const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
       el?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' })
     })

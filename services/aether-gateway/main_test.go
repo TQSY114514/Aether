@@ -150,8 +150,20 @@ func TestWebhookHMACAndSecretRedactionAndEventFanout(t *testing.T) {
 
 	payload := []byte(`{"message":"deploy complete","api_key":"top-secret-key","nested":{"password":"hunter2","safe":"ok"}}`)
 
+	// Unauthenticated webhook request must be rejected with 401
+	unauthHookReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/webhook/github", bytes.NewReader(payload))
+	unauthHookResp, err := http.DefaultClient.Do(unauthHookReq)
+	if err != nil {
+		t.Fatalf("unauth webhook request failed: %v", err)
+	}
+	_ = unauthHookResp.Body.Close()
+	if unauthHookResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for unauthenticated webhook, got %d", unauthHookResp.StatusCode)
+	}
+
 	// Bad signature must be rejected
 	badReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/webhook/github", bytes.NewReader(payload))
+	badReq.Header.Set("Authorization", "Bearer events-token")
 	badReq.Header.Set("X-Hub-Signature-256", "sha256=deadbeef")
 	badResp, err := http.DefaultClient.Do(badReq)
 	if err != nil {
@@ -162,6 +174,23 @@ func TestWebhookHMACAndSecretRedactionAndEventFanout(t *testing.T) {
 		t.Fatalf("expected 401 for bad signature, got %d", badResp.StatusCode)
 	}
 
+	// Non-JSON webhook body must be rejected with 400
+	nonJSONBody := []byte("plain-text-secret=hunter2")
+	nonJSONMac := hmac.New(sha256.New, []byte(secret))
+	nonJSONMac.Write(nonJSONBody)
+	nonJSONSig := "sha256=" + hex.EncodeToString(nonJSONMac.Sum(nil))
+	nonJSONReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/webhook/github", bytes.NewReader(nonJSONBody))
+	nonJSONReq.Header.Set("Authorization", "Bearer events-token")
+	nonJSONReq.Header.Set("X-Hub-Signature-256", nonJSONSig)
+	nonJSONResp, err := http.DefaultClient.Do(nonJSONReq)
+	if err != nil {
+		t.Fatalf("non-JSON webhook request failed: %v", err)
+	}
+	_ = nonJSONResp.Body.Close()
+	if nonJSONResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for non-JSON webhook body, got %d", nonJSONResp.StatusCode)
+	}
+
 	// Valid HMAC signature + secret headers
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(payload)
@@ -169,7 +198,7 @@ func TestWebhookHMACAndSecretRedactionAndEventFanout(t *testing.T) {
 
 	okReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/webhook/github", bytes.NewReader(payload))
 	okReq.Header.Set("Content-Type", "application/json")
-	okReq.Header.Set("Authorization", "Bearer leak-me")
+	okReq.Header.Set("Authorization", "Bearer events-token")
 	okReq.Header.Set("X-Api-Key", "leak-key")
 	okReq.Header.Set("X-Hub-Signature-256", sig)
 	okReq.Header.Set("X-Webhook-Secret", "leak-hook")
@@ -203,12 +232,34 @@ func TestWebhookHMACAndSecretRedactionAndEventFanout(t *testing.T) {
 	}
 
 	// Ensure zero raw secrets appear in broadcast event
-	for _, secretVal := range []string{"leak-me", "leak-key", "leak-hook", "leak-cookie", "top-secret-key", "hunter2"} {
+	for _, secretVal := range []string{"events-token", "leak-key", "leak-hook", "leak-cookie", "top-secret-key", "hunter2"} {
 		if strings.Contains(dataLine, secretVal) {
 			t.Fatalf("secret %q leaked in SSE event: %s", secretVal, dataLine)
 		}
 	}
 	if !strings.Contains(dataLine, "keep-me") || !strings.Contains(dataLine, "deploy complete") || !strings.Contains(dataLine, "[REDACTED]") {
 		t.Fatalf("expected sanitized fields in SSE event: %s", dataLine)
+	}
+}
+
+func TestProxyRejectsUnsafeSubpath(t *testing.T) {
+	gw := newGatewayServer(GatewayConfig{
+		Token:     "gw-token",
+		Upstreams: []string{"http://127.0.0.1:9999"},
+	})
+	ts := httptest.NewServer(gw)
+	defer ts.Close()
+
+	for _, bad := range []string{"/../etc/passwd", "/@evil.com/x", "/v1/a?b=c", "//evil.com/v1", "/a#b"} {
+		req, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/proxy?path="+strings.ReplaceAll(bad, "#", "%23"), strings.NewReader(`{}`))
+		req.Header.Set("Authorization", "Bearer gw-token")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("request failed for %q: %v", bad, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusBadRequest {
+			t.Fatalf("expected 400 for bad path %q, got %d", bad, resp.StatusCode)
+		}
 	}
 }

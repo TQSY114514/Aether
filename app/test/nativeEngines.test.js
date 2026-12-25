@@ -46,7 +46,7 @@ describe('rustEngine (native binary + JS fallback)', () => {
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
-  it('uses compiled aether-core binary when available', async () => {
+  it.skipIf(!rustEngine.isCoreAvailable())('uses compiled aether-core binary when available', async () => {
     const bin = rustEngine.findCoreBinary()
     expect(bin).not.toBeNull()
     expect(rustEngine.isCoreAvailable()).toBe(true)
@@ -93,7 +93,7 @@ describe('rustEngine (native binary + JS fallback)', () => {
     expect(tok.tokens).toBeGreaterThan(5)
   })
 
-  it('supports persistent NDJSON --stdio protocol', async () => {
+  it.skipIf(!rustEngine.isCoreAvailable())('supports persistent NDJSON --stdio protocol', async () => {
     const bin = rustEngine.findCoreBinary()
     expect(bin).not.toBeNull()
     const child = spawn(bin, ['--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] })
@@ -161,7 +161,7 @@ describe('goGateway sidecar lifecycle', () => {
     else process.env.AETHER_GATEWAY_BIN = savedEnv
   })
 
-  it('starts real aether-gateway binary, serves healthz, proxies SSE, and stops cleanly', async () => {
+  it.skipIf(!goGateway.isGatewayAvailable())('starts real aether-gateway binary, serves healthz, proxies SSE, and stops cleanly', async () => {
     expect(goGateway.isGatewayAvailable()).toBe(true)
 
     const upstream = http.createServer((req, res) => {

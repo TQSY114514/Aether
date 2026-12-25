@@ -315,12 +315,28 @@ export function parseCsv(
 
 const ARTIFACT_KINDS = new Set<PreviewKind>(['html', 'svg', 'mermaid', 'csv', 'markdown'])
 
+function stripHtmlTagsPlain(input: string): string {
+  let out = ''
+  let inTag = false
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]
+    if (ch === '<') {
+      inTag = true
+    } else if (ch === '>') {
+      inTag = false
+    } else if (!inTag) {
+      out += ch
+    }
+  }
+  return out.trim()
+}
+
 function inferArtifactTitle(kind: PreviewKind, content: string, index: number): string {
   if (kind === 'html') {
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(content)
     if (titleMatch?.[1]?.trim()) return titleMatch[1].trim().slice(0, 64)
     const h1Match = /<h1[^>]*>([\s\S]*?)<\/h1>/i.exec(content)
-    const h1Text = h1Match?.[1]?.replace(/<[^>]+>/g, '').trim()
+    const h1Text = stripHtmlTagsPlain(h1Match?.[1] || '')
     return h1Text ? h1Text.slice(0, 64) : `HTML Preview #${index}`
   }
   if (kind === 'svg') {

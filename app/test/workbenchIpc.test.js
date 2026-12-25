@@ -323,7 +323,7 @@ describe('Workbench IPC & DB Foundations', () => {
       // Revert via patch stdin
       const revertPatchRes = await ipc.invoke('git:revert', { cwd: workspaceDir, patch: readmeDiff.diff })
       expect(revertPatchRes.success).toBe(true)
-      expect(fs.readFileSync(path.join(workspaceDir, 'README.md'), 'utf8')).toContain('line 2\n')
+      expect(fs.readFileSync(path.join(workspaceDir, 'README.md'), 'utf8').replace(/\r\n/g, '\n')).toContain('line 2\n')
       expect((await ipc.invoke('git:diff', { cwd: workspaceDir, scope: 'all' })).files).toHaveLength(0)
     })
 
@@ -418,7 +418,7 @@ describe('Workbench IPC & DB Foundations', () => {
       fs.writeFileSync(path.join(created.path, 'wt-file.txt'), 'from worktree\n', 'utf8')
       const merged = await ipc.invoke('worktree:merge', { cwd: workspaceDir, name: 'feat-1' })
       expect(merged.ok).toBe(true)
-      expect(fs.readFileSync(path.join(workspaceDir, 'wt-file.txt'), 'utf8')).toBe('from worktree\n')
+      expect(fs.readFileSync(path.join(workspaceDir, 'wt-file.txt'), 'utf8').replace(/\r\n/g, '\n')).toBe('from worktree\n')
 
       // Remove worktree + prune branch
       const removed = await ipc.invoke('worktree:remove', { cwd: workspaceDir, name: 'feat-1', pruneBranch: true })
@@ -431,8 +431,12 @@ describe('Workbench IPC & DB Foundations', () => {
       registerWorktreeHandlers(ipc, db)
       initGitRepo(workspaceDir, { initialCommit: true })
 
-      const realMain = fs.realpathSync(workspaceDir)
-      const expectedManagedBase = path.join(realMain, '.aether', 'worktrees')
+      const canonicalPath = (p) => {
+        const resolved = fs.realpathSync.native ? fs.realpathSync.native(p) : fs.realpathSync(p)
+        return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+      }
+      const realMain = canonicalPath(workspaceDir)
+      const expectedManagedBase = path.join(fs.realpathSync.native ? fs.realpathSync.native(workspaceDir) : fs.realpathSync(workspaceDir), '.aether', 'worktrees')
 
       // Create initial linked worktree from main checkout
       const wt1 = await ipc.invoke('worktree:create', {
@@ -450,12 +454,12 @@ describe('Workbench IPC & DB Foundations', () => {
       const listed = await ipc.invoke('worktree:list', { cwd: wt1.path })
       expect(listed.ok).toBe(true)
       expect(listed.isGitRepo).toBe(true)
-      expect(fs.realpathSync(listed.root)).toBe(realMain)
+      expect(canonicalPath(listed.root)).toBe(realMain)
 
       const mainEntry = listed.worktrees.find((w) => w.isMain)
       const wt1Entry = listed.worktrees.find((w) => w.branch === 'aether/wt-1')
       expect(mainEntry).toBeTruthy()
-      expect(fs.realpathSync(mainEntry.path)).toBe(realMain)
+      expect(canonicalPath(mainEntry.path)).toBe(realMain)
       expect(wt1Entry).toBeTruthy()
       expect(wt1Entry.isMain).toBe(false)
       expect(wt1Entry.isManaged).toBe(true)
@@ -759,7 +763,7 @@ describe('Workbench IPC & DB Foundations', () => {
       fs.writeFileSync(path.join(workspaceDir, 'turn.js'), 'mutated\n', 'utf8')
       fs.writeFileSync(path.join(workspaceDir, 'temp.txt'), 'scratch\n', 'utf8')
       expect((await ipc.invoke('git:revert', { cwd: workspaceDir, files: ['turn.js', 'temp.txt'] })).success).toBe(true)
-      expect(fs.readFileSync(path.join(workspaceDir, 'turn.js'), 'utf8')).toBe('export const turn = 1\n')
+      expect(fs.readFileSync(path.join(workspaceDir, 'turn.js'), 'utf8').replace(/\r\n/g, '\n')).toBe('export const turn = 1\n')
       expect(fs.existsSync(path.join(workspaceDir, 'temp.txt'))).toBe(false)
 
       // Direct taskId worktreeManager delegation

@@ -388,6 +388,11 @@ function registerTerminalHandlers(ipcMain, db, getWebContents, deps = {}) {
       return { ok: false, error: 'stdin_unavailable' }
     }
 
+    const MAX_WRITE_BYTES = 64 * 1024
+    if (Buffer.byteLength(opts.data, 'utf8') > MAX_WRITE_BYTES) {
+      return { ok: false, error: 'write_too_large' }
+    }
+
     try {
       rec.proc.stdin.write(opts.data)
       return { ok: true }

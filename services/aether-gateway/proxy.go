@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -152,8 +153,16 @@ func (p *UpstreamPool) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	// Optional subpath override via query param ?path=/v1/chat/completions
 	subPath := r.URL.Query().Get("path")
-	if subPath != "" && !strings.HasPrefix(subPath, "/") {
-		subPath = "/" + subPath
+	if subPath != "" {
+		if !strings.HasPrefix(subPath, "/") {
+			subPath = "/" + subPath
+		}
+		if strings.HasPrefix(subPath, "//") ||
+			strings.Contains(subPath, "..") ||
+			strings.ContainsAny(subPath, "@?#\\\r\n\x00") {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid path"})
+			return
+		}
 	}
 
 	var lastStatus int
@@ -161,7 +170,13 @@ func (p *UpstreamPool) handleProxy(w http.ResponseWriter, r *http.Request) {
 
 	for _, u := range candidates {
 		targetURL := u.url + subPath
-		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetURL, bytes.NewReader(body))
+		baseParsed, bErr := url.Parse(u.url)
+		targetParsed, tErr := url.Parse(targetURL)
+		if bErr != nil || tErr != nil || targetParsed.Scheme != baseParsed.Scheme || targetParsed.Host != baseParsed.Host {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid path"})
+			return
+		}
+		req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, targetParsed.String(), bytes.NewReader(body))
 		if err != nil {
 			p.markFailure(u)
 			lastErr = err.Error()
@@ -200,44 +215,8 @@ func (p *UpstreamPool) handleProxy(w http.ResponseWriter, r *http.Request) {
 		}
 
 		p.markSuccess(u)
-		defer resp.Body.Close()
-
-		for k, vals := range resp.Header {
-			if isHopByHopHeader(k) {
-				continue
-			}
-			for _, v := range vals {
-				w.Header().Add(k, v)
-			}
-		}
-		w.Header().Set("X-Aether-Upstream", u.url)
-
-		isSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
-		if isSSE {
-			w.Header().Set("X-Accel-Buffering", "no")
-		}
-		w.WriteHeader(resp.StatusCode)
-
-		flusher, canFlush := w.(http.Flusher)
-		if isSSE && canFlush {
-			p.activeStreams.Add(1)
-			defer p.activeStreams.Add(-1)
-			buf := make([]byte, 4096)
-			for {
-				n, readErr := resp.Body.Read(buf)
-				if n > 0 {
-					if _, werr := w.Write(buf[:n]); werr != nil {
-						return
-					}
-					flusher.Flush()
-				}
-				if readErr != nil {
-					return
-				}
-			}
-		}
-
-		_, _ = io.Copy(w, resp.Body)
+		p.streamResponse(w, resp, u.url)
+		_ = resp.Body.Close()
 		return
 	}
 
@@ -245,9 +224,48 @@ func (p *UpstreamPool) handleProxy(w http.ResponseWriter, r *http.Request) {
 		lastStatus = http.StatusBadGateway
 	}
 	writeJSON(w, http.StatusBadGateway, map[string]any{
-		"ok":             false,
-		"error":          "all upstreams failed",
-		"lastStatus":     lastStatus,
-		"lastError":      lastErr,
+		"ok":         false,
+		"error":      "all upstreams failed",
+		"lastStatus": lastStatus,
+		"lastError":  lastErr,
 	})
+}
+
+func (p *UpstreamPool) streamResponse(w http.ResponseWriter, resp *http.Response, upstreamURL string) {
+	for k, vals := range resp.Header {
+		if isHopByHopHeader(k) {
+			continue
+		}
+		for _, v := range vals {
+			w.Header().Add(k, v)
+		}
+	}
+	w.Header().Set("X-Aether-Upstream", upstreamURL)
+
+	isSSE := strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream")
+	if isSSE {
+		w.Header().Set("X-Accel-Buffering", "no")
+	}
+	w.WriteHeader(resp.StatusCode)
+
+	flusher, canFlush := w.(http.Flusher)
+	if isSSE && canFlush {
+		p.activeStreams.Add(1)
+		defer p.activeStreams.Add(-1)
+		buf := make([]byte, 4096)
+		for {
+			n, readErr := resp.Body.Read(buf)
+			if n > 0 {
+				if _, werr := w.Write(buf[:n]); werr != nil {
+					return
+				}
+				flusher.Flush()
+			}
+			if readErr != nil {
+				return
+			}
+		}
+	}
+
+	_, _ = io.Copy(w, resp.Body)
 }

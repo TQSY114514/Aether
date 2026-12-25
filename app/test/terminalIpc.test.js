@@ -235,6 +235,12 @@ describe('terminal.handler.js', () => {
     expect(wr.ok).toBe(true)
     expect(spawnedRecords[0].proc.writes).toEqual(['echo hi\n'])
 
+    // Reject oversized write (> 64 KB)
+    const big = await ipc.invoke('terminal:write', {}, { id: res.id, data: 'a'.repeat(64 * 1024 + 1) })
+    expect(big.ok).toBe(false)
+    expect(big.error).toBe('write_too_large')
+    expect(spawnedRecords[0].proc.writes).toEqual(['echo hi\n'])
+
     // Emit stdout/stderr chunks
     spawnedRecords[0].proc.stdout.emit('data', Buffer.from('hi\n'))
     spawnedRecords[0].proc.stderr.emit('data', 'warn\n')

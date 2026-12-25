@@ -746,7 +746,7 @@ describe('Tier 1: Feature Coverage (R1–R6)', () => {
 
     it('T1-R6-04: UI controls use Lucide icons rather than emoji icons', () => {
       const pkgJson = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8'))
-      expect(pkgJson.dependencies['lucide-react']).toBeDefined()
+      expect(pkgJson.dependencies?.['lucide-react'] || pkgJson.devDependencies?.['lucide-react']).toBeDefined()
     })
 
     it('T1-R6-05: line-count ratchet gate cleanly passes for all UI components (Gate 3)', () => {
