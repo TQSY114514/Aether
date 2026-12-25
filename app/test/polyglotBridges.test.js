@@ -224,18 +224,46 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
 
   it.skipIf(!hasRealPython)('resolves relative AETHER_PYTHON_BIN against discovery cwd across different opts.cwd', async () => {
     const real = pythonBridge.detectPythonRuntime()
-    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-py-rel-'))
     const otherCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-py-other-'))
     const origCwd = process.cwd()
-    try {
-      const wrapperName = process.platform === 'win32' ? 'py-wrap.cmd' : 'py-wrap.sh'
-      const wrapperPath = path.join(tmpRoot, wrapperName)
-      if (process.platform === 'win32') {
-        fs.writeFileSync(wrapperPath, `@echo off\r\n"${real.command}" ${real.argsPrefix.join(' ')} %*\r\n`, 'utf8')
-      } else {
-        fs.writeFileSync(wrapperPath, `#!/bin/sh\nexec "${real.command}" ${real.argsPrefix.map((a) => `"${a}"`).join(' ')} "$@"\n`, 'utf8')
-        fs.chmodSync(wrapperPath, 0o755)
+    if (process.platform === 'win32') {
+      try {
+        let directPy = real.command
+        if (real.argsPrefix && real.argsPrefix.length > 0) {
+          const probe = await pythonBridge.runPythonJson({
+            code: 'import json, sys; print(json.dumps({"exe": sys.executable}))',
+          })
+          directPy = probe.ok && probe.data && probe.data.exe ? probe.data.exe : real.command
+        }
+        const realDir = path.dirname(directPy)
+        const baseName = path.basename(directPy)
+        process.chdir(realDir)
+        process.env.AETHER_PYTHON_BIN = `.${path.sep}${baseName}`
+        pythonBridge.clearCache()
+
+        const info = await pythonBridge.detectPythonRuntimeAsync()
+        expect(info.available).toBe(true)
+        expect(path.isAbsolute(info.command)).toBe(true)
+        expect(fs.realpathSync(info.command).toLowerCase()).toBe(fs.realpathSync(directPy).toLowerCase())
+
+        const res = await pythonBridge.runPythonJson({
+          cwd: otherCwd,
+          code: 'import json; print(json.dumps({"ok": True}))',
+        })
+        expect(res.ok).toBe(true)
+        expect(res.data).toEqual({ ok: true })
+      } finally {
+        process.chdir(origCwd)
+        fs.rmSync(otherCwd, { recursive: true, force: true })
       }
+      return
+    }
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-py-rel-'))
+    try {
+      const wrapperName = 'py-wrap.sh'
+      const wrapperPath = path.join(tmpRoot, wrapperName)
+      fs.writeFileSync(wrapperPath, `#!/bin/sh\nexec "${real.command}" ${real.argsPrefix.map((a) => `"${a}"`).join(' ')} "$@"\n`, 'utf8')
+      fs.chmodSync(wrapperPath, 0o755)
 
       process.chdir(tmpRoot)
       process.env.AETHER_PYTHON_BIN = `.${path.sep}${wrapperName}`
