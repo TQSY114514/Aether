@@ -86,7 +86,7 @@ fn search_file(
                 path: rel_path.to_string(),
                 line: idx + 1,
                 column,
-                text: truncate_chars(line.trim_end(), MAX_LINE_PREVIEW_CHARS),
+                text: truncate_chars(line.trim(), MAX_LINE_PREVIEW_CHARS),
             });
         }
     }
@@ -106,7 +106,7 @@ pub fn run_grep(
         return Err("Query must not be empty".to_string());
     }
 
-    let (all_files, _) = collect_files(root, max_files)?;
+    let (all_files, walk_truncated) = collect_files(root, max_files)?;
     let candidates: Vec<_> = all_files
         .into_iter()
         .filter(|f| f.size <= MAX_FILE_BYTES && matches_extension(&f.rel_path, extensions))
@@ -120,7 +120,7 @@ pub fn run_grep(
 
     let next_idx = AtomicUsize::new(0);
     let found_count = AtomicUsize::new(0);
-    let truncated = AtomicBool::new(false);
+    let truncated = AtomicBool::new(walk_truncated);
     let matches = Mutex::new(Vec::<Match>::new());
 
     thread::scope(|s| {
@@ -254,6 +254,25 @@ mod tests {
             run_grep(&dir, "needle", false, &[".js".to_string()], 50, 100).unwrap();
         assert_eq!(ext_hits.len(), 1);
         assert_eq!(ext_hits[0].path, "b.js");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn propagates_walk_truncation_and_trims_leading_whitespace_before_slicing() {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("aether-core-grep-trunc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let padded = format!("{}needle_after_spaces", " ".repeat(450));
+        fs::write(dir.join("a.txt"), format!("{}\n", padded)).unwrap();
+        fs::write(dir.join("b.txt"), "needle_in_b\n").unwrap();
+
+        let (hits, truncated, _) = run_grep(&dir, "needle_after_spaces", true, &[], 50, 1).unwrap();
+        assert!(truncated, "walk max_files=1 should propagate truncated=true");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].text, "needle_after_spaces");
 
         let _ = fs::remove_dir_all(&dir);
     }

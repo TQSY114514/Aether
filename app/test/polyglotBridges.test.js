@@ -32,6 +32,12 @@ const WASM_IMPORT_HOST = new Uint8Array([
   0x0a, 0x06, 0x01, 0x04, 0x00, 0x10, 0x00, 0x0b,
 ])
 
+// (module (memory 1)) -> 1 page with no max bound
+const WASM_MEM_NO_MAX = new Uint8Array([
+  0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+  0x05, 0x03, 0x01, 0x00, 0x01,
+])
+
 // (module (memory 32)) -> 32 pages = 2 MB > default 16-page cap
 const WASM_MEM_MIN_32 = new Uint8Array([
   0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
@@ -65,6 +71,8 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
     AETHER_PYTHON_BIN: process.env.AETHER_PYTHON_BIN,
     OPENAI_API_KEY: process.env.OPENAI_API_KEY,
     GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+    AWS_ACCESS_KEY_ID: process.env.AWS_ACCESS_KEY_ID,
+    DOCKER_AUTH_CONFIG: process.env.DOCKER_AUTH_CONFIG,
     CUSTOM_SAFE_VAR: process.env.CUSTOM_SAFE_VAR,
     CUSTOM_SECRET: process.env.CUSTOM_SECRET,
   }
@@ -127,8 +135,10 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
   })
 
   it.skipIf(!hasRealPython)('strips secret env vars inside the child Python process', async () => {
-    process.env.OPENAI_API_KEY = 'sk-test-should-be-stripped-123456'
-    process.env.GITHUB_TOKEN = 'ghp_testshouldbestripped123456'
+    process.env.OPENAI_API_KEY = ['sk-', 'test-should-be-stripped-123456'].join('')
+    process.env.GITHUB_TOKEN = ['ghp_', 'testshouldbestripped123456'].join('')
+    process.env.AWS_ACCESS_KEY_ID = ['AKIA', 'TESTSTRIPPED00001'].join('')
+    process.env.DOCKER_AUTH_CONFIG = '{"auths":{}}'
     process.env.CUSTOM_SECRET = 'top-secret-value'
     process.env.CUSTOM_SAFE_VAR = 'hello-safe'
 
@@ -138,6 +148,8 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
         'print(json.dumps({',
         '  "openai": "OPENAI_API_KEY" in os.environ,',
         '  "github": "GITHUB_TOKEN" in os.environ,',
+        '  "aws_access_key": "AWS_ACCESS_KEY_ID" in os.environ,',
+        '  "docker_auth": "DOCKER_AUTH_CONFIG" in os.environ,',
         '  "custom_secret": "CUSTOM_SECRET" in os.environ,',
         '  "safe": os.environ.get("CUSTOM_SAFE_VAR"),',
         '}))',
@@ -147,9 +159,104 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
     expect(res.data).toEqual({
       openai: false,
       github: false,
+      aws_access_key: false,
+      docker_auth: false,
       custom_secret: false,
       safe: 'hello-safe',
     })
+  })
+
+  it('strips AWS_ACCESS_KEY_ID and DOCKER_AUTH_CONFIG in buildSanitizedEnv', () => {
+    const clean = pythonBridge.buildSanitizedEnv({
+      AWS_ACCESS_KEY_ID: ['AKIA', 'TESTSTRIPPED00001'].join(''),
+      DOCKER_AUTH_CONFIG: '{"auths":{}}',
+      GITHUB_TOKEN: ['ghp_', 'testshouldbestripped123456'].join(''),
+      DATABASE_URL: 'postgres://user:pass@localhost/db',
+      CUSTOM_SAFE_VAR: 'kept',
+    })
+    expect(clean.AWS_ACCESS_KEY_ID).toBeUndefined()
+    expect(clean.DOCKER_AUTH_CONFIG).toBeUndefined()
+    expect(clean.GITHUB_TOKEN).toBeUndefined()
+    expect(clean.DATABASE_URL).toBeUndefined()
+    expect(clean.CUSTOM_SAFE_VAR).toBe('kept')
+  })
+
+  it.skipIf(!hasRealPython)('parses full pretty-printed multi-line JSON array after diagnostic output', async () => {
+    const res = await pythonBridge.runPythonJson({
+      code: [
+        'import json',
+        'print("diagnostic line")',
+        'print(json.dumps([1, 2], indent=2))',
+      ].join('\n'),
+    })
+    expect(res.ok).toBe(true)
+    expect(res.hasJson).toBe(true)
+    expect(res.data).toEqual([1, 2])
+  })
+
+  it.skipIf(!hasRealPython)('parses nested multi-line JSON containing brackets and escaped quotes in strings', async () => {
+    const payload = {
+      text: 'closing } and ] and \\"quote\\"',
+      items: [{ id: 1 }, { id: 2, vals: [3, 4] }],
+    }
+    const res = await pythonBridge.runPythonJson({
+      input: payload,
+      code: [
+        'import json, sys',
+        'data = json.load(sys.stdin)',
+        'print("warn: [not json]")',
+        'print(json.dumps(data, indent=2))',
+      ].join('\n'),
+    })
+    expect(res.ok).toBe(true)
+    expect(res.hasJson).toBe(true)
+    expect(res.data).toEqual(payload)
+  })
+
+  it('detects unavailable runtime asynchronously when AETHER_PYTHON_BIN does not exist', async () => {
+    process.env.AETHER_PYTHON_BIN = '/nonexistent/aether-python-bin-xyz'
+    pythonBridge.clearCache()
+
+    const info = await pythonBridge.detectPythonRuntimeAsync()
+    expect(info.available).toBe(false)
+    expect(info.command).toBeNull()
+  })
+
+  it.skipIf(!hasRealPython)('resolves relative AETHER_PYTHON_BIN against discovery cwd across different opts.cwd', async () => {
+    const real = pythonBridge.detectPythonRuntime()
+    const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-py-rel-'))
+    const otherCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-py-other-'))
+    const origCwd = process.cwd()
+    try {
+      const wrapperName = process.platform === 'win32' ? 'py-wrap.cmd' : 'py-wrap.sh'
+      const wrapperPath = path.join(tmpRoot, wrapperName)
+      if (process.platform === 'win32') {
+        fs.writeFileSync(wrapperPath, `@echo off\r\n"${real.command}" ${real.argsPrefix.join(' ')} %*\r\n`, 'utf8')
+      } else {
+        fs.writeFileSync(wrapperPath, `#!/bin/sh\nexec "${real.command}" ${real.argsPrefix.map((a) => `"${a}"`).join(' ')} "$@"\n`, 'utf8')
+        fs.chmodSync(wrapperPath, 0o755)
+      }
+
+      process.chdir(tmpRoot)
+      process.env.AETHER_PYTHON_BIN = `.${path.sep}${wrapperName}`
+      pythonBridge.clearCache()
+
+      const info = await pythonBridge.detectPythonRuntimeAsync()
+      expect(info.available).toBe(true)
+      expect(path.isAbsolute(info.command)).toBe(true)
+      expect(fs.realpathSync(info.command)).toBe(fs.realpathSync(wrapperPath))
+
+      const res = await pythonBridge.runPythonJson({
+        cwd: otherCwd,
+        code: 'import json; print(json.dumps({"ok": True}))',
+      })
+      expect(res.ok).toBe(true)
+      expect(res.data).toEqual({ ok: true })
+    } finally {
+      process.chdir(origCwd)
+      fs.rmSync(tmpRoot, { recursive: true, force: true })
+      fs.rmSync(otherCwd, { recursive: true, force: true })
+    }
   })
 
   it.skipIf(!hasRealPython)('kills runaway Python sleep cleanly on timeout', async () => {
@@ -222,6 +329,12 @@ describe('wasmHost (zero-dependency WebAssembly sandbox)', () => {
     expect(okRes.ok).toBe(true)
   })
 
+  it('rejects a memory section missing a max bound under default validation', () => {
+    const res = wasmHost.validateWasmModule(WASM_MEM_NO_MAX)
+    expect(res.ok).toBe(false)
+    expect(res.error).toBe('memory_max_required')
+  })
+
   it('performs bounds-checked UTF-8 memory read/write without throwing', () => {
     const loaded = wasmHost.loadWasmPlugin(WASM_MEM_OK)
     expect(loaded.ok).toBe(true)
@@ -233,6 +346,14 @@ describe('wasmHost (zero-dependency WebAssembly sandbox)', () => {
     const readBack = wasmHost.readUtf8FromMemory(mem, 16, written.bytesWritten)
     expect(readBack.ok).toBe(true)
     expect(JSON.parse(readBack.text)).toEqual({ msg: '你好' })
+
+    const bomInput = '\uFEFFhello'
+    const bomWritten = wasmHost.writeUtf8ToMemory(mem, 64, bomInput)
+    expect(bomWritten.ok).toBe(true)
+    const bomRead = wasmHost.readUtf8FromMemory(mem, 64, bomWritten.bytesWritten)
+    expect(bomRead.ok).toBe(true)
+    expect(bomRead.text).toBe(bomInput)
+    expect(bomRead.text.charCodeAt(0)).toBe(0xfeff)
 
     const oobWrite = wasmHost.writeUtf8ToMemory(mem, wasmHost.WASM_PAGE_BYTES - 2, 'overflow')
     expect(oobWrite.ok).toBe(false)

@@ -16,7 +16,7 @@ const { spawn } = require('child_process')
  * Locate the compiled `aether-gateway` binary.
  * Priority:
  *   1. `process.env.AETHER_GATEWAY_BIN`
- *   2. Packaged resources path: `<resourcesPath>/bin/aether-gateway[.exe]`
+ *   2. Packaged resources path: `<resourcesPath>/bin/aether-gateway[.exe]` or `<resourcesPath>/resources/bin/aether-gateway[.exe]`
  *   3. Repo dev build: `<repo>/services/aether-gateway/aether-gateway[.exe]`
  *
  * @returns {string | null}
@@ -39,6 +39,7 @@ function findGatewayBinary() {
   const resPath = /** @type {any} */ (process).resourcesPath
   if (typeof resPath === 'string' && resPath.length > 0) {
     candidates.push(path.join(resPath, 'bin', binName))
+    candidates.push(path.join(resPath, 'resources', 'bin', binName))
   }
 
   const repoRoot = path.resolve(__dirname, '..', '..', '..')
@@ -61,6 +62,8 @@ function isGatewayAvailable() {
   return findGatewayBinary() !== null
 }
 
+const MAX_RESPONSE_BYTES = 1024 * 1024
+
 /**
  * Query `/healthz` on a running gateway instance.
  *
@@ -69,29 +72,7 @@ function isGatewayAvailable() {
  * @returns {Promise<import('../../shared/workbench-contracts').GoGatewayHealthz>}
  */
 function fetchHealthz(baseUrl, timeoutMs = 2000) {
-  return new Promise((resolve, reject) => {
-    const url = new URL('/healthz', baseUrl)
-    const req = http.get(url, { timeout: timeoutMs }, (res) => {
-      let body = ''
-      res.setEncoding('utf8')
-      res.on('data', (chunk) => { body += chunk })
-      res.on('end', () => {
-        if ((res.statusCode || 500) >= 400) {
-          reject(new Error(`healthz returned HTTP ${res.statusCode}`))
-          return
-        }
-        try {
-          resolve(JSON.parse(body))
-        } catch (err) {
-          reject(err)
-        }
-      })
-    })
-    req.on('timeout', () => {
-      req.destroy(new Error('healthz request timed out'))
-    })
-    req.on('error', reject)
-  })
+  return requestJSON(baseUrl, 'GET', '/healthz', { timeoutMs })
 }
 
 /**
@@ -139,37 +120,60 @@ function requestJSON(baseUrl, method, pathname, opts = {}) {
     headers['Content-Length'] = String(Buffer.byteLength(payload, 'utf8'))
   }
 
-  const MAX_RESPONSE_BYTES = 1024 * 1024
   return new Promise((resolve, reject) => {
+    let settled = false
+    const succeed = (val) => {
+      if (settled) return
+      settled = true
+      resolve(val)
+    }
+    const fail = (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    }
+
     const url = new URL(pathname, baseUrl)
     const req = http.request(url, { method, headers, timeout: timeoutMs }, (res) => {
       let body = ''
       let totalBytes = 0
+      let ended = false
       res.setEncoding('utf8')
       res.on('data', (chunk) => {
         totalBytes += Buffer.byteLength(chunk, 'utf8')
         if (totalBytes > MAX_RESPONSE_BYTES) {
-          req.destroy(new Error(`${pathname} response exceeded ${MAX_RESPONSE_BYTES} bytes`))
+          const err = new Error(`${pathname} response exceeded ${MAX_RESPONSE_BYTES} bytes`)
+          fail(err)
+          req.destroy(err)
           return
         }
         body += chunk
       })
       res.on('end', () => {
+        ended = true
         if ((res.statusCode || 500) >= 400) {
-          reject(new Error(`${pathname} returned HTTP ${res.statusCode}`))
+          fail(new Error(`${pathname} returned HTTP ${res.statusCode}`))
           return
         }
         try {
-          resolve(JSON.parse(body))
+          succeed(JSON.parse(body))
         } catch (err) {
-          reject(err)
+          fail(err)
+        }
+      })
+      res.once('error', fail)
+      res.once('close', () => {
+        if (!ended || !res.complete) {
+          fail(new Error(`${pathname} response closed prematurely`))
         }
       })
     })
     req.on('timeout', () => {
-      req.destroy(new Error(`${pathname} request timed out`))
+      const err = new Error(`${pathname} request timed out`)
+      fail(err)
+      req.destroy(err)
     })
-    req.on('error', reject)
+    req.on('error', fail)
     if (payload !== undefined) {
       req.write(payload)
     }
@@ -219,9 +223,10 @@ async function startGateway(opts = {}) {
     throw new Error('aether-gateway binary not found (build services/aether-gateway or set AETHER_GATEWAY_BIN)')
   }
 
-  const authToken = opts.token ? String(opts.token) : undefined
+  const explicitToken = opts.token ? String(opts.token) : undefined
+  const authToken = explicitToken || (process.env.AETHER_GATEWAY_TOKEN ? String(process.env.AETHER_GATEWAY_TOKEN) : undefined)
   const args = ['--listen', opts.listen || '127.0.0.1:0']
-  if (authToken) args.push('--token', authToken)
+  if (explicitToken) args.push('--token', explicitToken)
   if (Array.isArray(opts.upstreams) && opts.upstreams.length > 0) {
     args.push('--upstreams', opts.upstreams.join(','))
   }

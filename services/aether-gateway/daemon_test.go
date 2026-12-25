@@ -229,3 +229,121 @@ func TestDaemonBroadcastValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestDaemonBroadcastPreservesLargeJSONInteger(t *testing.T) {
+	gw := newGatewayServer(GatewayConfig{Token: "num-token"})
+	ts := httptest.NewServer(gw)
+	defer ts.Close()
+
+	evReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/events", nil)
+	evReq.Header.Set("Authorization", "Bearer num-token")
+	evResp, err := http.DefaultClient.Do(evReq)
+	if err != nil {
+		t.Fatalf("events subscribe failed: %v", err)
+	}
+	defer evResp.Body.Close()
+
+	reader := bufio.NewReader(evResp.Body)
+	for i := 0; i < 3; i++ {
+		if _, err := reader.ReadString('\n'); err != nil {
+			t.Fatalf("failed reading initial connected SSE event: %v", err)
+		}
+	}
+
+	payload := `{"type":"ledger.id","id":"evt-num","data":{"bigInt":9007199254740993,"nested":[{"maxInt64":9223372036854775807}]}}`
+	bReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/broadcast", strings.NewReader(payload))
+	bReq.Header.Set("Authorization", "Bearer num-token")
+	bReq.Header.Set("Content-Type", "application/json")
+	bResp, err := http.DefaultClient.Do(bReq)
+	if err != nil {
+		t.Fatalf("broadcast request failed: %v", err)
+	}
+	defer bResp.Body.Close()
+	if bResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 from /v1/broadcast, got %d", bResp.StatusCode)
+	}
+
+	var dataLine string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("failed reading SSE broadcast event: %v", err)
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "data: ") {
+			dataLine = strings.TrimPrefix(trimmed, "data: ")
+			break
+		}
+	}
+	if !strings.Contains(dataLine, "9007199254740993") {
+		t.Fatalf("expected large integer 9007199254740993 preserved verbatim, got: %s", dataLine)
+	}
+	if !strings.Contains(dataLine, "9223372036854775807") {
+		t.Fatalf("expected int64 max 9223372036854775807 preserved verbatim, got: %s", dataLine)
+	}
+
+	// Verify direct redactPayload preserves json.Number.
+	raw := redactPayload(map[string]any{"n": json.Number("9007199254740993")})
+	gotNum, ok := raw.(map[string]any)["n"].(json.Number)
+	if !ok || gotNum.String() != "9007199254740993" {
+		t.Fatalf("expected json.Number(9007199254740993), got %#v", raw)
+	}
+}
+
+func TestDaemonBroadcastRedactsGatewayAndProxyHeaders(t *testing.T) {
+	gw := newGatewayServer(GatewayConfig{Token: "hdr-token"})
+	ts := httptest.NewServer(gw)
+	defer ts.Close()
+
+	evReq, _ := http.NewRequest(http.MethodGet, ts.URL+"/v1/events", nil)
+	evReq.Header.Set("Authorization", "Bearer hdr-token")
+	evResp, err := http.DefaultClient.Do(evReq)
+	if err != nil {
+		t.Fatalf("events subscribe failed: %v", err)
+	}
+	defer evResp.Body.Close()
+
+	reader := bufio.NewReader(evResp.Body)
+	for i := 0; i < 3; i++ {
+		if _, err := reader.ReadString('\n'); err != nil {
+			t.Fatalf("failed reading initial connected SSE event: %v", err)
+		}
+	}
+
+	payload := `{"type":"http.trace","id":"evt-hdr","data":{"X-Aether-Gateway-Token":"gw-top-secret","headers":{"Proxy-Authorization":"Basic c2VjcmV0","x-aether-gateway-token":"gw-nested-secret","Accept":"application/json"}}}`
+	bReq, _ := http.NewRequest(http.MethodPost, ts.URL+"/v1/broadcast", strings.NewReader(payload))
+	bReq.Header.Set("Authorization", "Bearer hdr-token")
+	bReq.Header.Set("Content-Type", "application/json")
+	bResp, err := http.DefaultClient.Do(bReq)
+	if err != nil {
+		t.Fatalf("broadcast request failed: %v", err)
+	}
+	defer bResp.Body.Close()
+	if bResp.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 from /v1/broadcast, got %d", bResp.StatusCode)
+	}
+
+	var dataLine string
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			t.Fatalf("failed reading SSE broadcast event: %v", err)
+		}
+		trimmed := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmed, "data: ") {
+			dataLine = strings.TrimPrefix(trimmed, "data: ")
+			break
+		}
+	}
+	for _, secretVal := range []string{"gw-top-secret", "Basic c2VjcmV0", "gw-nested-secret"} {
+		if strings.Contains(dataLine, secretVal) {
+			t.Fatalf("secret header value %q leaked in broadcast SSE event: %s", secretVal, dataLine)
+		}
+	}
+	if !strings.Contains(dataLine, "application/json") || !strings.Contains(dataLine, redactedMarker) {
+		t.Fatalf("expected non-secret header kept and secrets redacted, got: %s", dataLine)
+	}
+}
+

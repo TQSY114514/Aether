@@ -730,10 +730,18 @@ const HIGH_CONFIDENCE_NATIVE_KINDS = new Set([
   'aws_access_key',
 ])
 
+const HIGH_CONFIDENCE_NATIVE_PATTERNS = {
+  anthropic_key: /\bsk-ant-[a-zA-Z0-9_\-]{20,}\b/,
+  openai_key: /\bsk-(?!ant-)[a-zA-Z0-9_\-]{20,}\b/,
+  github_token: /\b(?:gh[pousr]_[a-zA-Z0-9]{36,}|github_pat_[a-zA-Z0-9_]{50,})\b/,
+  aws_access_key: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+}
+
 /**
  * Optional strictly-additive native Rust secret scan over added diff lines.
  * Never skips, relaxes, or replaces the synchronous JS `scanForSecrets` gate.
- * High-confidence native detections block; heuristic detections become review notes.
+ * High-confidence native detections block only when they meet the same length
+ * thresholds as `SECRET_DIFF_PATTERNS`; shorter/heuristic matches become review notes.
  *
  * @param {string} gitRoot
  * @param {Array<{ range: string }>} targets
@@ -786,14 +794,25 @@ async function scanDiffWithRust(gitRoot, targets) {
       if (!res || !res.ok || res.fallback || !Array.isArray(res.findings)) continue
       for (const f of res.findings) {
         const kind = String(f.kind || 'unknown')
-        const key = `${file}\u0000${kind}`
+        let isBlock = false
+        if (HIGH_CONFIDENCE_NATIVE_KINDS.has(kind)) {
+          const strictRe = HIGH_CONFIDENCE_NATIVE_PATTERNS[kind]
+          if (strictRe) {
+            const lineIdx = Number(f.line) - 1
+            const matchedLine = lineIdx >= 0 && lineIdx < lines.length ? lines[lineIdx] : ''
+            isBlock = strictRe.test(matchedLine)
+          } else {
+            isBlock = true
+          }
+        }
+        const severity = isBlock ? 'block' : 'review'
+        const key = `${file}\u0000${kind}\u0000${severity}`
         if (seen.has(key)) continue
         seen.add(key)
-        const isBlock = HIGH_CONFIDENCE_NATIVE_KINDS.has(kind)
         out.push({
           file,
           type: isBlock ? 'native_secret_pattern' : 'native_secret_heuristic',
-          severity: isBlock ? 'block' : 'review',
+          severity,
           detail: `Native scanner detected ${kind} (${String(f.preview || '[REDACTED]')})`,
         })
       }

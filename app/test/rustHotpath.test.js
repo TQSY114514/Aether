@@ -206,4 +206,116 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
       fs.rmSync(repo, { recursive: true, force: true })
     }
   })
+
+  it('predictNext preserves trailing space sensitivity, honors maxSuggestions 0 and truncates floats (native + JS fallback)', async () => {
+    const history = ['github', 'github actions', 'git status', 'git diff', 'git log']
+
+    const checkPredictor = async () => {
+      const trailing = await rustEngine.predictNext({ history, prefix: 'git ', maxSuggestions: 5 })
+      expect(trailing.suggestions).not.toContain('github')
+      expect(trailing.suggestions).not.toContain('github actions')
+      expect(trailing.suggestions).toContain('git status')
+      expect(trailing.suggestions).toContain('git diff')
+
+      const zero = await rustEngine.predictNext({ history, prefix: 'git ', maxSuggestions: 0 })
+      expect(zero.suggestions).toEqual([])
+
+      const fracZero = await rustEngine.predictNext({ history, prefix: 'git ', maxSuggestions: 0.9 })
+      expect(fracZero.suggestions).toEqual([])
+
+      const fracTwo = await rustEngine.predictNext({ history, prefix: 'git ', maxSuggestions: 2.5 })
+      expect(fracTwo.suggestions.length).toBe(2)
+    }
+
+    if (rustEngine.isCoreAvailable()) {
+      await checkPredictor()
+    }
+    process.env.AETHER_CORE_BIN = ''
+    await checkPredictor()
+  })
+
+  it('predictNext JS fallback does not clamp continuation scores to 20 so frequent trigram continuations outrank ties', async () => {
+    process.env.AETHER_CORE_BIN = ''
+    const history = [
+      'foo run build zeta',
+      'foo run build zeta',
+      'foo run build zeta',
+      'bar run build beta',
+      'bar run build beta',
+    ]
+    // Novel prefix "baz run build" misses direct prefix & substring tiers,
+    // so only token-level trigram/bigram continuations run. Both "zeta" (count 3)
+    // and "beta" (count 2) exceed the old Math.min(20, sc) cap and would have tied
+    // alphabetically ("beta" < "zeta") before the fix.
+    const res = await rustEngine.predictNext({ history, prefix: 'baz run build', maxSuggestions: 3 })
+    expect(res.fallback).toBe(true)
+    expect(res.suggestions[0]).toBe('baz run build zeta')
+  })
+
+  it('glob_files skips hidden files for **/* and returns absolute paths for relative cwd', async () => {
+    fs.mkdirSync(path.join(tmpDir, '.hidden'), { recursive: true })
+    fs.writeFileSync(path.join(tmpDir, '.hidden', 'secret.js'), 'export const s = 1\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, '.dotfile.js'), 'export const d = 1\n', 'utf8')
+
+    const globTool = getTool('glob_files')
+    const relCwd = path.relative(process.cwd(), tmpDir) || '.'
+
+    const runCheck = async () => {
+      const out = await globTool.run({ pattern: '**/*', cwd: relCwd }, {})
+      const lines = out.split('\n').filter(Boolean)
+      expect(lines.length).toBeGreaterThan(0)
+      for (const line of lines) {
+        expect(path.isAbsolute(line)).toBe(true)
+      }
+      expect(lines.some((l) => l.includes('.hidden'))).toBe(false)
+      expect(lines.some((l) => l.endsWith('.dotfile.js'))).toBe(false)
+      expect(lines).toContain(path.join(tmpDir, 'alpha.js'))
+    }
+
+    if (rustEngine.isCoreAvailable()) {
+      await runCheck()
+    }
+    process.env.AETHER_CORE_BIN = ''
+    await runCheck()
+  })
+
+  it.skipIf(!rustEngine.isCoreAvailable())('prePushGuard downgrades short synthetic ghp_ fixtures to non-blocking review', async () => {
+    const repo = makeTmpDir('aether-ppg-short-ghp-')
+    try {
+      execFileSync('git', ['init', '-q', repo])
+      execFileSync('git', ['-C', repo, 'config', 'user.email', 'test@example.com'])
+      execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test User'])
+      // 22 trailing chars (< 36 required by SECRET_DIFF_PATTERNS): must be review, not block.
+      const shortGhp = ['ghp_', '1234567890abcdef123456'].join('')
+      fs.writeFileSync(path.join(repo, 'fixture.js'), `const tok = "${shortGhp}"\n`, 'utf8')
+      execFileSync('git', ['-C', repo, 'add', '.'])
+      execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'init'])
+
+      const res = await prePushGuard.inspectPushCommand('git push -u origin master', { cwd: repo })
+      expect(res.ok).toBe(true)
+      expect(res.summary.notes.some((n) => n.includes('github_token'))).toBe(true)
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  it('findCoreBinary checks both resourcesPath/bin and resourcesPath/resources/bin', () => {
+    const binName = process.platform === 'win32' ? 'aether-core.exe' : 'aether-core'
+    const fakeRes = makeTmpDir('aether-res-bin-')
+    const nestedBinDir = path.join(fakeRes, 'resources', 'bin')
+    const nestedBin = path.join(nestedBinDir, binName)
+    fs.mkdirSync(nestedBinDir, { recursive: true })
+    fs.writeFileSync(nestedBin, 'stub', 'utf8')
+
+    const proc = /** @type {any} */ (process)
+    const prevResPath = proc.resourcesPath
+    delete process.env.AETHER_CORE_BIN
+    proc.resourcesPath = fakeRes
+    try {
+      expect(rustEngine.findCoreBinary()).toBe(nestedBin)
+    } finally {
+      proc.resourcesPath = prevResPath
+      fs.rmSync(fakeRes, { recursive: true, force: true })
+    }
+  })
 })

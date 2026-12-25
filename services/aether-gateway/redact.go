@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -42,6 +43,7 @@ func isSecretKey(key string) bool {
 	switch lower {
 	case "secret", "password", "passwd", "token", "access_token", "refresh_token",
 		"auth_token", "api_key", "apikey", "x-api-key", "authorization",
+		"proxy-authorization", "x-aether-gateway-token",
 		"cookie", "set-cookie", "private_key", "webhook_secret", "client_secret",
 		"signature", "x-hub-signature", "x-hub-signature-256":
 		return true
@@ -53,8 +55,11 @@ func isSecretKey(key string) bool {
 }
 
 // redactPayload recursively replaces secret-bearing JSON keys with [REDACTED].
+// json.Number values are preserved verbatim to avoid float64 rounding of 64-bit integers.
 func redactPayload(v any) any {
 	switch val := v.(type) {
+	case json.Number:
+		return val
 	case map[string]any:
 		out := make(map[string]any, len(val))
 		for k, item := range val {

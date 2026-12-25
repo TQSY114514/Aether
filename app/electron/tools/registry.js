@@ -293,37 +293,46 @@ async function globFiles(pattern, options = {}) {
 }
 
 function simpleGlobToRegExp(pattern) {
-  const normalized = String(pattern || '').replace(/\\/g, '/').replace(/^\.\//, '')
-  if (!normalized || /[{}!\[\]]/.test(normalized)) return null
+  const raw = String(pattern || '')
+  const normalized = (process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw).replace(/^\.\//, '')
+  if (!normalized || /[{}!\[\]]/.test(normalized) || /[@+*?!]\(/.test(normalized)) return null
+  if (normalized.startsWith('/') || normalized.endsWith('/')) return null
+
+  const rawSegments = normalized.split('/')
+  /** @type {string[]} */
+  const segments = []
+  for (const seg of rawSegments) {
+    if (!seg || seg === '.' || seg === '..') return null
+    if (seg.includes('**') && seg !== '**') return null
+    if (seg === '**' && segments[segments.length - 1] === '**') continue
+    segments.push(seg)
+  }
+
   let reStr = '^'
-  for (let i = 0; i < normalized.length; i++) {
-    const ch = normalized[i]
-    if (ch === '*') {
-      if (normalized[i + 1] === '*') {
-        if (normalized[i + 2] === '/') {
-          reStr += '(?:.*/)?'
-          i += 2
-        } else {
-          reStr += '.*'
-          i += 1
-        }
-      } else {
-        reStr += '[^/]*'
-      }
-    } else if (ch === '?') {
-      reStr += '[^/]'
-    } else if (/[.+^${}()|\\]/.test(ch)) {
-      reStr += '\\' + ch
-    } else {
-      reStr += ch
+  for (let s = 0; s < segments.length; s++) {
+    const seg = segments[s]
+    const isLast = s === segments.length - 1
+    if (seg === '**') {
+      reStr += isLast ? '(?:(?!\\.)[^/]+/)*(?!\\.)[^/]+' : '(?:(?!\\.)[^/]+/)*'
+      continue
     }
+    if (!seg.startsWith('.')) reStr += '(?!\\.)'
+    for (let i = 0; i < seg.length; i++) {
+      const ch = seg[i]
+      if (ch === '*') reStr += '[^/]*'
+      else if (ch === '?') reStr += '[^/]'
+      else if (/[.+^${}()|\\]/.test(ch)) reStr += '\\' + ch
+      else reStr += ch
+    }
+    if (!isLast) reStr += '/'
   }
   reStr += '$'
   try { return new RegExp(reStr) } catch { return null }
 }
 
 function extractSimpleExtensions(globPattern) {
-  const raw = String(globPattern || '').trim().replace(/\\/g, '/')
+  const trimmed = String(globPattern || '').trim()
+  const raw = process.platform === 'win32' ? trimmed.replace(/\\/g, '/') : trimmed
   const m = /^\*\*\/\*\.([A-Za-z0-9]+)$/.exec(raw)
   return m ? [`.${m[1]}`] : []
 }
@@ -787,7 +796,7 @@ const TOOLS = [
       try {
         const rustEngine = require('../native/rustEngine')
         if (rustEngine.isCoreAvailable()) {
-          const exts = extractSimpleExtensions(args.glob)
+          const exts = process.platform === 'win32' ? extractSimpleExtensions(args.glob) : []
           const globRe = args.glob && exts.length === 0 ? simpleGlobToRegExp(args.glob) : null
           if (!args.glob || exts.length > 0 || globRe) {
             const gRes = await rustEngine.grep({
@@ -797,18 +806,17 @@ const TOOLS = [
               extensions: exts,
               maxMatches: globRe ? 5000 : 200,
             })
-            if (gRes && gRes.ok && Array.isArray(gRes.matches)) {
+            if (gRes && gRes.ok && !gRes.fallback && !gRes.truncated && Array.isArray(gRes.matches)) {
               const hits = []
               for (const m of gRes.matches) {
-                const relPosix = String(m.path || '').replace(/\\/g, '/')
+                const rawPath = String(m.path || '')
+                const relPosix = process.platform === 'win32' ? rawPath.replace(/\\/g, '/') : rawPath
                 if (globRe && !globRe.test(relPosix)) continue
-                const relOs = relPosix.split('/').join(path.sep)
+                const relOs = process.platform === 'win32' ? relPosix.split('/').join(path.sep) : relPosix
                 hits.push(`${relOs}:${m.line}: ${String(m.text || '').trim().slice(0, 200)}`)
                 if (hits.length >= 200) break
               }
-              if (!gRes.truncated || hits.length >= 200 || !globRe) {
-                return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
-              }
+              return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
             }
           }
         }
@@ -2284,31 +2292,31 @@ TOOLS.push(
     const pattern = String(args.pattern || '')
     const cwd = String(args.cwd || getWorkspaceRoot(ctx?.sessionId) || process.cwd())
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
-    if (!/[{}!\[\]]/.test(pattern)) {
-      try {
-        const rustEngine = require('../native/rustEngine')
-        if (rustEngine.isCoreAvailable()) {
-          const re = simpleGlobToRegExp(pattern)
-          if (re) {
-            const walkRes = await rustEngine.walk({ root: cwd, maxFiles: 20000 })
-            if (walkRes && walkRes.ok && Array.isArray(walkRes.files)) {
-              const matched = []
-              for (const f of walkRes.files) {
-                const rel = String(f.path || '').replace(/\\/g, '/')
-                if (re.test(rel)) {
-                  matched.push(path.join(cwd, f.path))
-                  if (matched.length >= 100) break
-                }
+    const absCwd = path.resolve(cwd)
+    try {
+      const rustEngine = require('../native/rustEngine')
+      if (rustEngine.isCoreAvailable()) {
+        const re = simpleGlobToRegExp(pattern)
+        if (re) {
+          const walkRes = await rustEngine.walk({ root: absCwd, maxFiles: 20000 })
+          if (walkRes && walkRes.ok && !walkRes.fallback && !walkRes.truncated && Array.isArray(walkRes.files)) {
+            const matched = []
+            for (const f of walkRes.files) {
+              const rawPath = String(f.path || '')
+              const rel = process.platform === 'win32' ? rawPath.replace(/\\/g, '/') : rawPath
+              if (re.test(rel)) {
+                matched.push(path.join(absCwd, rawPath))
+                if (matched.length >= 100) break
               }
-              if (!walkRes.truncated || matched.length >= 100) {
-                return matched.join('\n') || '(no matches)'
-              }
+            }
+            if (matched.length > 0) {
+              return matched.join('\n')
             }
           }
         }
-      } catch {}
-    }
-    const m = await globFiles(pattern, { cwd: cwd || undefined, absolute: true, nodir: true })
+      }
+    } catch {}
+    const m = await globFiles(pattern, { cwd: absCwd || undefined, absolute: true, nodir: true })
     return m.slice(0, 100).join('\n') || '(no matches)'
   }},
   {

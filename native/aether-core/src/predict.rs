@@ -94,7 +94,10 @@ fn push_ranked(
 /// Pure local zero-token N-gram + prefix-continuation predictor.
 /// Assumes `history` is ordered oldest -> newest.
 pub fn predict_next(history: &[String], prefix: &str, max_suggestions: usize) -> Vec<String> {
-    let limit = max_suggestions.clamp(1, MAX_SUGGESTIONS_CAP);
+    if max_suggestions == 0 {
+        return Vec::new();
+    }
+    let limit = max_suggestions.min(MAX_SUGGESTIONS_CAP);
     let cleaned: Vec<&str> = history
         .iter()
         .map(|s| s.trim())
@@ -106,7 +109,9 @@ pub fn predict_next(history: &[String], prefix: &str, max_suggestions: usize) ->
 
     let n = cleaned.len();
     let prefix_trimmed = prefix.trim();
-    let prefix_lower = prefix_trimmed.to_lowercase();
+    let prefix_trimmed_lower = prefix_trimmed.to_lowercase();
+    let prefix_match = prefix.trim_start();
+    let prefix_match_lower = prefix_match.to_lowercase();
 
     // Frequency and most-recent index for each normalized prompt.
     let mut freq: HashMap<String, usize> = HashMap::new();
@@ -148,18 +153,18 @@ pub fn predict_next(history: &[String], prefix: &str, max_suggestions: usize) ->
 
     let mut ranked: HashMap<String, (String, f64)> = HashMap::new();
 
-    if !prefix_lower.is_empty() {
+    if !prefix_trimmed_lower.is_empty() {
         // 1. Direct history prefix continuation (recency + frequency).
         for (key, orig) in &canonical {
-            if key == &prefix_lower {
+            if key == &prefix_match_lower || key == &prefix_trimmed_lower {
                 continue;
             }
             let r = (*last_idx.get(key).unwrap_or(&0) + 1) as f64 / n as f64;
             let f = (*freq.get(key).unwrap_or(&1)) as f64;
-            if key.starts_with(&prefix_lower) {
+            if key.starts_with(&prefix_match_lower) {
                 let score = 100.0 + r * 12.0 + f.ln_1p() * 18.0;
                 push_ranked(&mut ranked, orig, score);
-            } else if prefix_trimmed.chars().count() >= 2 && key.contains(&prefix_lower) {
+            } else if prefix_trimmed.chars().count() >= 2 && key.contains(&prefix_match_lower) {
                 let score = 40.0 + r * 8.0 + f.ln_1p() * 10.0;
                 push_ranked(&mut ranked, orig, score);
             }
@@ -212,7 +217,7 @@ pub fn predict_next(history: &[String], prefix: &str, max_suggestions: usize) ->
 
             for (tok, sc) in sorted_next.into_iter().take(limit * 2) {
                 let cand = join_continuation(prefix, &tok);
-                if cand.trim().to_lowercase() != prefix_lower {
+                if cand.trim().to_lowercase() != prefix_trimmed_lower {
                     push_ranked(&mut ranked, &cand, 15.0 + sc.min(20.0));
                 }
             }
@@ -270,13 +275,25 @@ pub fn predict_next(history: &[String], prefix: &str, max_suggestions: usize) ->
     out
 }
 
+fn normalize_max_suggestions(raw: Option<&Value>) -> usize {
+    match raw {
+        Some(Value::Number(n)) if n.is_finite() => {
+            let t = n.trunc();
+            if t <= 0.0 {
+                0
+            } else {
+                (t as usize).min(MAX_SUGGESTIONS_CAP)
+            }
+        }
+        _ => DEFAULT_MAX_SUGGESTIONS,
+    }
+}
+
 pub fn handle_predict_next(req: &Value) -> Value {
     let start = Instant::now();
     let history = req.get_str_vec("history");
     let prefix = req.get_str("prefix").unwrap_or("");
-    let max_suggestions = req
-        .get_u64("maxSuggestions")
-        .unwrap_or(DEFAULT_MAX_SUGGESTIONS as u64) as usize;
+    let max_suggestions = normalize_max_suggestions(req.get("maxSuggestions"));
 
     let suggestions = predict_next(&history, prefix, max_suggestions);
     let duration_us = start.elapsed().as_micros() as u64;
@@ -363,5 +380,47 @@ mod tests {
         let many: Vec<String> = (0..10).map(|i| format!("cmd item {}", i)).collect();
         let capped = predict_next(&many, "cmd ", 99);
         assert_eq!(capped.len(), 5);
+    }
+
+    #[test]
+    fn trailing_space_prefix_does_not_match_longer_word() {
+        let history = vec![
+            "github".to_string(),
+            "github actions".to_string(),
+            "git status".to_string(),
+            "git diff".to_string(),
+        ];
+        let out = predict_next(&history, "git ", 5);
+        assert!(!out.iter().any(|s| s.to_lowercase() == "github"));
+        assert!(!out.iter().any(|s| s.to_lowercase() == "github actions"));
+        assert!(out.contains(&"git status".to_string()));
+        assert!(out.contains(&"git diff".to_string()));
+    }
+
+    #[test]
+    fn max_suggestions_truncates_and_honors_zero() {
+        let history: Vec<String> = (0..6).map(|i| format!("cmd item {}", i)).collect();
+        let hist_vals: Vec<Value> = history.iter().cloned().map(Value::String).collect();
+
+        let zero = handle_predict_next(&obj(vec![
+            ("history", Value::Array(hist_vals.clone())),
+            ("prefix", Value::String("cmd ".into())),
+            ("maxSuggestions", Value::Number(0.0)),
+        ]));
+        assert_eq!(zero.get_str_vec("suggestions"), Vec::<String>::new());
+
+        let frac_zero = handle_predict_next(&obj(vec![
+            ("history", Value::Array(hist_vals.clone())),
+            ("prefix", Value::String("cmd ".into())),
+            ("maxSuggestions", Value::Number(0.9)),
+        ]));
+        assert_eq!(frac_zero.get_str_vec("suggestions"), Vec::<String>::new());
+
+        let frac_two = handle_predict_next(&obj(vec![
+            ("history", Value::Array(hist_vals)),
+            ("prefix", Value::String("cmd ".into())),
+            ("maxSuggestions", Value::Number(2.5)),
+        ]));
+        assert_eq!(frac_two.get_str_vec("suggestions").len(), 2);
     }
 }

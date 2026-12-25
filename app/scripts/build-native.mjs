@@ -38,7 +38,7 @@ const ext = isWinOutput ? '.exe' : ''
  * @returns {boolean}
  */
 function hasTool(cmd, cmdArgs = ['--version']) {
-  const res = spawnSync(cmd, cmdArgs, { stdio: 'ignore', shell: process.platform === 'win32' })
+  const res = spawnSync(cmd, cmdArgs, { stdio: 'ignore', shell: false })
   return res.status === 0
 }
 
@@ -69,13 +69,17 @@ function stageBinary(src, dest) {
 }
 
 /**
- * @returns {boolean}
+ * Return installed rustup target triples, or null when rustup is unavailable.
+ *
+ * @returns {string[] | null}
  */
-function hasRustWinTarget() {
-  if (process.platform === 'win32') return true
-  const res = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' })
-  if (res.status !== 0 || !res.stdout) return false
-  return res.stdout.split(/\r?\n/).some((line) => line.trim() === 'x86_64-pc-windows-msvc' || line.trim() === 'x86_64-pc-windows-gnu')
+function getInstalledRustTargets() {
+  const res = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8', shell: false })
+  if (res.status !== 0 || typeof res.stdout !== 'string') return null
+  return res.stdout
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
 }
 
 /**
@@ -83,6 +87,8 @@ function hasRustWinTarget() {
  */
 function buildRustCore() {
   const coreDir = path.join(repoRoot, 'native', 'aether-core')
+  const rawTargetDir = process.env.CARGO_TARGET_DIR ? process.env.CARGO_TARGET_DIR.trim() : ''
+  const targetDir = rawTargetDir ? path.resolve(coreDir, rawTargetDir) : path.join(coreDir, 'target')
   const binName = `aether-core${ext}`
   const dest = path.join(stageDir, binName)
 
@@ -97,11 +103,14 @@ function buildRustCore() {
   }
 
   const cargoArgs = ['build', '--release']
-  let builtPath = path.join(coreDir, 'target', 'release', binName)
+  let builtPath = path.join(targetDir, 'release', binName)
 
-  if (TARGET_WIN && process.platform !== 'win32') {
-    if (!hasRustWinTarget()) {
-      const msg = '[build-native] Windows Rust target not installed on this host — skipping aether-core.exe'
+  if (TARGET_WIN) {
+    const targets = getInstalledRustTargets()
+    const hasMsvc = targets ? targets.includes('x86_64-pc-windows-msvc') : false
+    const hasGnu = targets ? targets.includes('x86_64-pc-windows-gnu') : false
+    if ((targets && !hasMsvc && !hasGnu) || (!targets && process.platform !== 'win32')) {
+      const msg = '[build-native] Windows x86_64 Rust target not installed on this host — skipping aether-core.exe'
       if (OPTIONAL || DRY_RUN) {
         console.log(msg)
         return { ok: true, skipped: true }
@@ -109,19 +118,20 @@ function buildRustCore() {
       console.error(msg)
       return { ok: false }
     }
-    const targetList = spawnSync('rustup', ['target', 'list', '--installed'], { encoding: 'utf8' }).stdout || ''
-    const triple = targetList.includes('x86_64-pc-windows-msvc') ? 'x86_64-pc-windows-msvc' : 'x86_64-pc-windows-gnu'
+    // Always target x86_64 explicitly when --win is set so Go (amd64) and Cargo never mix architectures (e.g. Windows ARM64).
+    const triple = !hasMsvc && hasGnu ? 'x86_64-pc-windows-gnu' : 'x86_64-pc-windows-msvc'
     cargoArgs.push('--target', triple)
-    builtPath = path.join(coreDir, 'target', triple, 'release', binName)
+    builtPath = path.join(targetDir, triple, 'release', binName)
   }
 
   if (DRY_RUN) {
-    console.log(`[build-native] [dry-run] cargo ${cargoArgs.join(' ')} (cwd=${path.relative(repoRoot, coreDir)}) -> ${path.relative(repoRoot, dest)}`)
+    const artifactRel = path.relative(repoRoot, builtPath).replace(/\\/g, '/')
+    console.log(`[build-native] [dry-run] cargo ${cargoArgs.join(' ')} (cwd=${path.relative(repoRoot, coreDir)}, artifact=${artifactRel}) -> ${path.relative(repoRoot, dest)}`)
     return { ok: true, skipped: true }
   }
 
   console.log(`[build-native] building aether-core: cargo ${cargoArgs.join(' ')}`)
-  const res = spawnSync('cargo', cargoArgs, { cwd: coreDir, stdio: 'inherit', shell: process.platform === 'win32' })
+  const res = spawnSync('cargo', cargoArgs, { cwd: coreDir, stdio: 'inherit', shell: false })
   if (res.status !== 0) {
     console.error(`[build-native] aether-core build failed (exit ${res.status})`)
     return { ok: false }
@@ -163,7 +173,7 @@ function buildGoGateway() {
 
   fs.mkdirSync(stageDir, { recursive: true })
   console.log(`[build-native] building aether-gateway${TARGET_WIN ? ' (windows/amd64)' : ''}`)
-  const res = spawnSync('go', goArgs, { cwd: gwDir, env, stdio: 'inherit', shell: process.platform === 'win32' })
+  const res = spawnSync('go', goArgs, { cwd: gwDir, env, stdio: 'inherit', shell: false })
   if (res.status !== 0) {
     console.error(`[build-native] aether-gateway build failed (exit ${res.status})`)
     return { ok: false }

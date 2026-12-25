@@ -87,6 +87,7 @@ func (s *GatewayServer) handleBroadcast(w http.ResponseWriter, r *http.Request) 
 
 	var req BroadcastRequest
 	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.UseNumber()
 	if err := dec.Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "broadcast body must be valid JSON"})
 		return

@@ -50,7 +50,7 @@ let exitHookRegistered = false
  * Locate the compiled `aether-core` binary.
  * Priority:
  *   1. `process.env.AETHER_CORE_BIN` (set to empty string or nonexistent path to force JS fallback)
- *   2. Packaged resources path: `<resourcesPath>/bin/aether-core[.exe]`
+ *   2. Packaged resources path: `<resourcesPath>/bin/aether-core[.exe]` or `<resourcesPath>/resources/bin/aether-core[.exe]`
  *   3. Repo dev release build: `<repo>/native/aether-core/target/release/aether-core[.exe]`
  *
  * @returns {string | null}
@@ -71,9 +71,11 @@ function findCoreBinary() {
   const candidates = []
 
   // Packaged Electron resources path (no require('electron') needed)
+  // Electron Builder copies app/resources to <resourcesPath>/resources.
   const resPath = /** @type {any} */ (process).resourcesPath
   if (typeof resPath === 'string' && resPath.length > 0) {
     candidates.push(path.join(resPath, 'bin', binName))
+    candidates.push(path.join(resPath, 'resources', 'bin', binName))
   }
 
   // Repo dev build relative to app/electron/native/rustEngine.js
@@ -97,6 +99,48 @@ function isCoreAvailable() {
   return findCoreBinary() !== null
 }
 
+/**
+ * @param {any} stream
+ */
+function unrefStream(stream) {
+  if (!stream) return
+  if (typeof stream.unref === 'function') stream.unref()
+  else if (stream._handle && typeof stream._handle.unref === 'function') stream._handle.unref()
+}
+
+/**
+ * @param {any} stream
+ */
+function refStream(stream) {
+  if (!stream) return
+  if (typeof stream.ref === 'function') stream.ref()
+  else if (stream._handle && typeof stream._handle.ref === 'function') stream._handle.ref()
+}
+
+/**
+ * Keep the event loop alive only while requests are pending so an idle
+ * daemon and its stdio pipes never hold CLI processes open for 5 minutes.
+ *
+ * @param {import('child_process').ChildProcess | null} proc
+ * @param {boolean} shouldRef
+ */
+function setDaemonRefState(proc, shouldRef) {
+  if (!proc) return
+  try {
+    if (shouldRef) {
+      if (typeof proc.ref === 'function') proc.ref()
+      refStream(proc.stdin)
+      refStream(proc.stdout)
+      refStream(proc.stderr)
+    } else {
+      if (typeof proc.unref === 'function') proc.unref()
+      unrefStream(proc.stdin)
+      unrefStream(proc.stdout)
+      unrefStream(proc.stderr)
+    }
+  } catch {}
+}
+
 function clearIdleTimer() {
   if (idleTimer) {
     clearTimeout(idleTimer)
@@ -107,6 +151,7 @@ function clearIdleTimer() {
 function rescheduleIdleIfEmpty() {
   clearIdleTimer()
   if (!daemonProc || pending.size > 0) return
+  setDaemonRefState(daemonProc, false)
   idleTimer = setTimeout(() => {
     idleTimer = null
     if (pending.size === 0 && daemonProc) {
@@ -124,7 +169,10 @@ function drainPendingAsNull() {
   pending.clear()
 }
 
-function killDaemonSync() {
+/**
+ * @param {boolean} [scheduleForceKill]
+ */
+function killDaemonSync(scheduleForceKill = false) {
   clearIdleTimer()
   const proc = daemonProc
   daemonProc = null
@@ -136,7 +184,17 @@ function killDaemonSync() {
       proc.stdin?.end()
     } catch {}
     try {
-      if (proc.exitCode === null && !proc.killed) proc.kill()
+      if (proc.exitCode === null && !proc.killed) {
+        proc.kill()
+        if (scheduleForceKill) {
+          const forceKill = setTimeout(() => {
+            try {
+              if (proc.exitCode === null) proc.kill('SIGKILL')
+            } catch {}
+          }, 1000)
+          if (typeof forceKill.unref === 'function') forceKill.unref()
+        }
+      }
     } catch {}
   }
 }
@@ -145,7 +203,7 @@ function ensureExitHook() {
   if (exitHookRegistered) return
   exitHookRegistered = true
   process.once('exit', () => {
-    killDaemonSync()
+    killDaemonSync(false)
   })
 }
 
@@ -254,48 +312,13 @@ function ensureDaemon(bin) {
       return
     }
 
-    if (!child.pid) {
-      resolve(null)
-      return
+    let settled = { value: false }
+    /** @param {import('child_process').ChildProcess | null} val */
+    const resolveOnce = (val) => {
+      if (settled.value) return
+      settled.value = true
+      resolve(val)
     }
-
-    if (totalSpawns > 0) restartCount++
-    totalSpawns++
-
-    daemonProc = child
-    stdoutBuf = ''
-
-    child.stdout?.setEncoding('utf8')
-    child.stdout?.on('data', (chunk) => {
-      if (daemonProc !== child) return
-      stdoutBuf += chunk
-      let nlIdx
-      while ((nlIdx = stdoutBuf.indexOf('\n')) !== -1) {
-        const line = stdoutBuf.slice(0, nlIdx).trim()
-        stdoutBuf = stdoutBuf.slice(nlIdx + 1)
-        if (!line) continue
-        let msg
-        try {
-          msg = JSON.parse(line)
-        } catch {
-          continue
-        }
-        const id = typeof msg?.id === 'number' ? msg.id : null
-        if (id === null) continue
-        const entry = pending.get(id)
-        if (!entry) continue
-        pending.delete(id)
-        clearTimeout(entry.timer)
-        // Successful round-trip clears crash streak.
-        crashTimestamps = []
-        cooldownUntil = 0
-        rescheduleIdleIfEmpty()
-        entry.resolve(msg)
-      }
-    })
-
-    // Drain stderr so the daemon never blocks on a full pipe buffer.
-    child.stderr?.on('data', () => {})
 
     const handleUnexpectedTermination = () => {
       if (daemonProc !== child) return
@@ -313,16 +336,84 @@ function ensureDaemon(bin) {
       }
     }
 
+    // Attach error handlers BEFORE checking !child.pid so unhandled 'error'
+    // events or EPIPE writes never crash Electron/Node.
     child.on('error', () => {
       handleUnexpectedTermination()
-      resolve(null)
+      resolveOnce(null)
     })
+
+    child.stdin?.on('error', () => {
+      handleUnexpectedTermination()
+      resolveOnce(null)
+    })
+
+    if (!child.pid) {
+      resolveOnce(null)
+      return
+    }
+
+    if (totalSpawns > 0) restartCount++
+    totalSpawns++
+
+    daemonProc = child
+    stdoutBuf = ''
+    setDaemonRefState(child, false)
+
+    child.stdout?.setEncoding('utf8')
+    child.stdout?.on('data', (chunk) => {
+      if (daemonProc !== child) return
+      stdoutBuf += chunk
+      let nlIdx
+      while ((nlIdx = stdoutBuf.indexOf('\n')) !== -1) {
+        const line = stdoutBuf.slice(0, nlIdx).trim()
+        stdoutBuf = stdoutBuf.slice(nlIdx + 1)
+        if (!line) continue
+        let msg
+        try {
+          msg = JSON.parse(line)
+        } catch {
+          continue
+        }
+        const id = typeof msg?.id === 'number' ? msg.id : null
+        if (id === null) {
+          // If the daemon returned a parse/protocol error without an id while
+          // requests are pending, fail the oldest waiter immediately instead of
+          // hanging until the full 15s timeout.
+          if (msg && msg.ok === false && pending.size > 0) {
+            const oldestKey = pending.keys().next().value
+            if (oldestKey !== undefined) {
+              const entry = pending.get(oldestKey)
+              if (entry) {
+                pending.delete(oldestKey)
+                clearTimeout(entry.timer)
+                rescheduleIdleIfEmpty()
+                entry.resolve(msg)
+              }
+            }
+          }
+          continue
+        }
+        const entry = pending.get(id)
+        if (!entry) continue
+        pending.delete(id)
+        clearTimeout(entry.timer)
+        // Successful round-trip clears crash streak.
+        crashTimestamps = []
+        cooldownUntil = 0
+        rescheduleIdleIfEmpty()
+        entry.resolve(msg)
+      }
+    })
+
+    // Drain stderr so the daemon never blocks on a full pipe buffer.
+    child.stderr?.on('data', () => {})
 
     child.on('exit', () => {
       handleUnexpectedTermination()
     })
 
-    resolve(child)
+    resolveOnce(child)
   })
 
   spawnPromise = p
@@ -363,12 +454,18 @@ async function invokeBinary(cmd, payload, timeoutMs = DEFAULT_TIMEOUT_MS) {
       const entry = pending.get(id)
       if (!entry) return
       pending.delete(id)
-      rescheduleIdleIfEmpty()
+      // Terminate wedged daemon so subsequent calls aren't stalled behind it.
+      if (daemonProc === child) {
+        killDaemonSync(true)
+      } else {
+        rescheduleIdleIfEmpty()
+      }
       resolve(null)
     }, timeoutMs)
     if (typeof timer.unref === 'function') timer.unref()
 
     pending.set(id, { resolve, timer })
+    setDaemonRefState(child, true)
     clearIdleTimer()
 
     try {
@@ -683,15 +780,32 @@ function joinContinuation(prefix, nextTok) {
 }
 
 /**
+ * @param {unknown} raw
+ * @returns {number}
+ */
+function normalizeMaxSuggestions(raw) {
+  if (raw === undefined || raw === null) return 3
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return 3
+  const t = Math.trunc(n)
+  if (t <= 0) return 0
+  return Math.min(5, t)
+}
+
+/**
  * @param {{ history?: string[], prefix?: string, maxSuggestions?: number }} opts
  * @returns {{ ok: true, suggestions: string[], source: 'local_ngram', durationUs: number, fallback: true }}
  */
 function predictNextFallback(opts) {
   const t0 = process.hrtime.bigint()
+  const limit = normalizeMaxSuggestions(opts?.maxSuggestions)
+  if (limit === 0) {
+    const durationUs = Number((process.hrtime.bigint() - t0) / 1000n)
+    return { ok: true, suggestions: [], source: 'local_ngram', durationUs, fallback: true }
+  }
   const rawHistory = Array.isArray(opts?.history) ? opts.history : []
   const cleaned = rawHistory.map((s) => String(s || '').trim()).filter(Boolean)
   const prefix = String(opts?.prefix || '')
-  const limit = Math.min(5, Math.max(1, Number(opts?.maxSuggestions || 3)))
 
   if (cleaned.length === 0) {
     const durationUs = Number((process.hrtime.bigint() - t0) / 1000n)
@@ -700,7 +814,8 @@ function predictNextFallback(opts) {
 
   const n = cleaned.length
   const prefixTrimmed = prefix.trim()
-  const prefixLower = prefixTrimmed.toLowerCase()
+  const prefixTrimmedLower = prefixTrimmed.toLowerCase()
+  const prefixLower = prefix.trimStart().toLowerCase()
 
   /** @type {Map<string, number>} */
   const freq = new Map()
@@ -753,10 +868,10 @@ function predictNextFallback(opts) {
     if (!prev || score > prev.score) ranked.set(k, { text: trimmed, score })
   }
 
-  if (prefixLower) {
+  if (prefixTrimmedLower) {
     const prefixCharLen = Array.from(prefixTrimmed).length
     for (const [key, orig] of canonical) {
-      if (key === prefixLower) continue
+      if (key === prefixLower || key === prefixTrimmedLower) continue
       const r = ((lastIdx.get(key) || 0) + 1) / n
       const f = freq.get(key) || 1
       if (key.startsWith(prefixLower)) {
@@ -812,8 +927,10 @@ function predictNextFallback(opts) {
       const sortedNext = Array.from(nextScores.entries()).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
       for (const [tok, sc] of sortedNext.slice(0, limit * 2)) {
         const cand = joinContinuation(prefix, tok)
-        if (cand.trim().toLowerCase() !== prefixLower) {
-          pushRanked(cand, 15 + Math.min(20, sc))
+        if (cand.trim().toLowerCase() !== prefixTrimmedLower) {
+          // Monotonic saturation in (15, 39): preserves trigram/frequency ordering
+          // without tying at 20 or exceeding substring (40+) / prefix (100+) tiers.
+          pushRanked(cand, 15 + (sc / (sc + 20)) * 24)
         }
       }
     }
@@ -929,10 +1046,10 @@ async function grep(opts) {
 
   const normalizedExts = extensions.map((e) => e.replace(/^\./, '').toLowerCase()).filter(Boolean)
   const needle = caseSensitive ? query : query.toLowerCase()
-  const { files } = walkFallbackSync(root, Math.max(1, maxFiles))
+  const { files, truncated: walkTruncated } = walkFallbackSync(root, Math.max(1, maxFiles))
   /** @type {Array<{ path: string, line: number, column: number, text: string }>} */
   const matches = []
-  let truncated = false
+  let truncated = walkTruncated
 
   for (const f of files) {
     if (matches.length >= maxMatches) {
@@ -963,7 +1080,8 @@ async function grep(opts) {
       const hay = caseSensitive ? line : line.toLowerCase()
       const col = hay.indexOf(needle)
       if (col !== -1) {
-        const preview = line.length > 400 ? `${line.slice(0, 400)}...` : line
+        const trimmedLine = line.trim()
+        const preview = trimmedLine.length > 400 ? `${trimmedLine.slice(0, 400)}...` : trimmedLine
         matches.push({ path: f.path, line: i + 1, column: col + 1, text: preview })
       }
     }
@@ -1022,7 +1140,16 @@ async function estimateTokens(text) {
 async function predictNext(opts) {
   const history = Array.isArray(opts?.history) ? opts.history.map((s) => String(s || '')) : []
   const prefix = String(opts?.prefix || '')
-  const maxSuggestions = Math.min(5, Math.max(1, Number(opts?.maxSuggestions || 3)))
+  const maxSuggestions = normalizeMaxSuggestions(opts?.maxSuggestions)
+  if (maxSuggestions === 0) {
+    return {
+      ok: true,
+      suggestions: [],
+      source: 'local_ngram',
+      durationUs: 0,
+      ...(isCoreAvailable() ? {} : { fallback: true }),
+    }
+  }
   const res = await invokeBinary('predict_next', { history, prefix, maxSuggestions })
   if (res && res.ok && Array.isArray(res.suggestions)) return res
   return predictNextFallback({ history, prefix, maxSuggestions })

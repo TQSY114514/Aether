@@ -29,6 +29,12 @@ const DEFAULT_MAX_MEMORY_PAGES = 16
 const HARD_MAX_MEMORY_PAGES = 256
 const DEFAULT_MAX_MODULE_BYTES = 4 * 1024 * 1024
 const DEFAULT_WORKER_TIMEOUT_MS = 5000
+const DEFAULT_REQUIRE_MEMORY_MAX = true
+const DEFAULT_LIMITS = Object.freeze({
+  maxMemoryPages: DEFAULT_MAX_MEMORY_PAGES,
+  maxModuleBytes: DEFAULT_MAX_MODULE_BYTES,
+  requireMemoryMax: DEFAULT_REQUIRE_MEMORY_MAX,
+})
 
 const WORKER_RUNNER_SOURCE = `
 'use strict';
@@ -112,18 +118,21 @@ function normalizeLimits(opts = {}) {
   const rawPages =
     typeof opts.maxMemoryPages === 'number' && Number.isFinite(opts.maxMemoryPages) && opts.maxMemoryPages >= 1
       ? Math.floor(opts.maxMemoryPages)
-      : DEFAULT_MAX_MEMORY_PAGES
+      : DEFAULT_LIMITS.maxMemoryPages
   const maxMemoryPages = Math.min(rawPages, HARD_MAX_MEMORY_PAGES)
 
   const maxModuleBytes =
     typeof opts.maxModuleBytes === 'number' && Number.isFinite(opts.maxModuleBytes) && opts.maxModuleBytes > 0
       ? Math.floor(opts.maxModuleBytes)
-      : DEFAULT_MAX_MODULE_BYTES
+      : DEFAULT_LIMITS.maxModuleBytes
 
   return {
     maxMemoryPages,
     maxModuleBytes,
-    requireMemoryMax: Boolean(opts.requireMemoryMax),
+    requireMemoryMax:
+      opts.requireMemoryMax === undefined
+        ? DEFAULT_LIMITS.requireMemoryMax
+        : Boolean(opts.requireMemoryMax),
   }
 }
 
@@ -755,7 +764,7 @@ function readUtf8FromMemory(memory, ptr, len) {
   const view = new Uint8Array(memory.buffer, ptr, len)
   return {
     ok: true,
-    text: new TextDecoder('utf-8', { fatal: false }).decode(view),
+    text: new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(view),
     bytesRead: len,
   }
 }
@@ -801,6 +810,8 @@ module.exports = {
   HARD_MAX_MEMORY_PAGES,
   DEFAULT_MAX_MODULE_BYTES,
   DEFAULT_WORKER_TIMEOUT_MS,
+  DEFAULT_REQUIRE_MEMORY_MAX,
+  DEFAULT_LIMITS,
   validateWasmModule,
   loadWasmPlugin,
   callWasmExport,
