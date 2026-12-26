@@ -347,3 +347,51 @@ func TestDaemonBroadcastRedactsGatewayAndProxyHeaders(t *testing.T) {
 	}
 }
 
+func TestDaemonBroadcastRedactsCamelCaseSecrets(t *testing.T) {
+	input := map[string]any{
+		"accessToken":   "tok-access-secret",
+		"refreshToken":  "tok-refresh-secret",
+		"authToken":     "tok-auth-secret",
+		"privateKey":    "pem-private-secret",
+		"apiKey":        "key-api-secret",
+		"clientSecret":  "cli-secret-val",
+		"userPassword":  "pwd-secret-val",
+		"username":      "alice",
+		"promptTokens":  json.Number("42"),
+		"tokenCount":    json.Number("100"),
+		"nested": map[string]any{
+			"sessionToken": "tok-session-secret",
+			"status":       "ok",
+		},
+		"items": []any{
+			map[string]any{
+				"bearerToken": "tok-item-secret",
+				"label":       "kept-label",
+			},
+		},
+	}
+
+	out, ok := redactPayload(input).(map[string]any)
+	if !ok {
+		t.Fatalf("expected map[string]any, got %#v", out)
+	}
+
+	for _, k := range []string{"accessToken", "refreshToken", "authToken", "privateKey", "apiKey", "clientSecret", "userPassword"} {
+		if out[k] != redactedMarker {
+			t.Fatalf("expected %q to be redacted, got %#v", k, out[k])
+		}
+	}
+	if out["username"] != "alice" || out["promptTokens"] != json.Number("42") || out["tokenCount"] != json.Number("100") {
+		t.Fatalf("expected normal fields preserved, got %#v", out)
+	}
+
+	nested := out["nested"].(map[string]any)
+	if nested["sessionToken"] != redactedMarker || nested["status"] != "ok" {
+		t.Fatalf("unexpected nested redaction result: %#v", nested)
+	}
+
+	item := out["items"].([]any)[0].(map[string]any)
+	if item["bearerToken"] != redactedMarker || item["label"] != "kept-label" {
+		t.Fatalf("unexpected array item redaction result: %#v", item)
+	}
+}

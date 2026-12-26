@@ -103,7 +103,10 @@ function buildRustCore() {
   }
 
   const cargoArgs = ['build', '--release']
-  let builtPath = path.join(targetDir, 'release', binName)
+  const envTarget = process.env.CARGO_BUILD_TARGET ? process.env.CARGO_BUILD_TARGET.trim() : ''
+  let builtPath = envTarget
+    ? path.join(targetDir, envTarget, 'release', binName)
+    : path.join(targetDir, 'release', binName)
 
   if (TARGET_WIN) {
     const targets = getInstalledRustTargets()

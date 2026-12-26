@@ -66,6 +66,7 @@ export interface RustEstimateTokensResult {
 export interface RustWalkOptions {
   root: string
   maxFiles?: number
+  includeIgnored?: boolean
 }
 
 export interface RustGrepOptions {
@@ -75,6 +76,7 @@ export interface RustGrepOptions {
   extensions?: string[]
   maxMatches?: number
   maxFiles?: number
+  includeIgnored?: boolean
 }
 
 export interface RustScanSecretsOptions {

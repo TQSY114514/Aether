@@ -234,8 +234,7 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
     await checkPredictor()
   })
 
-  it('predictNext JS fallback does not clamp continuation scores to 20 so frequent trigram continuations outrank ties', async () => {
-    process.env.AETHER_CORE_BIN = ''
+  it('predictNext does not clamp continuation scores to 20 so frequent trigram continuations outrank ties (native + JS fallback)', async () => {
     const history = [
       'foo run build zeta',
       'foo run build zeta',
@@ -247,17 +246,25 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
     // so only token-level trigram/bigram continuations run. Both "zeta" (count 3)
     // and "beta" (count 2) exceed the old Math.min(20, sc) cap and would have tied
     // alphabetically ("beta" < "zeta") before the fix.
+    if (rustEngine.isCoreAvailable()) {
+      const nativeRes = await rustEngine.predictNext({ history, prefix: 'baz run build', maxSuggestions: 3 })
+      expect(nativeRes.fallback).toBeUndefined()
+      expect(nativeRes.suggestions[0]).toBe('baz run build zeta')
+    }
+    process.env.AETHER_CORE_BIN = ''
     const res = await rustEngine.predictNext({ history, prefix: 'baz run build', maxSuggestions: 3 })
     expect(res.fallback).toBe(true)
     expect(res.suggestions[0]).toBe('baz run build zeta')
   })
 
-  it('glob_files skips hidden files for **/* and returns absolute paths for relative cwd', async () => {
+  it('glob_files and grep_search skip hidden files for **/* and return absolute paths for relative cwd', async () => {
     fs.mkdirSync(path.join(tmpDir, '.hidden'), { recursive: true })
-    fs.writeFileSync(path.join(tmpDir, '.hidden', 'secret.js'), 'export const s = 1\n', 'utf8')
-    fs.writeFileSync(path.join(tmpDir, '.dotfile.js'), 'export const d = 1\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, '.hidden', 'secret.js'), 'export const s = "hiddenNeedle"\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, '.dotfile.js'), 'export const d = "hiddenNeedle"\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, 'visible.js'), 'export const v = "hiddenNeedle"\n', 'utf8')
 
     const globTool = getTool('glob_files')
+    const grepTool = getTool('grep_search')
     const relCwd = path.relative(process.cwd(), tmpDir) || '.'
 
     const runCheck = async () => {
@@ -270,6 +277,11 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
       expect(lines.some((l) => l.includes('.hidden'))).toBe(false)
       expect(lines.some((l) => l.endsWith('.dotfile.js'))).toBe(false)
       expect(lines).toContain(path.join(tmpDir, 'alpha.js'))
+
+      const grepOut = await grepTool.run({ pattern: 'hiddenNeedle', cwd: relCwd }, {})
+      expect(grepOut).toContain('visible.js')
+      expect(grepOut).not.toContain('.hidden')
+      expect(grepOut).not.toContain('.dotfile.js')
     }
 
     if (rustEngine.isCoreAvailable()) {
@@ -277,6 +289,56 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
     }
     process.env.AETHER_CORE_BIN = ''
     await runCheck()
+  })
+
+  it('glob_files and grep_search include dist and gitignored files on both native and JS fallback', async () => {
+    fs.writeFileSync(path.join(tmpDir, '.gitignore'), '*.ignored\n', 'utf8')
+    fs.mkdirSync(path.join(tmpDir, 'dist'), { recursive: true })
+    fs.writeFileSync(path.join(tmpDir, 'dist', 'bundle.js'), 'export const b = "ignoredNeedle"\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, 'notes.ignored'), 'ignoredNeedle\n', 'utf8')
+
+    const globTool = getTool('glob_files')
+    const grepTool = getTool('grep_search')
+
+    const runCheck = async () => {
+      const globOut = await globTool.run({ pattern: '**/*', cwd: tmpDir }, {})
+      expect(globOut).toContain(path.join(tmpDir, 'dist', 'bundle.js'))
+      expect(globOut).toContain(path.join(tmpDir, 'notes.ignored'))
+
+      const grepOut = await grepTool.run({ pattern: 'ignoredNeedle', cwd: tmpDir }, {})
+      expect(grepOut).toContain(path.join('dist', 'bundle.js'))
+      expect(grepOut).toContain('notes.ignored')
+    }
+
+    if (rustEngine.isCoreAvailable()) {
+      await runCheck()
+    }
+    process.env.AETHER_CORE_BIN = ''
+    await runCheck()
+  })
+
+  it('rustEngine grep aligns column with trimmed preview in JS fallback and native', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'indent.txt'), '    indentedNeedle\n', 'utf8')
+    const check = async () => {
+      const res = await rustEngine.grep({ root: tmpDir, query: 'indentedNeedle', caseSensitive: true, extensions: ['.txt'] })
+      expect(res.ok).toBe(true)
+      const hit = res.matches.find((m) => m.path === 'indent.txt')
+      expect(hit).toBeTruthy()
+      expect(hit.text).toBe('indentedNeedle')
+      expect(hit.column).toBe(1)
+
+      const wsRes = await rustEngine.grep({ root: tmpDir, query: '  indentedNeedle', caseSensitive: true, extensions: ['.txt'] })
+      const wsHit = wsRes.matches.find((m) => m.path === 'indent.txt')
+      expect(wsHit).toBeTruthy()
+      expect(wsHit.text).toBe('    indentedNeedle')
+      expect(wsHit.column).toBe(3)
+    }
+
+    if (rustEngine.isCoreAvailable()) {
+      await check()
+    }
+    process.env.AETHER_CORE_BIN = ''
+    await check()
   })
 
   it.skipIf(!rustEngine.isCoreAvailable())('prePushGuard downgrades short synthetic ghp_ fixtures to non-blocking review', async () => {
@@ -297,6 +359,35 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
     } finally {
       fs.rmSync(repo, { recursive: true, force: true })
     }
+  })
+
+  it.skipIf(!rustEngine.isCoreAvailable())('prePushGuard downgrades non-PEM private_key marker comments to non-blocking review', async () => {
+    const repo = makeTmpDir('aether-ppg-priv-comment-')
+    try {
+      execFileSync('git', ['init', '-q', repo])
+      execFileSync('git', ['-C', repo, 'config', 'user.email', 'test@example.com'])
+      execFileSync('git', ['-C', repo, 'config', 'user.name', 'Test User'])
+      const markerLine = ['// checks for "', '-----BEGIN ', '" and "', 'PRIVATE KEY-----"'].join('')
+      fs.writeFileSync(path.join(repo, 'comment.js'), `${markerLine}\n`, 'utf8')
+      execFileSync('git', ['-C', repo, 'add', '.'])
+      execFileSync('git', ['-C', repo, 'commit', '-q', '-m', 'init'])
+
+      const res = await prePushGuard.inspectPushCommand('git push -u origin master', { cwd: repo })
+      expect(res.ok).toBe(true)
+      expect(res.summary.notes.some((n) => n.includes('private_key'))).toBe(true)
+    } finally {
+      fs.rmSync(repo, { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(process.platform === 'win32')('glob_files matches Node fallback for POSIX backslash-escaped patterns', async () => {
+    fs.writeFileSync(path.join(tmpDir, 'report?.txt'), 'literal question\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, 'report1.txt'), 'wildcard match\n', 'utf8')
+    const globTool = getTool('glob_files')
+    const nativeOut = await globTool.run({ pattern: 'report\\?.txt', cwd: tmpDir }, {})
+    process.env.AETHER_CORE_BIN = ''
+    const fallbackOut = await globTool.run({ pattern: 'report\\?.txt', cwd: tmpDir }, {})
+    expect(nativeOut).toBe(fallbackOut)
   })
 
   it('findCoreBinary checks both resourcesPath/bin and resourcesPath/resources/bin', () => {

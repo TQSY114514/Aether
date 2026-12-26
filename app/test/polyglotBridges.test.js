@@ -222,6 +222,17 @@ describe('pythonBridge (lazy uv/python3 sidecar)', () => {
     expect(info.command).toBeNull()
   })
 
+  it('detects unavailable runtime asynchronously without TDZ error when AETHER_PYTHON_BIN is empty or whitespace', async () => {
+    for (const val of ['', '   ']) {
+      process.env.AETHER_PYTHON_BIN = val
+      pythonBridge.clearCache()
+
+      const info = await pythonBridge.detectPythonRuntimeAsync()
+      expect(info.available).toBe(false)
+      expect(info.command).toBeNull()
+    }
+  })
+
   it.skipIf(!hasRealPython)('resolves relative AETHER_PYTHON_BIN against discovery cwd across different opts.cwd', async () => {
     const real = pythonBridge.detectPythonRuntime()
     const otherCwd = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-py-other-'))

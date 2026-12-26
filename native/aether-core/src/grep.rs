@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Instant;
 
 use crate::json::{obj, Value};
-use crate::walk::collect_files;
+use crate::walk::collect_files_with_options;
 
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const BINARY_PROBE_BYTES: usize = 8192;
@@ -75,24 +75,33 @@ fn search_file(
         if out.len() >= remaining {
             break;
         }
+        let trim_start = !query.chars().next().is_some_and(char::is_whitespace);
+        let trim_end = !query.chars().last().is_some_and(char::is_whitespace);
+        let preview_source = match (trim_start, trim_end) {
+            (true, true) => line.trim(),
+            (true, false) => line.trim_start(),
+            (false, true) => line.trim_end(),
+            (false, false) => line,
+        };
         let col = if case_sensitive {
-            line.find(query).map(|pos| line[..pos].chars().count() + 1)
+            preview_source.find(query).map(|pos| preview_source[..pos].chars().count() + 1)
         } else {
-            let line_lower = line.to_lowercase();
-            line_lower.find(query_lower).map(|pos| line_lower[..pos].chars().count() + 1)
+            let preview_lower = preview_source.to_lowercase();
+            preview_lower.find(query_lower).map(|pos| preview_lower[..pos].chars().count() + 1)
         };
         if let Some(column) = col {
             out.push(Match {
                 path: rel_path.to_string(),
                 line: idx + 1,
                 column,
-                text: truncate_chars(line.trim(), MAX_LINE_PREVIEW_CHARS),
+                text: truncate_chars(preview_source, MAX_LINE_PREVIEW_CHARS),
             });
         }
     }
     out
 }
 
+#[cfg(test)]
 pub fn run_grep(
     root: &Path,
     query: &str,
@@ -101,12 +110,24 @@ pub fn run_grep(
     max_matches: usize,
     max_files: usize,
 ) -> Result<(Vec<Match>, bool, u64), String> {
+    run_grep_with_options(root, query, case_sensitive, extensions, max_matches, max_files, false)
+}
+
+pub fn run_grep_with_options(
+    root: &Path,
+    query: &str,
+    case_sensitive: bool,
+    extensions: &[String],
+    max_matches: usize,
+    max_files: usize,
+    include_ignored: bool,
+) -> Result<(Vec<Match>, bool, u64), String> {
     let start = Instant::now();
     if query.is_empty() {
         return Err("Query must not be empty".to_string());
     }
 
-    let (all_files, walk_truncated) = collect_files(root, max_files)?;
+    let (all_files, walk_truncated) = collect_files_with_options(root, max_files, include_ignored)?;
     let candidates: Vec<_> = all_files
         .into_iter()
         .filter(|f| f.size <= MAX_FILE_BYTES && matches_extension(&f.rel_path, extensions))
@@ -192,14 +213,16 @@ pub fn handle_grep(req: &Value) -> Value {
     let extensions = req.get_str_vec("extensions");
     let max_matches = req.get_u64("maxMatches").unwrap_or(500).clamp(1, 10_000) as usize;
     let max_files = req.get_u64("maxFiles").unwrap_or(10_000).clamp(1, 100_000) as usize;
+    let include_ignored = req.get_bool("includeIgnored").unwrap_or(false);
 
-    match run_grep(
+    match run_grep_with_options(
         Path::new(root_str),
         query,
         case_sensitive,
         &extensions,
         max_matches,
         max_files,
+        include_ignored,
     ) {
         Ok((hits, truncated, duration_ms)) => {
             let matches = hits
@@ -273,6 +296,18 @@ mod tests {
         assert!(truncated, "walk max_files=1 should propagate truncated=true");
         assert_eq!(hits.len(), 1);
         assert_eq!(hits[0].text, "needle_after_spaces");
+        assert_eq!(hits[0].column, 1);
+
+        fs::write(dir.join("indent.txt"), "    needle\n").unwrap();
+        let (ind_hits, _, _) = run_grep(&dir, "needle", true, &[".txt".to_string()], 50, 10).unwrap();
+        let ind = ind_hits.iter().find(|h| h.path == "indent.txt").unwrap();
+        assert_eq!(ind.text, "needle");
+        assert_eq!(ind.column, 1);
+
+        let (ws_hits, _, _) = run_grep(&dir, "  needle", true, &[".txt".to_string()], 50, 10).unwrap();
+        let ws = ws_hits.iter().find(|h| h.path == "indent.txt").unwrap();
+        assert_eq!(ws.text, "    needle");
+        assert_eq!(ws.column, 3);
 
         let _ = fs::remove_dir_all(&dir);
     }

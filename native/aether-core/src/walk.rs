@@ -167,7 +167,16 @@ pub struct FileEntry {
     pub mtime_ms: u64,
 }
 
+#[cfg(test)]
 pub fn collect_files(root: &Path, max_files: usize) -> Result<(Vec<FileEntry>, bool), String> {
+    collect_files_with_options(root, max_files, false)
+}
+
+pub fn collect_files_with_options(
+    root: &Path,
+    max_files: usize,
+    include_ignored: bool,
+) -> Result<(Vec<FileEntry>, bool), String> {
     if !root.exists() {
         return Err(format!("Path does not exist: {}", root.display()));
     }
@@ -180,6 +189,7 @@ pub fn collect_files(root: &Path, max_files: usize) -> Result<(Vec<FileEntry>, b
         root,
         "",
         max_files,
+        include_ignored,
         &mut rules_stack,
         &mut results,
         &mut truncated,
@@ -187,11 +197,13 @@ pub fn collect_files(root: &Path, max_files: usize) -> Result<(Vec<FileEntry>, b
     Ok((results, truncated))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk_dir(
     root: &Path,
     dir: &Path,
     rel_dir: &str,
     max_files: usize,
+    include_ignored: bool,
     rules_stack: &mut Vec<(String, Vec<IgnoreRule>)>,
     results: &mut Vec<FileEntry>,
     truncated: &mut bool,
@@ -201,11 +213,16 @@ fn walk_dir(
         return;
     }
 
-    let local_rules = load_gitignore(dir);
-    let pushed = !local_rules.is_empty();
-    if pushed {
-        rules_stack.push((rel_dir.to_string(), local_rules));
-    }
+    let pushed = if include_ignored {
+        false
+    } else {
+        let local_rules = load_gitignore(dir);
+        let has_rules = !local_rules.is_empty();
+        if has_rules {
+            rules_stack.push((rel_dir.to_string(), local_rules));
+        }
+        has_rules
+    };
 
     let entries = match fs::read_dir(dir) {
         Ok(e) => e,
@@ -245,23 +262,26 @@ fn walk_dir(
         };
 
         if file_type.is_dir() {
-            if HARD_SKIP_DIRS.contains(&name.as_str()) {
-                continue;
-            }
-            if is_ignored(&rel_path, true, rules_stack) {
-                continue;
+            if !include_ignored {
+                if HARD_SKIP_DIRS.contains(&name.as_str()) {
+                    continue;
+                }
+                if is_ignored(&rel_path, true, rules_stack) {
+                    continue;
+                }
             }
             walk_dir(
                 root,
                 &entry.path(),
                 &rel_path,
                 max_files,
+                include_ignored,
                 rules_stack,
                 results,
                 truncated,
             );
         } else if file_type.is_file() {
-            if is_ignored(&rel_path, false, rules_stack) {
+            if !include_ignored && is_ignored(&rel_path, false, rules_stack) {
                 continue;
             }
             let meta = match entry.metadata() {
@@ -294,9 +314,10 @@ pub fn handle_walk(req: &Value) -> Value {
         _ => return obj(vec![("ok", Value::Bool(false)), ("error", Value::String("Missing 'root' parameter".into()))]),
     };
     let max_files = req.get_u64("maxFiles").unwrap_or(5000).clamp(1, 100_000) as usize;
+    let include_ignored = req.get_bool("includeIgnored").unwrap_or(false);
     let root = Path::new(root_str);
 
-    match collect_files(root, max_files) {
+    match collect_files_with_options(root, max_files, include_ignored) {
         Ok((entries, truncated)) => {
             let files = entries
                 .into_iter()
@@ -363,6 +384,29 @@ mod tests {
         let (files, truncated) = collect_files(&dir, 4).unwrap();
         assert_eq!(files.len(), 4);
         assert!(truncated);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn include_ignored_includes_gitignored_and_hard_skip_dirs() {
+        let dir = make_temp_dir("include-ignored");
+        fs::write(dir.join(".gitignore"), "*.log\nsecret/\n").unwrap();
+        fs::write(dir.join("debug.log"), "noisy").unwrap();
+        fs::create_dir_all(dir.join("dist")).unwrap();
+        fs::write(dir.join("dist/bundle.js"), "b").unwrap();
+        fs::create_dir_all(dir.join("node_modules/pkg")).unwrap();
+        fs::write(dir.join("node_modules/pkg/index.js"), "x").unwrap();
+        fs::create_dir_all(dir.join("secret")).unwrap();
+        fs::write(dir.join("secret/key.txt"), "s").unwrap();
+
+        let (files, truncated) = collect_files_with_options(&dir, 100, true).unwrap();
+        let names: Vec<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
+        assert!(!truncated);
+        assert!(names.contains(&"debug.log"));
+        assert!(names.contains(&"dist/bundle.js"));
+        assert!(names.contains(&"node_modules/pkg/index.js"));
+        assert!(names.contains(&"secret/key.txt"));
+
         let _ = fs::remove_dir_all(&dir);
     }
 }

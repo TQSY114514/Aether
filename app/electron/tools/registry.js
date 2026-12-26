@@ -294,6 +294,7 @@ async function globFiles(pattern, options = {}) {
 
 function simpleGlobToRegExp(pattern) {
   const raw = String(pattern || '')
+  if (process.platform !== 'win32' && raw.includes('\\')) return null
   const normalized = (process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw).replace(/^\.\//, '')
   if (!normalized || /[{}!\[\]]/.test(normalized) || /[@+*?!]\(/.test(normalized)) return null
   if (normalized.startsWith('/') || normalized.endsWith('/')) return null
@@ -797,21 +798,22 @@ const TOOLS = [
         const rustEngine = require('../native/rustEngine')
         if (rustEngine.isCoreAvailable()) {
           const exts = process.platform === 'win32' ? extractSimpleExtensions(args.glob) : []
-          const globRe = args.glob && exts.length === 0 ? simpleGlobToRegExp(args.glob) : null
-          if (!args.glob || exts.length > 0 || globRe) {
+          const globRe = simpleGlobToRegExp(args.glob || '**/*')
+          if (globRe) {
             const gRes = await rustEngine.grep({
               root: cwd,
               query: pattern,
               caseSensitive: true,
               extensions: exts,
-              maxMatches: globRe ? 5000 : 200,
+              includeIgnored: true,
+              maxMatches: 5000,
             })
             if (gRes && gRes.ok && !gRes.fallback && !gRes.truncated && Array.isArray(gRes.matches)) {
               const hits = []
               for (const m of gRes.matches) {
                 const rawPath = String(m.path || '')
                 const relPosix = process.platform === 'win32' ? rawPath.replace(/\\/g, '/') : rawPath
-                if (globRe && !globRe.test(relPosix)) continue
+                if (!globRe.test(relPosix)) continue
                 const relOs = process.platform === 'win32' ? relPosix.split('/').join(path.sep) : relPosix
                 hits.push(`${relOs}:${m.line}: ${String(m.text || '').trim().slice(0, 200)}`)
                 if (hits.length >= 200) break
@@ -2298,7 +2300,7 @@ TOOLS.push(
       if (rustEngine.isCoreAvailable()) {
         const re = simpleGlobToRegExp(pattern)
         if (re) {
-          const walkRes = await rustEngine.walk({ root: absCwd, maxFiles: 20000 })
+          const walkRes = await rustEngine.walk({ root: absCwd, maxFiles: 20000, includeIgnored: true })
           if (walkRes && walkRes.ok && !walkRes.fallback && !walkRes.truncated && Array.isArray(walkRes.files)) {
             const matched = []
             for (const f of walkRes.files) {

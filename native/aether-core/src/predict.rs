@@ -218,7 +218,9 @@ pub fn predict_next(history: &[String], prefix: &str, max_suggestions: usize) ->
             for (tok, sc) in sorted_next.into_iter().take(limit * 2) {
                 let cand = join_continuation(prefix, &tok);
                 if cand.trim().to_lowercase() != prefix_trimmed_lower {
-                    push_ranked(&mut ranked, &cand, 15.0 + sc.min(20.0));
+                    // Monotonic saturation in (15, 39): preserves trigram/frequency ordering
+                    // without tying at 20 or exceeding substring (40+) / prefix (100+) tiers.
+                    push_ranked(&mut ranked, &cand, 15.0 + (sc / (sc + 20.0)) * 24.0);
                 }
             }
         }
@@ -422,5 +424,18 @@ mod tests {
             ("maxSuggestions", Value::Number(2.5)),
         ]));
         assert_eq!(frac_two.get_str_vec("suggestions").len(), 2);
+    }
+
+    #[test]
+    fn frequent_continuation_outranks_alphabetical_tie() {
+        let history = vec![
+            "foo run build zeta".to_string(),
+            "foo run build zeta".to_string(),
+            "foo run build zeta".to_string(),
+            "bar run build beta".to_string(),
+            "bar run build beta".to_string(),
+        ];
+        let out = predict_next(&history, "baz run build", 3);
+        assert_eq!(out.first().map(String::as_str), Some("baz run build zeta"));
     }
 }

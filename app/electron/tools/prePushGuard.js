@@ -731,6 +731,7 @@ const HIGH_CONFIDENCE_NATIVE_KINDS = new Set([
 ])
 
 const HIGH_CONFIDENCE_NATIVE_PATTERNS = {
+  private_key: /-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----/,
   anthropic_key: /\bsk-ant-[a-zA-Z0-9_\-]{20,}\b/,
   openai_key: /\bsk-(?!ant-)[a-zA-Z0-9_\-]{20,}\b/,
   github_token: /\b(?:gh[pousr]_[a-zA-Z0-9]{36,}|github_pat_[a-zA-Z0-9_]{50,})\b/,

@@ -568,9 +568,10 @@ function isIgnored(relPath, isDir, stack) {
 /**
  * @param {string} root
  * @param {number} maxFiles
+ * @param {boolean} [includeIgnored=false]
  * @returns {{ files: Array<{ absPath: string, path: string, size: number, mtimeMs: number }>, truncated: boolean }}
  */
-function walkFallbackSync(root, maxFiles) {
+function walkFallbackSync(root, maxFiles, includeIgnored = false) {
   /** @type {Array<{ absPath: string, path: string, size: number, mtimeMs: number }>} */
   const files = []
   let truncated = false
@@ -586,7 +587,7 @@ function walkFallbackSync(root, maxFiles) {
       truncated = true
       return
     }
-    const localRules = loadGitignoreRules(dir)
+    const localRules = includeIgnored ? [] : loadGitignoreRules(dir)
     const pushed = localRules.length > 0
     if (pushed) stack.push({ base: relDir, rules: localRules })
 
@@ -607,11 +608,13 @@ function walkFallbackSync(root, maxFiles) {
       const rel = relDir ? `${relDir}/${ent.name}` : ent.name
       const full = path.join(dir, ent.name)
       if (ent.isDirectory()) {
-        if (HARD_SKIP_DIRS.has(ent.name)) continue
-        if (isIgnored(rel, true, stack)) continue
+        if (!includeIgnored) {
+          if (HARD_SKIP_DIRS.has(ent.name)) continue
+          if (isIgnored(rel, true, stack)) continue
+        }
         visit(full, rel)
       } else if (ent.isFile()) {
-        if (isIgnored(rel, false, stack)) continue
+        if (!includeIgnored && isIgnored(rel, false, stack)) continue
         try {
           const st = fs.statSync(full)
           files.push({ absPath: full, path: rel, size: st.size, mtimeMs: Math.round(st.mtimeMs) })
@@ -1006,13 +1009,14 @@ async function ping() {
 async function walk(opts) {
   const root = String(opts?.root || '')
   const maxFiles = Number(opts?.maxFiles || DEFAULT_MAX_FILES)
-  const res = await invokeBinary('walk', { root, maxFiles })
+  const includeIgnored = Boolean(opts?.includeIgnored)
+  const res = await invokeBinary('walk', { root, maxFiles, includeIgnored })
   if (res && res.ok) return res
 
   if (!root || !fs.existsSync(root)) {
     return { ok: false, files: [], truncated: false, fallback: true, error: `Path does not exist: ${root}` }
   }
-  const out = walkFallbackSync(root, Math.max(1, maxFiles))
+  const out = walkFallbackSync(root, Math.max(1, maxFiles), includeIgnored)
   return {
     ok: true,
     files: out.files.map(({ path: rel, size, mtimeMs }) => ({ path: rel, size, mtimeMs })),
@@ -1032,8 +1036,9 @@ async function grep(opts) {
   const extensions = Array.isArray(opts?.extensions) ? opts.extensions : []
   const maxMatches = Number(opts?.maxMatches || DEFAULT_MAX_MATCHES)
   const maxFiles = Number(opts?.maxFiles || 10000)
+  const includeIgnored = Boolean(opts?.includeIgnored)
 
-  const res = await invokeBinary('grep', { root, query, caseSensitive, extensions, maxMatches, maxFiles })
+  const res = await invokeBinary('grep', { root, query, caseSensitive, extensions, maxMatches, maxFiles, includeIgnored })
   if (res && res.ok) return res
 
   const start = Date.now()
@@ -1046,7 +1051,9 @@ async function grep(opts) {
 
   const normalizedExts = extensions.map((e) => e.replace(/^\./, '').toLowerCase()).filter(Boolean)
   const needle = caseSensitive ? query : query.toLowerCase()
-  const { files, truncated: walkTruncated } = walkFallbackSync(root, Math.max(1, maxFiles))
+  const trimStart = !/^\s/.test(query)
+  const trimEnd = !/\s$/.test(query)
+  const { files, truncated: walkTruncated } = walkFallbackSync(root, Math.max(1, maxFiles), includeIgnored)
   /** @type {Array<{ path: string, line: number, column: number, text: string }>} */
   const matches = []
   let truncated = walkTruncated
@@ -1077,11 +1084,14 @@ async function grep(opts) {
         break
       }
       const line = lines[i]
-      const hay = caseSensitive ? line : line.toLowerCase()
+      let previewSource = line
+      if (trimStart && trimEnd) previewSource = line.trim()
+      else if (trimStart) previewSource = line.trimStart()
+      else if (trimEnd) previewSource = line.trimEnd()
+      const hay = caseSensitive ? previewSource : previewSource.toLowerCase()
       const col = hay.indexOf(needle)
       if (col !== -1) {
-        const trimmedLine = line.trim()
-        const preview = trimmedLine.length > 400 ? `${trimmedLine.slice(0, 400)}...` : trimmedLine
+        const preview = previewSource.length > 400 ? `${previewSource.slice(0, 400)}...` : previewSource
         matches.push({ path: f.path, line: i + 1, column: col + 1, text: preview })
       }
     }

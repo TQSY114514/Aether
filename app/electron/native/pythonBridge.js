@@ -215,6 +215,7 @@ function probeCandidate(command, argsPrefix, hasUv) {
     const res = spawnSync(resolvedCommand, [...argsPrefix, '--version'], {
       encoding: 'utf8',
       timeout: PROBE_TIMEOUT_MS,
+      killSignal: 'SIGKILL',
       windowsHide: true,
       env: buildSanitizedEnv(process.env),
     })
@@ -289,7 +290,7 @@ function probeCandidateAsync(command, argsPrefix, hasUv) {
         timeoutTimer = null
       }
       clearSettleTimer()
-      if (closed) {
+      if (closed && !(isPosix && timedOut)) {
         clearKillTimer()
       }
       resolve(result)
@@ -314,7 +315,7 @@ function probeCandidateAsync(command, argsPrefix, hasUv) {
       timedOut = true
       signalChild(child, 'SIGTERM')
       killTimer = setTimeout(() => {
-        if (!closed) {
+        if (!closed || (isPosix && timedOut)) {
           signalChild(child, 'SIGKILL')
         }
         if (!settled) {
@@ -359,7 +360,9 @@ function probeCandidateAsync(command, argsPrefix, hasUv) {
 
     child.once('close', (exitCode) => {
       closed = true
-      clearKillTimer()
+      if (!timedOut || !isPosix) {
+        clearKillTimer()
+      }
       clearSettleTimer()
       if (timedOut || exitCode !== 0) {
         finish(null)
@@ -433,7 +436,9 @@ async function detectPythonRuntimeAsync() {
   }
 
   const epoch = _cacheEpoch
-  const probePromise = (async () => {
+  /** @type {Promise<PythonRuntimeInfo>} */
+  let probePromise
+  probePromise = (async () => {
     let result = unavailableRuntime()
     const candidates = buildProbeCandidates(overrideKey)
     for (const candidate of candidates) {
@@ -448,12 +453,13 @@ async function detectPythonRuntimeAsync() {
       _cachedRuntime = result
       _cachedOverrideKey = overrideKey
     }
+    return result
+  })().finally(() => {
     if (_inFlightProbe === probePromise) {
       _inFlightProbe = null
       _inFlightOverrideKey = null
     }
-    return result
-  })()
+  })
 
   _inFlightProbe = probePromise
   _inFlightOverrideKey = overrideKey
@@ -597,24 +603,30 @@ function parseTrailingJson(stdout) {
  */
 function signalChild(child, sig) {
   if (child.pid && process.platform === 'win32') {
-    if (sig === 'SIGKILL') {
+    let fallbackCalled = false
+    const directKill = () => {
+      if (fallbackCalled) return
+      fallbackCalled = true
       try {
-        const killer = spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], {
-          stdio: 'ignore',
-          windowsHide: true,
-        })
-        killer.on('error', () => {})
-        killer.unref?.()
+        child.kill(sig)
       } catch {
-        // Fall through to direct child kill
+        // Child already exited
       }
     }
     try {
-      child.kill(sig)
+      const killer = spawn('taskkill', ['/T', '/F', '/PID', String(child.pid)], {
+        stdio: 'ignore',
+        windowsHide: true,
+        shell: false,
+      })
+      killer.once('error', directKill)
+      killer.once('close', directKill)
+      killer.unref?.()
+      return
     } catch {
-      // Child already exited
+      directKill()
+      return
     }
-    return
   }
   if (child.pid && process.platform !== 'win32') {
     try {
@@ -737,8 +749,9 @@ async function runPythonJson(opts) {
         timeoutTimer = null
       }
       clearSettleTimer()
-      // Only cancel SIGKILL escalation once the child has truly closed.
-      if (closed) {
+      // Only cancel SIGKILL escalation once the child has truly closed (and on POSIX,
+      // keep the group SIGKILL timer armed if we timed out so SIGTERM-ignoring grandchildren die).
+      if (closed && !(isPosix && timedOut)) {
         clearKillTimer()
       }
       resolve(payload)
@@ -774,7 +787,7 @@ async function runPythonJson(opts) {
       timedOut = true
       signalChild(child, 'SIGTERM')
       killTimer = setTimeout(() => {
-        if (!closed) {
+        if (!closed || (isPosix && timedOut)) {
           signalChild(child, 'SIGKILL')
         }
         if (!settled) {
@@ -873,7 +886,9 @@ async function runPythonJson(opts) {
 
     child.once('close', (exitCode, signal) => {
       closed = true
-      clearKillTimer()
+      if (!timedOut || !isPosix) {
+        clearKillTimer()
+      }
       clearSettleTimer()
       const stdout = Buffer.concat(stdoutChunks).toString('utf8')
       const stderr = Buffer.concat(stderrChunks).toString('utf8')
