@@ -132,7 +132,12 @@ function parseGoWorkUses(rootDir) {
   if (!text) return []
   const seen = new Set()
   const add = (val) => {
-    const clean = String(val || '').trim().replace(/^["']|["']$/g, '')
+    let clean = String(val || '').trim()
+    if ((clean.startsWith('"') && clean.endsWith('"')) || (clean.startsWith("'") && clean.endsWith("'"))) {
+      clean = clean.slice(1, -1).trim()
+    } else {
+      clean = clean.split(/\s+/)[0]
+    }
     if (clean && !clean.includes('..')) seen.add(clean)
   }
 
@@ -145,8 +150,7 @@ function parseGoWorkUses(rootDir) {
         inUseBlock = false
         continue
       }
-      const token = line.split(/\s+/)[0]
-      add(token)
+      add(line)
       continue
     }
     if (/^use\s*\(\s*$/.test(line)) {
@@ -157,9 +161,9 @@ function parseGoWorkUses(rootDir) {
       const rest = line.slice(3).trim()
       if (rest.startsWith('(') && rest.endsWith(')')) {
         const inner = rest.slice(1, -1).trim()
-        if (inner) add(inner.split(/\s+/)[0])
+        if (inner) add(inner)
       } else if (!rest.startsWith('(')) {
-        add(rest.split(/\s+/)[0])
+        add(rest)
       }
     }
   }

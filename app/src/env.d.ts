@@ -95,6 +95,14 @@ interface ProjectConfig {
     deny: string[]
     allow: string[]
   }
+  toolchain?: {
+    test: string | null
+    lint: string | null
+    format: string | null
+    typecheck: string | null
+    build: string | null
+  }
+  lsp?: Record<string, { command: string; args: string[] }>
   ignorePatterns: string[]
   redactPatterns?: string[]
   routingRules?: Array<{ match: string; model: string }>

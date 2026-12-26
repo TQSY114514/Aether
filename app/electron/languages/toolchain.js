@@ -121,7 +121,41 @@ function detectPackageManagerForPack(rootDir, pack) {
   for (const [fileName, manager] of Object.entries(lockfiles)) {
     if (existsFile(path.join(rootDir, fileName))) return manager
   }
-  if (pack.id === 'node') return 'npm'
+  // In pnpm/yarn/bun monorepos, member directories inherit the workspace root lockfile
+  // ONLY when the ancestor actually declares a workspace (prevents inheriting stray lockfiles).
+  if (pack.id === 'node') {
+    let cur = path.dirname(path.resolve(rootDir))
+    for (let i = 0; i < 4; i++) {
+      let isWsRoot = existsFile(path.join(cur, 'pnpm-workspace.yaml'))
+      if (!isWsRoot) {
+        const parentPkg = readPackageJson(cur)
+        isWsRoot = Boolean(parentPkg && parentPkg.workspaces)
+      }
+      if (isWsRoot) {
+        for (const [fileName, manager] of Object.entries(lockfiles)) {
+          if (existsFile(path.join(cur, fileName))) return manager
+        }
+      }
+      const parent = path.dirname(cur)
+      if (parent === cur) break
+      cur = parent
+    }
+    return 'npm'
+  }
+  return null
+}
+
+function findCsharpTarget(rootDir) {
+  try {
+    const entries = fs.readdirSync(rootDir, { withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => e.name)
+    const slns = entries.filter((n) => n.toLowerCase().endsWith('.sln'))
+    const csprojs = entries.filter((n) => n.toLowerCase().endsWith('.csproj'))
+    if (slns.length > 0 && csprojs.length > 0) return slns[0]
+    if (slns.length === 1) return slns[0]
+    if (csprojs.length === 1) return csprojs[0]
+  } catch {}
   return null
 }
 
@@ -151,8 +185,16 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
   const hasGoMod = pack.id === 'go' && existsFile(path.join(rootDir, 'go.mod'))
   const hasGoWorkOnly = pack.id === 'go' && !hasGoMod && existsFile(path.join(rootDir, 'go.work'))
 
+  const hasGradleWrapper = pack.id === 'java' && (
+    existsFile(path.join(rootDir, 'gradlew')) ||
+    existsFile(path.join(rootDir, 'gradlew.bat'))
+  )
+  const csharpTarget = pack.id === 'csharp' ? findCsharpTarget(rootDir) : null
+
+  const rawOut = []
   for (const cmd of ordered) {
     if (pack.id === 'node' && !isNodeScriptPresent(cmd, pkg, { hasBunLock })) continue
+    if (pack.id === 'node' && cmd === 'bun test' && !hasBunLock && packageManager !== 'bun') continue
     if (pack.id === 'node' && cmd.includes('tsc --noEmit') && !hasTsConfigOrDep) continue
     if (pack.id === 'php') {
       const compScript = cmd.match(/^composer\s+(test|lint)$/)
@@ -164,7 +206,7 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
     if (pack.id === 'go' && hasGoWorkOnly && cmd.includes('./...')) continue
     if (pack.id === 'java') {
       // On Windows, skip `./gradlew` if wrapper script doesn't exist.
-      if (cmd.startsWith('./gradlew') && !existsFile(path.join(rootDir, 'gradlew')) && !existsFile(path.join(rootDir, 'gradlew.bat'))) {
+      if (cmd.startsWith('./gradlew') && !hasGradleWrapper) {
         continue
       }
       if (cmd.startsWith('mvn ') && !existsFile(path.join(rootDir, 'pom.xml'))) continue
@@ -182,9 +224,19 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
         continue
       }
     }
-    out.push(cmd)
+    if (pack.id === 'csharp' && csharpTarget && /^dotnet\s+(?:test|build)\b/.test(cmd) && !cmd.includes(csharpTarget)) {
+      rawOut.push(`${cmd} ${csharpTarget}`)
+    } else {
+      rawOut.push(cmd)
+    }
   }
-  return out
+  // Prefer checked-in Gradle wrapper over global `gradle` when present.
+  if (pack.id === 'java' && hasGradleWrapper) {
+    const wrappers = rawOut.filter((c) => c.startsWith('./gradlew'))
+    const rest = rawOut.filter((c) => !c.startsWith('./gradlew'))
+    return [...rest.filter((c) => !c.startsWith('gradle ')), ...wrappers, ...rest.filter((c) => c.startsWith('gradle '))]
+  }
+  return rawOut
 }
 
 /**

@@ -520,7 +520,7 @@ describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented
       expect(escaped.ok).toBe(false)
       expect(escaped.error).toContain('outside workspace')
 
-      const dockerRefused = JSON.parse(await pyTool.run({ code: 'print(1)' }, { db: dockerDb }))
+      const dockerRefused = JSON.parse(await pyTool.run({ code: 'print(1)' }, { db: dockerDb, agentMode: 'auto' }))
       expect(dockerRefused.ok).toBe(false)
       expect(dockerRefused.error).toMatch(/docker/i)
     } finally {
@@ -547,6 +547,28 @@ describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented
     writeFile(phpMake, 'Makefile', 'test:\n\tphpunit\n')
     writeFile(phpMake, 'src/App.php', '<?php\n')
     expect(detect.detectWorkspaceLanguages(phpMake).languages[0]?.id).toBe('php')
+
+    // Round-2 Greptile fixes: pnpm member lockfile inheritance, gradlew preference, C# sln target, go.work quoted spaces.
+    const pnpmMono = makeTempDir()
+    writeFile(pnpmMono, 'pnpm-lock.yaml', '')
+    writeFile(pnpmMono, 'pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n')
+    writeFile(pnpmMono, 'apps/web/package.json', JSON.stringify({ name: 'web', scripts: { test: 'vitest' } }))
+    expect(toolchain.resolveToolchain(path.join(pnpmMono, 'apps', 'web'), { language: 'node' }).test).toBe('pnpm test')
+
+    const gradleWrap = makeTempDir()
+    writeFile(gradleWrap, 'settings.gradle', 'rootProject.name = "w"\n')
+    writeFile(gradleWrap, 'gradlew', '#!/bin/sh\n')
+    expect(toolchain.resolveToolchain(gradleWrap, { language: 'java' }).test).toBe('./gradlew test')
+
+    const csBoth = makeTempDir()
+    writeFile(csBoth, 'App.sln', '')
+    writeFile(csBoth, 'App.csproj', '<Project></Project>')
+    expect(toolchain.resolveToolchain(csBoth, { language: 'csharp' }).test).toBe('dotnet test App.sln')
+
+    const goSpaces = makeTempDir()
+    writeFile(goSpaces, 'go.work', 'go 1.22\nuse (\n  "./svc one"\n)\n')
+    writeFile(goSpaces, 'svc one/go.mod', 'module ex/one\n')
+    expect(detect.detectWorkspaceLanguages(goSpaces).subprojects.map((s) => s.relRoot)).toContain('svc one')
   })
 })
 

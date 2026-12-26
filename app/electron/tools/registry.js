@@ -885,13 +885,14 @@ const TOOLS = [
             missingLangs.push(lang)
             continue
           }
-          const r = await lsp.searchWorkspace(dir, name, { language: lang, timeoutMs: Math.max(500, deadline - Date.now()) })
+          const r = await lsp.searchWorkspace(dir, name, { language: lang })
           if (!Array.isArray(r) || r.length === 0) {
             missingLangs.push(lang)
             continue
           }
           for (const item of r) {
-            const key = `${item.file || item.uri || ''}:${item.line || ''}:${item.name || ''}`
+            const absNorm = item.file ? path.resolve(dir, item.file).replace(/\\/g, '/').toLowerCase() : String(item.uri || '').toLowerCase()
+            const key = `${absNorm}:${item.line || ''}:${item.name || ''}`
             if (seenHit.has(key)) continue
             seenHit.add(key)
             lspHits.push(item)
@@ -904,13 +905,18 @@ const TOOLS = [
           const files = await globFiles('**/*', { cwd: cwd || undefined, absolute: true, nodir: true })
           const regexHits = []
           outerMix: for (const f of files.slice(0, 2000)) {
-            const fl = lsp.extToLanguage(f)
+            const rawLang = lsp.extToLanguage(f)
+            const fl = rawLang === 'c' ? 'cpp' : rawLang
             if (fl && !missingLangs.includes(fl)) continue
             try {
               const text = fs.readFileSync(f, 'utf-8')
               const lines = text.split('\n')
               for (let i = 0; i < lines.length; i++) {
                 if (reFallback.test(lines[i])) {
+                  const absNorm = path.resolve(f).replace(/\\/g, '/').toLowerCase()
+                  const hitKey = `${absNorm}:${i + 1}:${name}`
+                  if (seenHit.has(hitKey)) continue
+                  seenHit.add(hitKey)
                   regexHits.push({ file: path.relative(cwd || path.dirname(f), f), line: i + 1, name, snippet: lines[i].trim().slice(0, 200), source: 'regex' })
                   if (regexHits.length >= 25) break outerMix
                 }
@@ -2605,8 +2611,9 @@ TOOLS.push(
         if (!featureFlags.isEnabled(ctx?.db, 'bridge.python')) {
           return JSON.stringify({ ok: false, error: 'bridge.python feature flag is disabled' })
         }
-        if (featureFlags.isEnabled(ctx?.db, 'exec.docker.defaultForAuto')) {
-          return JSON.stringify({ ok: false, error: 'python_exec refuses local execution while exec.docker.defaultForAuto is enabled' })
+        const rawMode = String(ctx?.agentMode || 'act').toLowerCase()
+        if ((rawMode === 'auto' || rawMode === 'act') && featureFlags.isEnabled(ctx?.db, 'exec.docker.defaultForAuto')) {
+          return JSON.stringify({ ok: false, error: 'python_exec refuses local execution while Docker backend is selected for auto mode' })
         }
       } catch {
         return JSON.stringify({ ok: false, error: 'bridge.python feature flag is unavailable' })

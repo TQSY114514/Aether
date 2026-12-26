@@ -305,7 +305,7 @@ async function startGateway(opts = {}) {
 
   let stopped = false
   const stop = () => new Promise((resolve) => {
-    if (stopped || child.exitCode !== null || child.killed) {
+    if (stopped || child.exitCode !== null || child.signalCode !== null || child.killed) {
       stopped = true
       resolve()
       return
@@ -347,7 +347,7 @@ async function startGateway(opts = {}) {
     broadcast: (event, timeoutMs) => broadcastEvent(url, event, authToken, timeoutMs),
     stop,
   }
-  _handleState.set(handle, () => child.exitCode === null && !child.killed && !stopped)
+  _handleState.set(handle, () => child.exitCode === null && child.signalCode === null && !child.killed && !stopped)
   return handle
 }
 
