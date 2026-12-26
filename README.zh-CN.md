@@ -252,8 +252,8 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 
 ### 上下文、记忆与安全机制
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — 上下文分块压缩算法（`compaction.js`）、工具调用损坏自愈（`toolCallRepair.js`）、只读工具结果缓存（`toolCache.js`）、语义死循环哈希检测（`toolResultHash.js`）及工具输出脱敏截断中间件（`toolResultMiddleware.js`）。
-- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算控制与优雅收尾机制（`iterationBudget.js`）、SQLite + FTS5 长期记忆（`autoMemory.js`）、本地实体关系图谱（`knowledgeGraph.js`）、长对话轨迹压缩（`trajectory.js`）、长效技能习得（`habitLearner.js`），以及 **v1.0.0（"The Olympus Release"）** Prompt Cache 遥测与 5 分钟保活倒计时、`cache_write_tokens` 字段对齐及终端与 `pythonBridge.js` 的敏感环境变量剥离。
-- **[AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo)** — 吸收记忆出处溯源思路，在 `memoryProjector.js` 落地 `[source: session:<id>; added: YYYY-MM-DD]` 无损往返标注。
+- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算控制与优雅收尾机制（`iterationBudget.js`）、SQLite + FTS5 长期记忆（`autoMemory.js`）、本地实体关系图谱（`knowledgeGraph.js`）、长对话轨迹压缩（`trajectory.js`）、长效技能习得（`habitLearner.js`），以及 **v1.0.0（"The Olympus Release"）** Prompt Cache 遥测与 5 分钟缓存预热窗口倒计时（本地估算，不发送保活请求）、`cache_write_tokens` 字段对齐及终端与 `pythonBridge.js` 的敏感环境变量剥离。
+- **[AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo)** — 吸收记忆出处溯源思路，在 `memoryProjector.js` 落地 `[source: session:<id>; added: YYYY-MM-DD]` 来源出处标注（重新导入时自动剥离后缀）。
 - **[Wish](https://github.com/WindustH/wish-core) (WindustH)** — Prompt Cache 零损耗的按需 CLI 桥接架构、Windows Win32 Job Object 内核级进程树沙箱治理与基于 Fetch 的高韧性流状态机。
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — 本地网关回环绑定与 HTTP Host 头安全校验实践（QVD-2026-57410 防御参考）、悬停滚动条、侧边栏工程密度、工作区面板组织及 README 徽章视觉规范。
 - **[Open Math Harness](https://github.com/openmathmodel/open-math-harness) (SAIR Foundation)** — 微内核架构不变量守卫与无头隔离规范（借鉴 `architecture.rs` 静态分析思想落地 `check-architecture.js` 5 重架构门禁与无头模式下 `database.js` Electron 依赖解耦）。

@@ -77,7 +77,7 @@ aether --mode rpc
 
 ### ソースコードから実行
 
-```bash
+```powershell
 git clone https://github.com/TQSY114514/Aether.git
 cd Aether
 .\start.bat      # PowerShell（git HEAD 変更時にフロントエンドを自動再ビルド、--build で強制）
@@ -125,8 +125,8 @@ Aether の設計とコードベースは、以下のオープンソースプロ�
 
 ### コンテキスト・メモリ・安全機構
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — コンテキスト圧縮アルゴリズム（`compaction.js`）、不正なツール呼び出し自動修復（`toolCallRepair.js`）、読み取り専用ツールキャッシュ（`toolCache.js`）、意味的無限ループハッシュ検知（`toolResultHash.js`）、およびツール結果サニタイズミドルウェア（`toolResultMiddleware.js`）。
-- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 反復バジェット制御とグレースフル終了（`iterationBudget.js`）、SQLite + FTS5 長期メモリ（`autoMemory.js`）、エンティティ関係知識グラフ（`knowledgeGraph.js`）、対話軌跡圧縮（`trajectory.js`）、長期スキル習得（`habitLearner.js`）、および **v1.0.0（"The Olympus Release"）** の Prompt Cache テレメトリ・5 分キープアライブカウントダウン、`cache_write_tokens` 整合、ターミナル・`pythonBridge.js` における機密環境変数除去。
-- **[AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo)** — メモリ出典メタデータに着想を得た `[source: session:<id>; added: YYYY-MM-DD]` の可逆ラウンドトリップ注釈（`memoryProjector.js`）。
+- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 反復バジェット制御とグレースフル終了（`iterationBudget.js`）、SQLite + FTS5 長期メモリ（`autoMemory.js`）、エンティティ関係知識グラフ（`knowledgeGraph.js`）、対話軌跡圧縮（`trajectory.js`）、長期スキル習得（`habitLearner.js`）、および **v1.0.0（"The Olympus Release"）** の Prompt Cache テレメトリ・5 分キャッシュウォームウィンドウカウントダウン（ローカル推定、キープアライブ通信なし）、`cache_write_tokens` 整合、ターミナル・`pythonBridge.js` における機密環境変数除去。
+- **[AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo)** — メモリ出典メタデータに着想を得た `[source: session:<id>; added: YYYY-MM-DD]` の出典注釈（再インポート時に自動除去、`memoryProjector.js`）。
 - **[Wish](https://github.com/WindustH/wish-core) (WindustH)** — プロンプトキャッシュを保護するオンデマンド CLI ブリッジ、Windows Win32 Job Object によるカーネルレベルのプロセスツリー統治、および Fetch ベースの高耐障害性ストリーム状態マシン。
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — ローカルゲートウェイのループバックバインドおよび HTTP Host ヘッダー検証による DNS Rebinding 防御（QVD-2026-57410 防御実践）、ホバースクロールバー、サイドバー密度、ワークスペースパネル構成、およびバッジ行の視覚規約。
 - **[Open Math Harness](https://github.com/openmathmodel/open-math-harness) (SAIR Foundation)** — マイクロカーネルアーキテクチャ不変条件とヘッドレス隔離（`architecture.rs` の静的解析に着想を得た 5 重の `check-architecture.js` ゲート、および `database.js` の Electron 依存分離）。
