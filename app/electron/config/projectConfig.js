@@ -139,6 +139,29 @@ function normalizeToolchain(raw) {
   return out
 }
 
+function normalizeLspOverrides(raw) {
+  /** @type {Record<string, { command: string, args: string[] }>} */
+  const out = {}
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  let count = 0
+  for (const [lang, entry] of Object.entries(raw)) {
+    if (count >= 16) break
+    const key = String(lang || '').trim().toLowerCase()
+    if (!key || !/^[a-z0-9_-]{1,24}$/.test(key)) continue
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) continue
+    const cmd = typeof entry.command === 'string' ? entry.command.trim() : ''
+    if (!cmd || cmd.length > 256 || /[\r\n\0]/.test(cmd)) continue
+    const args = Array.isArray(entry.args)
+      ? entry.args
+          .filter((a) => typeof a === 'string' && a.length <= 256 && !/[\r\n\0]/.test(a))
+          .slice(0, 16)
+      : []
+    out[key] = { command: cmd, args }
+    count++
+  }
+  return out
+}
+
 function normalizeConfig(raw = {}) {
   const tools = raw.tools || {}
   const routingRules = Array.isArray(raw.routingRules)
@@ -157,6 +180,7 @@ function normalizeConfig(raw = {}) {
       allow: Array.isArray(tools.allow) ? tools.allow.map(String) : [],
     },
     toolchain: normalizeToolchain(raw.toolchain),
+    lsp: normalizeLspOverrides(raw.lsp),
     ignorePatterns: Array.isArray(raw.ignorePatterns) ? raw.ignorePatterns.map(String) : [],
     redactPatterns: Array.isArray(raw.redactPatterns) ? raw.redactPatterns.map(String).filter(Boolean).slice(0, 32) : [],
     routingRules,

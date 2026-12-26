@@ -33,8 +33,9 @@ const TOOL_AXIS = {
   inspect_app_bundle: AXES.FILESYSTEM, extract_asar: AXES.FILESYSTEM, audit_agent_bundle: AXES.FILESYSTEM, extract_asar: AXES.FILESYSTEM, audit_agent_bundle: AXES.FILESYSTEM,
   // shell: 命令执行
   run_command: AXES.SHELL, debug_loop: AXES.SHELL, test_first: AXES.SHELL,
+  python_exec: AXES.SHELL, wasm_plugin_run: AXES.SHELL,
   // network: 网络访问
-  web_search: AXES.NETWORK, web_fetch: AXES.NETWORK, web_visualize: AXES.NETWORK, agent_browser: AXES.NETWORK, gateway: AXES.NETWORK,
+  web_search: AXES.NETWORK, web_fetch: AXES.NETWORK, web_visualize: AXES.NETWORK, agent_browser: AXES.NETWORK, gateway: AXES.NETWORK, gateway_sidecar: AXES.NETWORK,
   github_pr_create: AXES.NETWORK, github_pr_list: AXES.NETWORK, github_pr_merge: AXES.NETWORK,
   github_pr_review: AXES.NETWORK, github_issue_create: AXES.NETWORK, github_issue_list: AXES.NETWORK,
   github_release_create: AXES.NETWORK, github_actions_status: AXES.NETWORK,
