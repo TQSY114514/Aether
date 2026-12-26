@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { useUI } from '@/components/ui/feedback'
+import { usePresence } from '@/utils/usePresence'
 import {
   History,
   X,
@@ -76,21 +77,32 @@ export default function CheckpointTimelineDrawer() {
   const currentSessionRef = useRef(currentSessionId)
   currentSessionRef.current = currentSessionId
 
+  const openRef = useRef(open)
+  useEffect(() => { openRef.current = open }, [open])
+  const lastLoadedSidRef = useRef<number | null>(null)
+  const { mounted, state } = usePresence(open, 160)
+
   const loadCheckpoints = useCallback(async () => {
     const sid = currentSessionId
     if (!sid) {
+      lastLoadedSidRef.current = null
       setCheckpoints([])
+      setLoading(false)
       return
     }
+    if (lastLoadedSidRef.current !== sid) {
+      setCheckpoints([])
+    }
+    lastLoadedSidRef.current = sid
     setLoading(true)
     try {
       const list = await window.electronAPI.agentCheckpoint.list({ sessionId: sid })
-      if (currentSessionRef.current !== sid) return
+      if (currentSessionRef.current !== sid || !openRef.current) return
       // Sort newest first
       const sorted = (list || []).slice().sort((a: any, b: any) => b.id - a.id)
       setCheckpoints(sorted)
     } catch {
-      if (currentSessionRef.current === sid) {
+      if (currentSessionRef.current === sid && openRef.current) {
         setCheckpoints([])
       }
     } finally {
@@ -102,11 +114,17 @@ export default function CheckpointTimelineDrawer() {
 
   useEffect(() => {
     if (open) {
-      loadCheckpoints()
-    } else {
-      setCheckpoints([])
+      void loadCheckpoints()
     }
   }, [open, currentSessionId, loadCheckpoints])
+
+  useEffect(() => {
+    if (!open && !mounted) {
+      lastLoadedSidRef.current = null
+      setCheckpoints([])
+      setLoading(false)
+    }
+  }, [open, mounted])
 
   useEffect(() => {
     if (!open) return
@@ -186,14 +204,16 @@ export default function CheckpointTimelineDrawer() {
     })
   }, [checkpoints, search])
 
-  if (!open) return null
+  if (!mounted) return null
 
   return (
     <aside
       role="dialog"
       aria-modal="true"
       aria-label={t('checkpoints.title', '检查点时光机')}
-      className="fixed top-0 bottom-0 end-0 w-[380px] z-[110] flex flex-col animate-blur-fade shadow-2xl"
+      data-state={state}
+      inert={state === 'exiting'}
+      className="presence-drawer-right fixed top-0 bottom-0 end-0 w-[380px] z-[110] flex flex-col shadow-2xl"
       style={{
         backgroundColor: 'var(--bg-primary)',
         borderInlineStart: '1px solid var(--border)',

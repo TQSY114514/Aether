@@ -917,6 +917,149 @@ pre.code-block.mc-copy-sweep::after {
   animation: mcCopySweep 560ms var(--ease-out) both;
 }
 
+/* Pause ambient shimmer when window is unfocused (Alma m1_shimmer d1Active) */
+[data-window-blurred="true"] .thinking-shimmer {
+  animation-play-state: paused;
+}
+
+/* Magpie-inspired navlamp pointer-tracking ink highlight on inactive sidebar rows */
+.sidebar-row-torch {
+  position: relative;
+  overflow: hidden;
+}
+.sidebar-row-torch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background-image: radial-gradient(72px 120px at var(--lx, 50%) 50%, color-mix(in srgb, var(--accent) 10%, transparent), transparent 72%);
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-row-torch:hover::before {
+    opacity: 1;
+  }
+}
+
+/* Alma sidebar_motion scroll-edge fades (24px top/bottom soft mask when scrollable) */
+.sidebar-edge-fade[data-top="true"][data-bottom="false"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 24px);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 24px);
+}
+.sidebar-edge-fade[data-top="false"][data-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent 100%);
+}
+.sidebar-edge-fade[data-top="true"][data-bottom="true"] {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0px, #000 24px, #000 calc(100% - 24px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0px, #000 24px, #000 calc(100% - 24px), transparent 100%);
+}
+
+/* Apple-style Spatial Depth Stage for low-frequency modals/drawers (desktop restrained 0.988x, GPU-only) */
+.spatial-stage {
+  transform-origin: center center;
+  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+}
+.spatial-stage[data-recessed="true"] {
+  transform: scale(0.988);
+  opacity: 0.88;
+  overflow: hidden;
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer);
+}
+
+/* Asymmetric Presence transitions (Alma motion.go: enter --dur-base/--dur-panel, exit --dur-fast, interruptible) */
+.presence-backdrop {
+  opacity: 0;
+  transition: opacity var(--dur-fast) var(--ease-out);
+}
+.presence-backdrop[data-state="open"] {
+  opacity: 1;
+  transition: opacity var(--dur-base) var(--ease-out);
+}
+.presence-backdrop[data-state="exiting"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.presence-dialog {
+  opacity: 0;
+  transform: translateY(6px) scale(0.95);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
+}
+.presence-dialog[data-state="open"] {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
+}
+.presence-dialog[data-state="exiting"] {
+  opacity: 0;
+  transform: translateY(4px) scale(0.97);
+  pointer-events: none;
+}
+
+.presence-drawer-right {
+  opacity: 0;
+  transform: translateX(100%);
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+[dir="rtl"] .presence-drawer-right {
+  transform: translateX(-100%);
+}
+.presence-drawer-right[data-state="open"],
+[dir="rtl"] .presence-drawer-right[data-state="open"] {
+  opacity: 1;
+  transform: translateX(0);
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-base) var(--ease-out);
+}
+.presence-drawer-right[data-state="exiting"] {
+  opacity: 0;
+  transform: translateX(100%);
+  pointer-events: none;
+}
+[dir="rtl"] .presence-drawer-right[data-state="exiting"] {
+  transform: translateX(-100%);
+}
+
+/* 0.3x Parallax Drill-In / Return (Overview/List <-> SubagentDetailView) */
+.parallax-base {
+  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
+}
+.parallax-base[data-covered="true"] {
+  transform: translateX(-12px);
+  opacity: 0.72;
+  pointer-events: none;
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer);
+}
+
+.parallax-detail {
+  opacity: 0;
+  transform: translateX(14%);
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+.parallax-detail[data-open="true"] {
+  opacity: 1;
+  transform: translateX(0);
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-base) var(--ease-out);
+}
+.parallax-detail[data-open="false"] {
+  opacity: 0;
+  transform: translateX(14%);
+  pointer-events: none;
+}
+
+/* Shared segmented indicator thumb (RTL-aware logical direction) */
+.seg-thumb {
+  transform: translateX(0%);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.seg-thumb[data-pos="1"] {
+  transform: translateX(100%);
+}
+[dir="rtl"] .seg-thumb[data-pos="1"] {
+  transform: translateX(-100%);
+}
+
 /* Accessibility: prefers-reduced-motion fallback */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
@@ -935,6 +1078,19 @@ pre.code-block.mc-copy-sweep::after {
     opacity: 0 !important;
   }
   pre.code-block .code-copy:active {
+    transform: none !important;
+  }
+  .sidebar-row-torch::before {
+    display: none !important;
+  }
+  .spatial-stage[data-recessed="true"] {
+    transform: none !important;
+    border-radius: 0 !important;
+  }
+  .parallax-base[data-covered="true"],
+  .parallax-detail,
+  .presence-dialog,
+  .presence-drawer-right {
     transform: none !important;
   }
 }

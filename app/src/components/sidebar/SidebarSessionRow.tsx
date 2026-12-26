@@ -118,12 +118,16 @@ function SidebarSessionRow({
           handleActivate()
         }
       }}
+      onPointerMove={!selectionMode && !isActive ? (e) => {
+        const rect = e.currentTarget.getBoundingClientRect()
+        e.currentTarget.style.setProperty('--lx', `${Math.round(e.clientX - rect.left)}px`)
+      } : undefined}
       className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] cursor-pointer text-sm mb-px session-item-interactive motion-reduce:transition-none outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
         selectionMode && isSelected
           ? 'border border-[var(--accent)] bg-[var(--content-bg)]'
           : isActive
             ? 'border border-[var(--border)] bg-[var(--elevated-bg,var(--content-bg))]'
-            : 'border border-transparent hover:bg-[var(--content-bg)]/60 active:bg-[var(--content-bg)]'
+            : 'sidebar-row-torch border border-transparent hover:bg-[var(--content-bg)]/60 active:bg-[var(--content-bg)]'
       } ${isArchived && !isActive ? 'opacity-75 hover:opacity-100' : ''}`}
       style={
         !selectionMode && isActive
