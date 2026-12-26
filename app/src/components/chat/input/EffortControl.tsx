@@ -18,6 +18,7 @@ export interface EffortControlProps {
   onLevelChange: (v: EffortLevel) => void
   isBinary?: boolean
   compact?: boolean
+  unsupported?: boolean
 }
 
 export default function EffortControl({
@@ -27,6 +28,7 @@ export default function EffortControl({
   onLevelChange,
   isBinary = false,
   compact = false,
+  unsupported = false,
 }: EffortControlProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
@@ -47,6 +49,7 @@ export default function EffortControl({
   const fill = (idx / (EFFORT_LEVELS.length - 1)) * 100
 
   if (compact) {
+    if (unsupported) return null
     if (isBinary) {
       return (
         <button
@@ -68,72 +71,73 @@ export default function EffortControl({
       )
     }
 
-    const curTokens = thinkingEnabled ? EFFORT_LEVELS[idx]?.tokens || '8k' : t('thinking.off', 'Off')
+    const curLabel = thinkingEnabled ? t(EFFORT_LEVELS[idx]?.labelKey || 'effort.medium') : t('thinking.off', 'Off')
     return (
       <div ref={dropdownRef} className="relative inline-block">
         <button
           type="button"
           onClick={() => setDropdownOpen(!dropdownOpen)}
-          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           title={t('effort.tooltip')}
           aria-label={t('effort.tooltip')}
+          aria-expanded={dropdownOpen}
         >
           <Brain
             size={11.5}
             className="shrink-0"
             style={{ color: thinkingEnabled ? 'var(--accent)' : 'var(--text-muted)' }}
           />
-          <span className="font-mono text-[10.5px] tabular-nums" style={{ color: thinkingEnabled ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
-            {curTokens}
+          <span className="text-[10.5px] whitespace-nowrap" style={{ color: thinkingEnabled ? 'var(--text-secondary)' : 'var(--text-muted)' }}>
+            {curLabel}
           </span>
           <ChevronDown size={10} className="text-[var(--text-muted)] shrink-0 opacity-60" />
         </button>
 
         {dropdownOpen && (
           <div
-            className="absolute bottom-full left-0 mb-1 w-48 rounded-lg border shadow-lg p-2 z-50 animate-spring-up space-y-2 text-xs"
+            className="absolute bottom-full left-0 mb-1 w-48 rounded-lg border shadow-lg p-1.5 z-50 animate-spring-up space-y-0.5 text-xs"
             style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
           >
-            <div className="flex items-center justify-between border-b pb-1" style={{ borderColor: 'var(--border)' }}>
-              <span className="text-[10px] font-semibold text-[var(--text-muted)]">
-                {t('quickdeck.thinking_depth', '思考深度 (Thinking)')}
-              </span>
-              <button
-                type="button"
-                onClick={() => onToggleThinking(!thinkingEnabled)}
-                className="text-[10px] px-1.5 py-0.5 rounded font-medium"
-                style={{
-                  backgroundColor: thinkingEnabled ? 'var(--accent)' : 'var(--border)',
-                  color: thinkingEnabled ? '#fff' : 'var(--text-muted)',
-                }}
-              >
-                {thinkingEnabled ? t('thinking.on', '开启') : t('thinking.off', '关闭')}
-              </button>
+            <div className="px-1.5 py-1 text-[10px] font-semibold border-b mb-1" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+              {t('quickdeck.thinking_depth', '思考深度 (Thinking)')}
             </div>
 
-            <div className="space-y-1" style={{ opacity: thinkingEnabled ? 1 : 0.5 }}>
-              {EFFORT_LEVELS.map((lvl) => {
-                const isCur = currentLevel === lvl.value
-                return (
-                  <button
-                    key={lvl.value}
-                    type="button"
-                    disabled={!thinkingEnabled}
-                    onClick={() => {
-                      onLevelChange(lvl.value)
-                      setDropdownOpen(false)
-                    }}
-                    className="w-full flex items-center justify-between p-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)]"
-                    style={isCur ? { backgroundColor: 'var(--content-bg)' } : {}}
-                  >
-                    <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
-                      {t(lvl.labelKey)}
-                    </span>
-                    <span className="font-mono text-[10px] text-[var(--text-muted)]">{lvl.tokens}</span>
-                  </button>
-                )
-              })}
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                onToggleThinking(false)
+                setDropdownOpen(false)
+              }}
+              className="w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] cursor-pointer"
+              style={!thinkingEnabled ? { backgroundColor: 'var(--content-bg)' } : {}}
+            >
+              <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                {t('thinking.off', 'Off')}
+              </span>
+              <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>0</span>
+            </button>
+
+            {EFFORT_LEVELS.map((lvl) => {
+              const isCur = thinkingEnabled && currentLevel === lvl.value
+              return (
+                <button
+                  key={lvl.value}
+                  type="button"
+                  onClick={() => {
+                    onToggleThinking(true)
+                    onLevelChange(lvl.value)
+                    setDropdownOpen(false)
+                  }}
+                  className="w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] cursor-pointer"
+                  style={isCur ? { backgroundColor: 'var(--content-bg)' } : {}}
+                >
+                  <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
+                    {t(lvl.labelKey)}
+                  </span>
+                  <span className="font-mono text-[10px] tabular-nums" style={{ color: 'var(--text-muted)' }}>{lvl.tokens}</span>
+                </button>
+              )
+            })}
           </div>
         )}
       </div>

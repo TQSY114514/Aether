@@ -1044,15 +1044,15 @@ Reply in this format:
       }
 
       // Semantic loop detection (OpenClaw-inspired): detects repeated reasoning patterns,
-      // not just identical tool calls.
+      // not just identical tool calls. Defer warning system messages until after every
+      // role:'tool' result for this round is pushed to keep tool_calls adjacency valid
+      // for DeepSeek/OpenAI APIs (prevents HTTP 400 insufficient tool messages).
+      const pendingLoopWarnings = []
       const toolNames = msg.tool_calls.map(tc => (tc.function||{}).name)
       const respText = msg.content || ''
       const semanticResult = semanticLoopDetector.processRound(respText, toolNames)
       if (semanticResult.action === 'warn') {
-        // Inject strategy change prompt to force the model out of the rut.
-        try {
-          convo.push({ role: 'system', content: `[⚠ Repeated reasoning detected (similarity: ${semanticResult.score.toFixed(2)}). Try a completely different approach — read different files, use a different tool, or summarize what you've learned so far.]` })
-        } catch {}
+        pendingLoopWarnings.push({ role: 'system', content: `[⚠ Repeated reasoning detected (similarity: ${semanticResult.score.toFixed(2)}). Try a completely different approach — read different files, use a different tool, or summarize what you've learned so far.]` })
       }
       if (semanticResult.action === 'break') {
         convo.pop()
@@ -1397,7 +1397,7 @@ Reply ONLY with JSON:
             // below (both carry the same name). Blocked / validation-failed tools
             // (entry.error already set) are NOT emitted here — they're reported
             // later in the allExecuted loop.
-            try { onToolCall?.({ name: fn.name, args, result: null, error: null, risk: tool.risk, latencyMs: null, startedAt: Date.now() }) } catch {}
+            try { onToolCall?.({ name: fn.name, args, result: null, error: null, risk: tool.risk, latencyMs: null, startedAt: Date.now(), depth }) } catch {}
             const t0 = Date.now()
             let r
             const currentArgsHash = hashToolArgs(fn.name, args)
@@ -1559,7 +1559,7 @@ Reply ONLY with JSON:
         if (isPlan && planStep) {
           try { onPlanStep?.({ step: depth, depth, remaining: budget.remaining, assistantText: planStep, kind: 'observe' }) } catch {}
         } else {
-          try { onToolCall?.(entry) } catch {}
+          try { onToolCall?.({ ...entry, depth }) } catch {}
           // Event stream: tool end
           eventStream.toolEnd({ sessionId, name: entry.name, args: entry.args, result: entry.result, error: entry.error, latencyMs: entry.latencyMs, depth })
           // Audit trail: 记录所有非 plan 工具调用——阶段感知路由从这条轨迹
@@ -1626,8 +1626,7 @@ Reply ONLY with JSON:
             }
             if (verdict.action === 'warn' && loopWarnedKey !== aHash + ':' + rHash) {
               loopWarnedKey = aHash + ':' + rHash
-              // 与 semanticLoopDetector 同姿势：中段 system 提示（本文件既有约定）。
-              convo.push({ role: 'system', content: `[⚠ Repeated tool call detected: same arguments and identical results ${verdict.streak} times in a row. Change your approach — different tool, different arguments — or stop.]` })
+              pendingLoopWarnings.push({ role: 'system', content: `[⚠ Repeated tool call detected: same arguments and identical results ${verdict.streak} times in a row. Change your approach — different tool, different arguments — or stop.]` })
             }
           } catch {}
         }
@@ -1636,6 +1635,12 @@ Reply ONLY with JSON:
           : (typeof rawContent === 'string' ? rawContent.length : String(rawContent ?? '').length)
         totalChars += rawContentSize
         convo.push({ role: 'tool', tool_call_id: tc.id, content: rawContent })
+      }
+
+      // Flush deferred loop warnings ONLY after every role:'tool' response for this
+      // assistant(tool_calls) turn has been appended, preserving strict API adjacency.
+      if (pendingLoopWarnings.length > 0) {
+        for (const w of pendingLoopWarnings) convo.push(w)
       }
 
       // loopGuard 阻塞的统一处理点（本轮工具已全部落账，convo 完整）：
