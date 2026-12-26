@@ -22,7 +22,6 @@ export default function StreamingStatusBar({ sessionId }: StreamingStatusBarProp
     <div
       className="flex items-center justify-between gap-2 min-w-0 w-full py-1 px-0.5 mb-1 border-b animate-blur-fade motion-reduce:animate-none"
       style={{ borderColor: 'color-mix(in srgb, var(--border) 50%, transparent)' }}
-      role="status"
     >
       <div className="flex items-center gap-1.5 text-[11px] min-w-0 flex-1" style={{ color: 'var(--text-muted)' }}>
         <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse motion-reduce:animate-none shrink-0" />

@@ -32,6 +32,11 @@ export default function EffortControl({
 }: EffortControlProps) {
   const [dropdownOpen, setDropdownOpen] = useState(false)
   const dropdownRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    if (unsupported && dropdownOpen) setDropdownOpen(false)
+  }, [unsupported, dropdownOpen])
 
   useEffect(() => {
     if (!dropdownOpen) return
@@ -55,7 +60,7 @@ export default function EffortControl({
         <button
           type="button"
           onClick={() => onToggleThinking(!thinkingEnabled)}
-          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           title={t('effort.tooltip')}
           aria-label={t('effort.tooltip')}
         >
@@ -72,9 +77,11 @@ export default function EffortControl({
     }
 
     const curLabel = thinkingEnabled ? t(EFFORT_LEVELS[idx]?.labelKey || 'effort.medium') : t('thinking.off', 'Off')
+    const itemCls = 'w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none cursor-pointer'
     return (
       <div ref={dropdownRef} className="relative inline-block">
         <button
+          ref={triggerRef}
           type="button"
           onClick={() => setDropdownOpen(!dropdownOpen)}
           className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
@@ -95,7 +102,7 @@ export default function EffortControl({
 
         {dropdownOpen && (
           <div
-            className="absolute bottom-full left-0 mb-1 w-48 rounded-lg border shadow-lg p-1.5 z-50 animate-spring-up space-y-0.5 text-xs"
+            className="absolute bottom-full left-0 mb-1 w-48 rounded-lg border shadow-lg p-1.5 z-50 animate-spring-up motion-reduce:animate-none space-y-0.5 text-xs"
             style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
           >
             <div className="px-1.5 py-1 text-[10px] font-semibold border-b mb-1" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
@@ -107,14 +114,14 @@ export default function EffortControl({
               onClick={() => {
                 onToggleThinking(false)
                 setDropdownOpen(false)
+                triggerRef.current?.focus()
               }}
-              className="w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] cursor-pointer"
+              className={itemCls}
               style={!thinkingEnabled ? { backgroundColor: 'var(--content-bg)' } : {}}
             >
               <span className="font-medium" style={{ color: 'var(--text-primary)' }}>
                 {t('thinking.off', 'Off')}
               </span>
-              <span className="font-mono text-[10px]" style={{ color: 'var(--text-muted)' }}>0</span>
             </button>
 
             {EFFORT_LEVELS.map((lvl) => {
@@ -127,8 +134,9 @@ export default function EffortControl({
                     onToggleThinking(true)
                     onLevelChange(lvl.value)
                     setDropdownOpen(false)
+                    triggerRef.current?.focus()
                   }}
-                  className="w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] cursor-pointer"
+                  className={itemCls}
                   style={isCur ? { backgroundColor: 'var(--content-bg)' } : {}}
                 >
                   <span className="font-medium" style={{ color: 'var(--text-primary)' }}>

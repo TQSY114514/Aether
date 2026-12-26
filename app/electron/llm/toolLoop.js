@@ -1036,7 +1036,7 @@ Reply in this format:
         if (!tryShrinkRetry('重复工具调用循环')) {
           loopStateMachine.step({ type: 'ABORTED', payload: { error: 'loop_detected' } })
           if (onAudit) try { onAudit({ totalIterations: budget.used, toolCalls: auditTrail, finalStatus: 'loop_detected', planId: plan?.id }) } catch {}
-          try { onToolCall?.({ name: msg.tool_calls[0].function.name, args: {}, result: null, error: `loop detected: identical tool-call round repeated ${sigRepeat} times — stopping`, risk: null, latencyMs: null }) } catch {}
+          try { onToolCall?.({ name: msg.tool_calls[0].function.name, args: {}, result: null, error: `loop detected: identical tool-call round repeated ${sigRepeat} times — stopping`, risk: null, latencyMs: null, depth }) } catch {}
           emitFileSummary()
           return '（检测到工具调用循环，已停止）'
         }
