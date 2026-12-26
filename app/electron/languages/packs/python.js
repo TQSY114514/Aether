@@ -17,31 +17,33 @@ module.exports = Object.freeze({
   },
   monorepoMarkers: [],
   toolchain: {
+    // Plain projects without a lockfile prefer direct pytest/ruff/mypy first;
+    // prioritizeByManager() promotes uv/poetry/pipenv when their lockfile exists.
     test: [
-      'uv run pytest',
-      'poetry run pytest',
-      'pipenv run pytest',
       'pytest',
       'python -m pytest',
       'python -m unittest discover',
+      'uv run pytest',
+      'poetry run pytest',
+      'pipenv run pytest',
     ],
     lint: [
-      'uv run ruff check',
-      'poetry run ruff check',
       'ruff check',
       'flake8',
+      'uv run ruff check',
+      'poetry run ruff check',
     ],
     format: [
-      'uv run ruff format',
-      'poetry run ruff format',
       'ruff format',
       'black',
+      'uv run ruff format',
+      'poetry run ruff format',
     ],
     typecheck: [
-      'uv run mypy',
-      'poetry run mypy',
       'mypy',
       'pyright',
+      'uv run mypy',
+      'poetry run mypy',
     ],
     build: [],
   },
@@ -83,8 +85,8 @@ module.exports = Object.freeze({
       },
     },
     dangerous: [
-      { re: /\btwine\s+upload\b/i, msg: 'twine upload is blocked by sandbox' },
-      { re: /\b(?:uv|poetry)\s+publish\b/i, msg: 'python package publish is blocked by sandbox' },
+      { re: /\btwine\s+upload\b/i, msg: 'twine upload is blocked by sandbox', commands: ['twine'] },
+      { re: /\b(?:uv|poetry)\s+publish\b/i, msg: 'python package publish is blocked by sandbox', commands: ['uv', 'poetry'] },
     ],
   },
   trust: {
@@ -95,8 +97,9 @@ module.exports = Object.freeze({
     ],
   },
   capability: {
-    installPrefixes: ['pip install', 'pip3 install', 'uv add', 'uv pip install', 'poetry add', 'poetry install', 'pipenv install'],
-    testRunnerKeys: ['pytest', 'uv run', 'poetry run', 'pipenv run'],
+    installPrefixes: ['pip install', 'pip3 install', 'python -m pip install', 'python3 -m pip install', 'py -m pip install', 'uv add', 'uv pip install', 'poetry add', 'poetry install', 'pipenv install'],
+    // Keep approval preset keys strictly scoped to pytest — never whole wrapper prefixes.
+    testRunnerKeys: ['pytest', 'uv run pytest', 'poetry run pytest', 'pipenv run pytest'],
   },
   symbols: { extractor: 'extractPY', treeSitter: 'python' },
   promptHints: [

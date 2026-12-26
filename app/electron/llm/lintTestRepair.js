@@ -17,14 +17,21 @@
 // ───────────────────────────────────────────────────────────────────────────
 
 const path = require('path')
-const { getWorkspaceRoot, checkCommand } = require('../tools/sandbox')
+const { getWorkspaceRoot, checkCommand, isWorkspaceTrusted } = require('../tools/sandbox')
 const { runCommand } = require('../tools/exec')
 const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
 const { resolveToolchain } = require('../languages/toolchain')
 const { parseDiagnostics } = require('../languages/outputParsers')
 
-function getProjectToolchainOverride(root, key) {
+function getProjectToolchainOverride(db, root, key, sessionId) {
   if (!root || !key) return null
+  // Fail closed: untrusted repos or missing trust store (no db) must not dictate commands.
+  if (!db || typeof db.getSetting !== 'function') return null
+  try {
+    if (!isWorkspaceTrusted(db, root, sessionId)) return null
+  } catch {
+    return null
+  }
   try {
     const { loadProjectConfig } = require('../config/projectConfig')
     const cfg = loadProjectConfig(root)
@@ -114,13 +121,13 @@ async function runOne(cmd, cwd, timeoutMs) {
 }
 
 // Resolve the effective lint command for a workspace.
-// Priority: user `lint_command` setting > `.aether/config.json` toolchain.lint > Language Pack Registry.
-function resolveLintCommand(db, root, projectType) {
+// Priority: user `lint_command` setting > trusted `.aether/config.json` toolchain.lint > Language Pack Registry.
+function resolveLintCommand(db, root, projectType, sessionId) {
   try {
     const custom = db && typeof db.getSetting === 'function' ? db.getSetting('lint_command') : null
     if (custom && String(custom).trim()) return String(custom).trim()
   } catch {}
-  const projOverride = getProjectToolchainOverride(root, 'lint')
+  const projOverride = getProjectToolchainOverride(db, root, 'lint', sessionId)
   if (projOverride) return projOverride
   if (!root) return null
   const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
@@ -128,13 +135,13 @@ function resolveLintCommand(db, root, projectType) {
 }
 
 // Resolve the effective test command for a workspace.
-// Priority: user `test_command` setting > `.aether/config.json` toolchain.test > Language Pack Registry.
-function resolveTestCommand(db, root, projectType) {
+// Priority: user `test_command` setting > trusted `.aether/config.json` toolchain.test > Language Pack Registry.
+function resolveTestCommand(db, root, projectType, sessionId) {
   try {
     const custom = db && typeof db.getSetting === 'function' ? db.getSetting('test_command') : null
     if (custom && String(custom).trim()) return String(custom).trim()
   } catch {}
-  const projOverride = getProjectToolchainOverride(root, 'test')
+  const projOverride = getProjectToolchainOverride(db, root, 'test', sessionId)
   if (projOverride) return projOverride
   if (!root) return null
   const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
@@ -151,17 +158,22 @@ async function check({ db, sessionId, onStatus, cwd } = {}) {
   const root = cwd ? path.resolve(String(cwd)) : getWorkspaceRoot(sessionId)
   if (!root) return { ok: true, errors: [], lint: null, test: null }
 
-  // Monorepo awareness: if git diff points inside a single subproject manifest, scope to it.
+  // Monorepo awareness: only narrow when EVERY changed file maps to the same subproject manifest.
   let targetRoot = root
   let projectType = null
   const changed = getChangedFiles(root)
   if (changed.length > 0) {
     const subs = new Map()
+    let allMatched = true
     for (const rel of changed) {
       const nearest = findNearestManifest(path.join(root, rel), root)
-      if (nearest) subs.set(nearest.dir, nearest.language)
+      if (!nearest) {
+        allMatched = false
+        break
+      }
+      subs.set(nearest.dir, nearest.language)
     }
-    if (subs.size === 1) {
+    if (allMatched && subs.size === 1) {
       const [[subDir, subLang]] = subs.entries()
       targetRoot = subDir
       projectType = subLang
@@ -169,8 +181,8 @@ async function check({ db, sessionId, onStatus, cwd } = {}) {
   }
   if (!projectType) projectType = detectProjectType(targetRoot)
 
-  const lintCmd = resolveLintCommand(db, targetRoot, projectType)
-  const testCmd = resolveTestCommand(db, targetRoot, projectType)
+  const lintCmd = resolveLintCommand(db, targetRoot, projectType, sessionId)
+  const testCmd = resolveTestCommand(db, targetRoot, projectType, sessionId)
 
   const lint = lintCmd
     ? await runOne(lintCmd, targetRoot, RUN_TIMEOUT_MS)
@@ -257,12 +269,27 @@ function buildRepairContext({ errors, round, changedFiles }, maxRounds = MAX_REP
   return lines.join('\n')
 }
 
-// 获取当前 git 工作区已修改的文件列表（相对路径）。非 git 仓库 → []。
+// 获取当前 git 工作区已修改的文件列表（含未暂存、已暂存与未跟踪新文件）。非 git 仓库 → []。
 function getChangedFiles(root) {
+  if (!root) return []
   try {
     const { execFileSync } = require('child_process')
-    const out = execFileSync('git', ['-C', root, 'diff', '--name-only'], { encoding: 'utf8', timeout: 10000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] })
-    return String(out || '').split('\n').map(s => s.trim()).filter(Boolean)
+    const opts = { encoding: 'utf8', timeout: 10000, windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] }
+    const seen = new Set()
+    for (const args of [
+      ['-C', root, 'diff', '--name-only'],
+      ['-C', root, 'diff', '--cached', '--name-only'],
+      ['-C', root, 'ls-files', '--others', '--exclude-standard'],
+    ]) {
+      try {
+        const out = execFileSync('git', args, opts)
+        for (const line of String(out || '').split(/\r?\n/)) {
+          const s = line.trim()
+          if (s) seen.add(s)
+        }
+      } catch {}
+    }
+    return Array.from(seen)
   } catch {
     return []
   }

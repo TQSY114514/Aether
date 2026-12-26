@@ -127,15 +127,30 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
   const hasBunLock = pack.id === 'node' && (existsFile(path.join(rootDir, 'bun.lockb')) || existsFile(path.join(rootDir, 'bun.lock')))
 
   const out = []
+  const hasTsConfigOrDep = pack.id === 'node' && (
+    existsFile(path.join(rootDir, 'tsconfig.json')) ||
+    Boolean(pkg?.dependencies?.typescript || pkg?.devDependencies?.typescript)
+  )
+  const hasGradleFile = pack.id === 'java' && (
+    existsFile(path.join(rootDir, 'build.gradle')) ||
+    existsFile(path.join(rootDir, 'build.gradle.kts')) ||
+    existsFile(path.join(rootDir, 'settings.gradle')) ||
+    existsFile(path.join(rootDir, 'settings.gradle.kts'))
+  )
+  const hasGoMod = pack.id === 'go' && existsFile(path.join(rootDir, 'go.mod'))
+  const hasGoWorkOnly = pack.id === 'go' && !hasGoMod && existsFile(path.join(rootDir, 'go.work'))
+
   for (const cmd of ordered) {
     if (pack.id === 'node' && !isNodeScriptPresent(cmd, pkg, { hasBunLock })) continue
+    if (pack.id === 'node' && cmd.includes('tsc --noEmit') && !hasTsConfigOrDep) continue
+    if (pack.id === 'go' && hasGoWorkOnly && cmd.includes('./...')) continue
     if (pack.id === 'java') {
       // On Windows, skip `./gradlew` if wrapper script doesn't exist.
       if (cmd.startsWith('./gradlew') && !existsFile(path.join(rootDir, 'gradlew')) && !existsFile(path.join(rootDir, 'gradlew.bat'))) {
         continue
       }
       if (cmd.startsWith('mvn ') && !existsFile(path.join(rootDir, 'pom.xml'))) continue
-      if (cmd.startsWith('gradle ') && !existsFile(path.join(rootDir, 'build.gradle')) && !existsFile(path.join(rootDir, 'build.gradle.kts'))) continue
+      if (cmd.startsWith('gradle ') && !hasGradleFile) continue
     }
     if (typeof commandExists === 'function') {
       const prog = getProgramToken(cmd)

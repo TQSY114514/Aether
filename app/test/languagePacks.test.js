@@ -282,7 +282,7 @@ describe('P0 closeout: outputParsers & .aether/config.json toolchain override', 
     expect(java[0]).toMatchObject({ file: 'src/App.java', line: 12, col: 5, severity: 'error' })
   })
 
-  it('respects override order: db setting > .aether/config.json toolchain > pack default', () => {
+  it('respects override order: db setting > trusted .aether/config.json toolchain > pack default', () => {
     const dir = makeTempDir()
     writeFile(dir, 'package.json', JSON.stringify({ name: 't', scripts: { test: 'node --test', lint: 'eslint .' } }))
     writeFile(dir, '.aether/config.json', JSON.stringify({ toolchain: { test: 'pnpm test:unit', lint: 'biome check .' } }))
@@ -296,12 +296,55 @@ describe('P0 closeout: outputParsers & .aether/config.json toolchain override', 
       build: null,
     })
 
-    expect(lintTestRepair.resolveTestCommand(null, dir, 'node')).toBe('pnpm test:unit')
-    expect(lintTestRepair.resolveLintCommand(null, dir, 'node')).toBe('biome check .')
+    // Untrusted workspace ignores repo-supplied toolchain overrides.
+    expect(lintTestRepair.resolveTestCommand(null, dir, 'node')).toBe('npm test')
+    expect(lintTestRepair.resolveLintCommand(null, dir, 'node')).toBe('npm run lint')
 
-    const db = { getSetting: (k) => (k === 'test_command' ? 'custom-runner test' : null) }
-    expect(lintTestRepair.resolveTestCommand(db, dir, 'node')).toBe('custom-runner test')
-    expect(lintTestRepair.resolveLintCommand(db, dir, 'node')).toBe('biome check .')
+    // Trusted workspace applies .aether/config.json overrides unless DB setting wins.
+    const trustedDb = {
+      getSetting: (k) => (k === 'trusted_workspaces' ? JSON.stringify([dir]) : null),
+    }
+    expect(lintTestRepair.resolveTestCommand(trustedDb, dir, 'node')).toBe('pnpm test:unit')
+    expect(lintTestRepair.resolveLintCommand(trustedDb, dir, 'node')).toBe('biome check .')
+
+    const dbWithOverride = {
+      getSetting: (k) => {
+        if (k === 'trusted_workspaces') return JSON.stringify([dir])
+        if (k === 'test_command') return 'custom-runner test'
+        return null
+      },
+    }
+    expect(lintTestRepair.resolveTestCommand(dbWithOverride, dir, 'node')).toBe('custom-runner test')
+    expect(lintTestRepair.resolveLintCommand(dbWithOverride, dir, 'node')).toBe('biome check .')
+  })
+
+  it('handles PR #170 review regressions for plain JS/Python, settings.gradle, go.work, and deduplication', () => {
+    // Plain JS without tsconfig/typescript dep must not advertise tsc --noEmit.
+    const nodeTc = toolchain.resolveToolchain(fixture('node'), { language: 'node' })
+    expect(nodeTc.typecheck).toBeNull()
+
+    // Plain Python without lockfile prefers bare pytest/ruff over unrelated uv/poetry.
+    const pyDir = makeTempDir()
+    writeFile(pyDir, 'pyproject.toml', '[project]\nname="plain"\n')
+    const pyTc = toolchain.resolveToolchain(pyDir, { language: 'python' })
+    expect(pyTc.test).toBe('pytest')
+    expect(pyTc.lint).toBe('ruff check')
+
+    // settings.gradle-only root still exposes gradle test.
+    const gradleDir = makeTempDir()
+    writeFile(gradleDir, 'settings.gradle', 'rootProject.name = "multi"\n')
+    const javaTc = toolchain.resolveToolchain(gradleDir, { language: 'java' })
+    expect(javaTc.test).toBe('gradle test')
+
+    // go.work without root go.mod skips bare `go test ./...`.
+    const goWorkDir = makeTempDir()
+    writeFile(goWorkDir, 'go.work', 'go 1.22\nuse (\n  ./mod-a\n)\nuse ./mod-a\nuse ./mod-b\n')
+    writeFile(goWorkDir, 'mod-a/go.mod', 'module ex/a\n')
+    writeFile(goWorkDir, 'mod-b/go.mod', 'module ex/b\n')
+    const goWorkDetect = detect.detectWorkspaceLanguages(goWorkDir)
+    expect(goWorkDetect.subprojects.map((s) => s.relRoot)).toEqual(['mod-a', 'mod-b'])
+    const goWorkTc = toolchain.resolveToolchain(goWorkDir, { language: 'go' })
+    expect(goWorkTc.test).toBeNull()
   })
 })
 
