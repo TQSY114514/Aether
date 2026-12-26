@@ -244,7 +244,7 @@ export default function HandoffModal() {
           </button>
         </div>
 
-        <div className="p-4 space-y-3 overflow-y-auto flex-1">
+        <div className="p-4 space-y-3 overflow-y-auto overscroll-contain flex-1">
           <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
             {t('chat.handoff_subtitle')}
           </p>

@@ -96,7 +96,7 @@ export default function ProvidersRoutingDomain() {
                   key={opt.value}
                   disabled={!defaultThinkingEnabled}
                   onClick={() => setDefaultEffort(opt.value)}
-                  className={`text-left p-2.5 rounded-lg border text-xs transition-all motion-reduce:transition-none active:scale-[0.98] cursor-pointer ${
+                  className={`text-left p-2.5 rounded-lg border text-xs transition-[background-color,border-color,scale,transform] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 motion-reduce:transform-none enabled:active:scale-[0.98] cursor-pointer ${
                     defaultEffort === opt.value
                       ? 'border-[var(--accent)] bg-[var(--accent)]/10 shadow-xs'
                       : 'hover:bg-[var(--bg-secondary)]'

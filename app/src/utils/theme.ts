@@ -208,6 +208,34 @@ const THEMES: Record<string, Record<string, string>> = {
 // down when switching away from 'auto'. setCleanup is a setter provided
 // by the caller (store) to register the cleanup fn for later disposal.
 let _autoCleanup: (() => void) | null = null
+let _themeTransitionRaf1: number | null = null
+let _themeTransitionRaf2: number | null = null
+
+function beginThemeTransitionSuppression(root: HTMLElement) {
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return false
+  if (_themeTransitionRaf1 !== null) {
+    window.cancelAnimationFrame(_themeTransitionRaf1)
+    _themeTransitionRaf1 = null
+  }
+  if (_themeTransitionRaf2 !== null) {
+    window.cancelAnimationFrame(_themeTransitionRaf2)
+    _themeTransitionRaf2 = null
+  }
+  root.classList.add('theme-switching')
+  return true
+}
+
+function finishThemeTransitionSuppression(root: HTMLElement) {
+  // Force a style flush so new CSS vars commit while transitions are disabled.
+  void window.getComputedStyle(root).getPropertyValue('--bg-primary')
+  _themeTransitionRaf1 = window.requestAnimationFrame(() => {
+    _themeTransitionRaf1 = null
+    _themeTransitionRaf2 = window.requestAnimationFrame(() => {
+      _themeTransitionRaf2 = null
+      root.classList.remove('theme-switching')
+    })
+  })
+}
 
 function resolveAutoTheme(): string {
   if (typeof window !== 'undefined' && window.matchMedia) {
@@ -235,6 +263,8 @@ export function applyTheme(theme: string, hasBackground = false, setCleanup?: (f
 
   const vars = THEMES[resolved] || THEMES.light
   const root = document.documentElement
+  const prevTheme = root.getAttribute('data-theme')
+  const suppressing = prevTheme !== resolved && beginThemeTransitionSuppression(root)
   root.setAttribute('data-theme', resolved)
   Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v))
   // When a custom background image is active, make content surfaces translucent
@@ -246,6 +276,7 @@ export function applyTheme(theme: string, hasBackground = false, setCleanup?: (f
   root.style.setProperty('--content-secondary', hasBackground
     ? (vars['--content-secondary-trans'] || 'rgba(255,255,255,0.55)')
     : (vars['--bg-secondary'] || solid))
+  if (suppressing) finishThemeTransitionSuppression(root)
 
   // Sync native Window Controls Overlay buttons color with theme
   if (typeof window !== 'undefined' && window.electronAPI?.system?.setTitleBarOverlay) {

@@ -89,10 +89,13 @@
 
 ## 参考
 
-- 定量间距 / 控件高度 / 容器查询断点 / 视觉截图验收：[`DESIGN.md`](../DESIGN.md)（配合内置 Skill [`app/skills/ui-design/SKILL.md`](../app/skills/ui-design/SKILL.md) 与 `npm run audit:ui`）
+- 定量间距 / 控件高度 / 容器查询断点 / 视觉截图验收：[`DESIGN.md`](../DESIGN.md)（配合内置 Skill [`app/skills/ui-design/SKILL.md`](../app/skills/ui-design/SKILL.md)、[`app/skills/diagram-design/SKILL.md`](../app/skills/diagram-design/SKILL.md) 与 `npm run audit:ui`）
 - Microsoft Fluent 2（4px 网格与 Windows 桌面密度）: https://fluent2.microsoft.design/layout
 - IBM Carbon Design System（2px–64px 间距刻度）: https://carbondesignsystem.com/building-blocks/foundations/spacing/overview
 - affectUI（Trace Waterfall / Context Map / Container Queries 参考）: https://github.com/flohoeller/affectui
+- jakubkrehel/skills（界面工程微细节：同心圆角、滚动隔离、主题切换抑制、a11y、i18n 弹性布局）: https://github.com/jakubkrehel/skills
+- Archify & diagram-design（自包含 HTML/SVG 架构与编辑风图解规范）: https://github.com/tt-a1i/archify , https://github.com/cathrynlavery/diagram-design
+- AI UX Playground（Agent 工具调用与权限审批双状态机参考）: https://aiuxplayground.com/
 - AI 味特征目录（本规范的直接依据）：`avoid-ai-design` skill 的 `references/ai-tells-catalog.md`
 - Anthropic 前端美学指引: https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics
 - 设计 slop 研究: https://adriankrebs.ch/blog/design-slop/

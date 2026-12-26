@@ -321,7 +321,10 @@ export default function SkillsSettings() {
                           {s.totalUses} 次使用 · {s.successes} 成功 · {s.lastResult ? '成功' : '失败'} 最近
                         </div>
                         <div className="mt-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
-                          <div className="h-full rounded-full transition-all" style={{ width: `${barW}%`, backgroundColor: barColor }} />
+                          <div
+                            className="h-full w-full origin-left rounded-full transition-transform motion-reduce:transition-none"
+                            style={{ transform: `scaleX(${Math.max(0, Math.min(1, barW / 100))})`, backgroundColor: barColor }}
+                          />
                         </div>
                       </div>
                       <span className="text-xs font-mono font-medium shrink-0" style={{ color: barColor }}>{Math.round(s.successRate * 100)}%</span>

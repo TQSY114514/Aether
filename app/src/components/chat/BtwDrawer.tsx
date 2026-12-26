@@ -279,7 +279,7 @@ export default function BtwDrawer() {
       </div>
 
       {/* Q&A turns container */}
-      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto p-3.5 space-y-4">
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto overscroll-contain p-3.5 space-y-4">
         {turns.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center p-6 text-[var(--text-muted)]">
             <div
@@ -400,7 +400,7 @@ export default function BtwDrawer() {
             <button
               type="button"
               onClick={handleStop}
-              className="shrink-0 p-1.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--border)] transition-all press-scale focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+              className="shrink-0 p-1.5 rounded-md bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--border)] transition-[background-color,transform] motion-reduce:transition-none press-scale focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               title={t('chat.stop', '停止')}
               aria-label={t('chat.stop', '停止')}
             >
@@ -411,7 +411,7 @@ export default function BtwDrawer() {
               type="button"
               onClick={handleSend}
               disabled={!input.trim() || !currentSessionId}
-              className="shrink-0 p-1.5 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-all press-scale disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+              className="shrink-0 p-1.5 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-[opacity,transform] motion-reduce:transition-none press-scale disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               title={t('chat.send', '发送')}
               aria-label={t('chat.send', '发送')}
             >

@@ -28,6 +28,7 @@ files:
   - electron/**/*
   - dist/**/*
   - skills/ui-design/**/*
+  - skills/diagram-design/**/*
   - package.json
   - LICENSE
   - NOTICE

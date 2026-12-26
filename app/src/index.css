@@ -874,6 +874,14 @@ div[style*="borderLeft: 2px solid"] {
   min-height: 0;
 }
 
+/* Suppress transitions for one frame during theme switches so colors snap cleanly */
+.theme-switching,
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
+}
+
 /* Alma-inspired luminance shimmer via CSS mask-image (keeps theme text color intact) */
 @keyframes thinkingShimmer {
   0% {

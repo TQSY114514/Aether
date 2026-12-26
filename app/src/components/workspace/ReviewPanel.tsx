@@ -400,7 +400,7 @@ export default function ReviewPanel({
       </div>
 
       {/* Scrollable Body */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5 min-h-0">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2.5 min-h-0">
         {!diff.isGitRepo && (
           <div className="rounded-[8px] border px-2.5 py-1.5 text-[11px]" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>
             {tr('review.not_git_notice', 'Not a Git repository. Showing edits recorded in this session.')}

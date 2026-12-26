@@ -397,7 +397,7 @@ export default function AgentsTasksPanel({
       </div>
 
       {/* Main Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 space-y-4">
         {activeTab === 'subagents' && (
           <>
             {subagentsError && <ErrorBanner message={subagentsError} onRetry={() => void fetchSubagents(false)} />}

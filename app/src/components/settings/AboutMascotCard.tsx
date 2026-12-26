@@ -141,8 +141,8 @@ export default function AboutMascotCard() {
           style={{ backgroundColor: mascotEnabled ? 'var(--accent)' : 'var(--border)' }}
         >
           <span
-            className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-xs motion-reduce:transition-none"
-            style={{ left: mascotEnabled ? '22px' : '2px' }}
+            className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] shadow-xs motion-reduce:transition-none"
+            style={{ transform: mascotEnabled ? 'translateX(20px)' : 'translateX(0px)' }}
           />
         </button>
       </div>

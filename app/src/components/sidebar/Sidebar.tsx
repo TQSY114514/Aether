@@ -464,7 +464,7 @@ export default function Sidebar() {
             onScroll={updateScrollEdges}
             data-top={scrollEdges.top ? 'true' : 'false'}
             data-bottom={scrollEdges.bottom ? 'true' : 'false'}
-            className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce sidebar-quiet-scroll sidebar-edge-fade"
+            className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1 scroll-bounce sidebar-quiet-scroll sidebar-edge-fade"
             style={{ scrollbarGutter: 'stable' }}
           >
             {flatRows.length === 0 && ftsState.hits.length === 0 && (

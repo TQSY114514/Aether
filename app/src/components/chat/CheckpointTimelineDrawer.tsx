@@ -303,7 +303,7 @@ export default function CheckpointTimelineDrawer() {
       </div>
 
       {/* Timeline List */}
-      <div className="flex-1 overflow-y-auto p-3 space-y-2.5">
+      <div className="flex-1 overflow-y-auto overscroll-contain p-3 space-y-2.5">
         {loading && checkpoints.length === 0 ? (
           <div className="flex items-center justify-center h-32 text-xs text-[var(--text-muted)] gap-2">
             <RefreshCw size={14} className="animate-spin" />
@@ -328,7 +328,7 @@ export default function CheckpointTimelineDrawer() {
             return (
               <div
                 key={cp.id}
-                className="rounded-lg border p-2.5 transition-all text-xs relative group"
+                className="rounded-lg border p-2.5 transition-[background-color,border-color,opacity] motion-reduce:transition-none text-xs relative group"
                 style={{
                   backgroundColor: isRolledBack
                     ? 'var(--bg-secondary)'

@@ -9,6 +9,8 @@
 //   Gate 3 (Architecture Line-Count Ratchet): New files in `src/components` or
 //     `src/pages` must stay under MAX_NEW_COMPONENT_LINES (650 lines), while
 //     existing legacy files are locked to their baseline ceiling (ratchet-only).
+//   Gate 4 (No transition-all): Explicit transition properties only; prevents
+//     unintended layout/color animation smears (see docs/ui-design.md).
 // ─────────────────────────────────────────────────────────────────────────────
 
 const fs = require('fs')
@@ -39,13 +41,15 @@ const AI_SLOP_GRADIENT_RE =
 
 const LEGACY_HSL_VAR_WRAPPER_RE = /\bhsla?\(\s*var\(--[^)]+\)[^)]*\)/g
 
+const TRANSITION_ALL_RE = /\btransition-all\b|transition\s*:\s*['"`]?\s*all\b/g
+
 function walk(dir, out = []) {
   if (!fs.existsSync(dir)) return out
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name)
     if (entry.isDirectory()) {
       walk(p, out)
-    } else if (/\.(tsx?|jsx?)$/.test(entry.name)) {
+    } else if (/\.(tsx?|jsx?|css)$/.test(entry.name)) {
       out.push(p)
     }
   }
@@ -65,43 +69,59 @@ function scanUiTokens({ srcRoot = SRC_ROOT, appRoot = APP_ROOT } = {}) {
   for (const d of SCAN_DIRS) {
     walk(path.resolve(srcRoot, d), files)
   }
+  const indexCssPath = path.resolve(srcRoot, 'index.css')
+  if (fs.existsSync(indexCssPath) && !files.includes(indexCssPath)) {
+    files.push(indexCssPath)
+  }
   files.sort()
 
   const violations = {
     gate1SlopGradients: [],
     gate2LegacyHslVar: [],
     gate3LineCountRatchet: [],
+    gate4TransitionAll: [],
   }
 
   for (const filePath of files) {
     const content = fs.readFileSync(filePath, 'utf8')
     const relPath = path.relative(appRoot, filePath).split(path.sep).join('/')
+    const isCss = relPath.endsWith('.css')
     const lines = content.split('\n').length
 
-    if (!GATE1_ALLOWLIST.has(relPath)) {
-      for (const m of content.matchAll(AI_SLOP_GRADIENT_RE)) {
-        violations.gate1SlopGradients.push({
+    if (!isCss) {
+      if (!GATE1_ALLOWLIST.has(relPath)) {
+        for (const m of content.matchAll(AI_SLOP_GRADIENT_RE)) {
+          violations.gate1SlopGradients.push({
+            file: relPath,
+            line: lineNumberAt(content, m.index),
+            snippet: m[0],
+          })
+        }
+      }
+
+      for (const m of content.matchAll(LEGACY_HSL_VAR_WRAPPER_RE)) {
+        violations.gate2LegacyHslVar.push({
           file: relPath,
           line: lineNumberAt(content, m.index),
           snippet: m[0],
         })
       }
+
+      const ceiling = LINE_COUNT_RATCHET_BASELINE[relPath] ?? MAX_NEW_COMPONENT_LINES
+      if (lines > ceiling) {
+        violations.gate3LineCountRatchet.push({
+          file: relPath,
+          line: lines,
+          snippet: `${lines} lines > ceiling ${ceiling} lines`,
+        })
+      }
     }
 
-    for (const m of content.matchAll(LEGACY_HSL_VAR_WRAPPER_RE)) {
-      violations.gate2LegacyHslVar.push({
+    for (const m of content.matchAll(TRANSITION_ALL_RE)) {
+      violations.gate4TransitionAll.push({
         file: relPath,
         line: lineNumberAt(content, m.index),
         snippet: m[0],
-      })
-    }
-
-    const ceiling = LINE_COUNT_RATCHET_BASELINE[relPath] ?? MAX_NEW_COMPONENT_LINES
-    if (lines > ceiling) {
-      violations.gate3LineCountRatchet.push({
-        file: relPath,
-        line: lines,
-        snippet: `${lines} lines > ceiling ${ceiling} lines`,
       })
     }
   }
@@ -109,7 +129,8 @@ function scanUiTokens({ srcRoot = SRC_ROOT, appRoot = APP_ROOT } = {}) {
   const totalViolations =
     violations.gate1SlopGradients.length +
     violations.gate2LegacyHslVar.length +
-    violations.gate3LineCountRatchet.length
+    violations.gate3LineCountRatchet.length +
+    violations.gate4TransitionAll.length
 
   return {
     filesScanned: files.length,
@@ -129,6 +150,9 @@ function main() {
   )
   console.log(
     `  Gate 3 (line-count ratchet):     ${res.violations.gate3LineCountRatchet.length === 0 ? 'CLEAN' : `${res.violations.gate3LineCountRatchet.length} violation(s)`}`
+  )
+  console.log(
+    `  Gate 4 (no transition-all):      ${res.violations.gate4TransitionAll.length === 0 ? 'CLEAN' : `${res.violations.gate4TransitionAll.length} violation(s)`}`
   )
 
   if (res.totalViolations > 0) {
@@ -154,5 +178,6 @@ module.exports = {
   scanUiTokens,
   AI_SLOP_GRADIENT_RE,
   LEGACY_HSL_VAR_WRAPPER_RE,
+  TRANSITION_ALL_RE,
   MAX_NEW_COMPONENT_LINES,
 }

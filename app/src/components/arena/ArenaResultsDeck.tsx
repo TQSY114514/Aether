@@ -151,7 +151,7 @@ export default function ArenaResultsDeck({
         return (
           <div
             key={key}
-            className="border rounded-lg overflow-hidden animate-blur-fade transition-all duration-200"
+            className="border rounded-lg overflow-hidden animate-blur-fade transition-[border-color,background-color,opacity] duration-200 motion-reduce:transition-none"
             style={{
               borderColor: isWinner ? 'var(--success)' : isLoser ? 'var(--border)' : 'var(--border)',
               opacity: isLoser ? 0.6 : isRevealed ? 1 : 0,
