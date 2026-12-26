@@ -87,8 +87,13 @@ function analyzeCommandRisk(toolName, input) {
       return POLICY.ALWAYS_ASK
     }
 
-    // 常见的状态更改 依赖安装命令强制 Ask
-    if (command.startsWith('npm install') || command.startsWith('yarn add') || command.startsWith('pip install') || command.startsWith('apt-get')) {
+    // 常见的状态更改 依赖安装命令强制 Ask（按词边界匹配，避免把 `mvn install:help` 误判为安装）
+    const { getAllInstallPrefixes } = require('../languages/registry')
+    const installPrefixes = ['apt-get', ...getAllInstallPrefixes()]
+    if (installPrefixes.some((raw) => {
+      const p = String(raw || '').trim().toLowerCase()
+      return p && (command === p || command.startsWith(p + ' '))
+    })) {
       return POLICY.ASK
     }
     if (command.startsWith('docker run') || command.startsWith('docker-compose')) {

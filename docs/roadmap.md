@@ -182,6 +182,7 @@
 - **Rust `native/aether-core/`**：纯标准库零外部依赖，Release 产物 535 KB（stripped, LTO thin）；实测 800 文件 `walk` 提速 ~17.5×、`grep` 提速 ~3.9×（相对纯 JS 回退）。
 - **Go `services/aether-gateway/`**：纯标准库零外部依赖，Linux / Windows amd64 交叉编译产物 9.1 MB；提供 SSE 流式代理与熔断故障转移、Webhook HMAC 校验与敏感头/字段脱敏、`/v1/events` SSE 事件扇出。
 - **渐进式 TS 校验与透明 JS 回退**：新增 `app/tsconfig.electron.json`（`allowJs` + `checkJs`）与 `app/shared/workbench-contracts.d.ts`；`rustEngine.js` / `goGateway.js` 在无原生二进制环境下无感回退纯 JS 实现。
+- **下一步（Language Pack Registry 规划）**：见 [2026-12-26-polyglot-agent-design.md](superpowers/specs/2026-12-26-polyglot-agent-design.md)（统一语言包、沙箱/Windows shim/wrapper 守卫、LSP 扩展与多语言桥接线）。
 
 ### 3. 竞品参考裁决（采纳 / 延后 / 跳过）
 

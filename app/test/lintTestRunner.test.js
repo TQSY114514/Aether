@@ -29,10 +29,19 @@ describe('Lint & Test Auto-Repair Runner (Claude Code / Aider alignment)', () =>
     expect(cmd).toMatch(/npm (test|run test)/)
   })
 
-  it('resolves default lint command for node project', () => {
-    const cmd = resolveLintCommand(null, workspaceRoot, 'node')
-    expect(cmd).toBeDefined()
-    expect(cmd).toMatch(/npm run lint/)
+  it('skips missing lint script in app/package.json and resolves npm run lint when present', () => {
+    // app/package.json has no scripts.lint — new toolchain resolver skips it cleanly.
+    expect(resolveLintCommand(null, workspaceRoot, 'node')).toBeNull()
+
+    const fs = require('fs')
+    const os = require('os')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-lint-script-'))
+    try {
+      fs.writeFileSync(path.join(tmp, 'package.json'), JSON.stringify({ name: 't', scripts: { lint: 'eslint .' } }))
+      expect(resolveLintCommand(null, tmp, 'node')).toBe('npm run lint')
+    } finally {
+      try { fs.rmSync(tmp, { recursive: true, force: true }) } catch {}
+    }
   })
 
   it('generates structured repair prompt when test command fails', async () => {
