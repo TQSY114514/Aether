@@ -85,7 +85,6 @@ export default function WorkspaceRail({
   const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null)
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const tabBtnRefs = useRef<Array<HTMLButtonElement | null>>([])
-  const asideRef = useRef<HTMLElement>(null)
   const lastCloseSignalRef = useRef<number>(closeSignal ?? 0)
 
   const clampedWidth = clampRailWidth(width)
@@ -123,8 +122,10 @@ export default function WorkspaceRail({
   }, [handleOpenPreview])
 
   const getRenderedWidth = useCallback(() => {
-    const rectW = asideRef.current?.getBoundingClientRect().width ?? 0
-    return rectW > 0 ? Math.round(rectW) : clampedWidth
+    const maxVisible = typeof window !== 'undefined'
+      ? Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, window.innerWidth - 320))
+      : RAIL_MAX_WIDTH
+    return Math.min(clampedWidth, maxVisible)
   }, [clampedWidth])
 
   const handleResizePointerDown = useCallback((e: React.PointerEvent) => {
@@ -248,7 +249,6 @@ export default function WorkspaceRail({
     <div className={`relative flex shrink-0 h-full min-h-0 max-w-full ${className}`}>
       {keepPanesAlive && (
         <aside
-          ref={asideRef}
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
           className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${

@@ -409,12 +409,16 @@ export default function OverviewPanel({
               <Loader2 size={11} className="animate-spin motion-reduce:animate-none" />
               <span>{t('common.loading')}</span>
             </div>
+          ) : !prsAvailable && prs.length === 0 ? (
+            prsError && /unauthorized|permission|forbidden/i.test(prsError) ? (
+              <div className="px-2 py-1.5 text-[11px] leading-relaxed" style={{ color: 'var(--error)' }}>{prsError}</div>
+            ) : (
+              <div className="px-2 py-1.5 text-[11px] text-[var(--text-muted)] leading-relaxed">
+                {t('workspace.overview.prs_unavailable')}
+              </div>
+            )
           ) : prsError && prs.length === 0 ? (
             <div className="px-2 py-1.5 text-[11px] leading-relaxed" style={{ color: 'var(--error)' }}>{prsError}</div>
-          ) : !prsAvailable && prs.length === 0 ? (
-            <div className="px-2 py-1.5 text-[11px] text-[var(--text-muted)] leading-relaxed">
-              {t('workspace.overview.prs_unavailable')}
-            </div>
           ) : prs.length === 0 ? (
             <div className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
               {t('workspace.overview.prs_empty')}
@@ -448,7 +452,7 @@ export default function OverviewPanel({
                 <button
                   type="button"
                   onClick={() => setPrsExpanded((v) => !v)}
-                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] cursor-pointer ${FOCUS_RING}`}
+                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 cursor-pointer ${FOCUS_RING}`}
                 >
                   {prsExpanded
                     ? tr('sidebar.show_less', 'Show less', '收起')
@@ -476,7 +480,7 @@ export default function OverviewPanel({
               <button
                 type="button"
                 onClick={onOpenAgents}
-                className={`text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--accent)] px-1 rounded-[4px] cursor-pointer ${FOCUS_RING}`}
+                className={`text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--accent)] active:scale-[0.98] active:opacity-80 px-1 rounded-[4px] cursor-pointer ${FOCUS_RING}`}
               >
                 {tr('workspace.quick.see_all', 'See all', '查看全部')}
               </button>
@@ -515,7 +519,7 @@ export default function OverviewPanel({
                 <button
                   type="button"
                   onClick={onOpenAgents}
-                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] cursor-pointer ${FOCUS_RING}`}
+                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 cursor-pointer ${FOCUS_RING}`}
                 >
                   {t('workspace.overview.more_subagents', mergedSubagents.length)}
                 </button>
@@ -561,7 +565,7 @@ export default function OverviewPanel({
                 <button
                   type="button"
                   onClick={() => setArtifactsExpanded((v) => !v)}
-                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] cursor-pointer ${FOCUS_RING}`}
+                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 cursor-pointer ${FOCUS_RING}`}
                 >
                   {artifactsExpanded
                     ? tr('sidebar.show_less', 'Show less', '收起')

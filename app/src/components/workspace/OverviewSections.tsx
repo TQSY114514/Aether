@@ -220,7 +220,7 @@ export function OverviewSnapshotCard({
               type="button"
               onClick={onCopyPath}
               aria-label={t('projects.overview.copy_path')}
-              className={`p-1 rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] shrink-0 cursor-pointer ${FOCUS_RING}`}
+              className={`p-1 rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 active:opacity-80 shrink-0 cursor-pointer ${FOCUS_RING}`}
             >
               <Copy size={11} />
             </button>

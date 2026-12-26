@@ -311,7 +311,6 @@ export default function Sidebar() {
       models: 'providers-routing',
       memory: 'memory-evolution',
       skills: 'extensions-mcp',
-      settings: 'general',
     }
     const targetDomain = settingsTabMap[v]
     if (v === currentView && targetDomain) {
