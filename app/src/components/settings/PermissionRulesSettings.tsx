@@ -223,7 +223,7 @@ export default function PermissionRulesSettings() {
           <button
             type="button"
             onClick={() => setShowAdd((v) => !v)}
-            className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md font-medium text-white transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="flex items-center gap-1 px-2.5 py-1 text-xs rounded-md font-medium text-[var(--accent-fg)] transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             <Plus size={12} />

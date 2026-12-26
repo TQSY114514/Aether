@@ -50,7 +50,7 @@ export default function DefaultChatSettings() {
               const active = modelRoutingPriority === opt.value
               return (
                 <button key={opt.value} type="button" onClick={() => setModelRoutingPriority(opt.value as any)}
-                  className={`flex-1 px-3 py-2 text-xs rounded-md border transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? 'text-white font-medium' : 'hover:bg-[var(--bg-secondary)]'}`}
+                  className={`flex-1 px-3 py-2 text-xs rounded-md border transition-colors flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${active ? 'text-[var(--accent-fg)] font-medium' : 'hover:bg-[var(--bg-secondary)]'}`}
                   style={active ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)' } : { borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--content-bg)' }}>
                   <opt.Icon size={13} className="shrink-0" />
                   <span>{t(`settings.routing_priority.${opt.value}`)}</span>

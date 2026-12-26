@@ -11,7 +11,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from 'react-dom'
 import {
   AlertCircle, AlertTriangle, Ban, Bot, CheckCircle2, ChevronDown, ChevronRight,
-  Eye, FileDiff, FolderOpen, Loader2, Puzzle, Search, Terminal,
+  Eye, FileDiff, FolderOpen, LayoutDashboard, Loader2, Puzzle, Search, Terminal,
 } from 'lucide-react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
@@ -146,6 +146,13 @@ export default function WorkspaceQuickMenu({
   const needle = query.trim().toLowerCase()
 
   const surfaces = useMemo(() => ([
+    {
+      id: 'overview', label: tr('workspace.overview.title', 'Overview'),
+      icon: <LayoutDashboard size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />,
+      active: railOpen && activeTab === 'overview',
+      badge: null,
+      onClick: () => { onSelectTab('overview'); closeMenu() },
+    },
     {
       id: 'review', label: tr('workspace.quick.review', 'Review'),
       icon: <FileDiff size={14} className="shrink-0" style={{ color: 'var(--text-secondary)' }} />,

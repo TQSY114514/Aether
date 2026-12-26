@@ -528,6 +528,20 @@ interface Window {
       stage: (opts?: { cwd?: string; sessionId?: number | string; files?: string[]; patch?: string; all?: boolean }) => Promise<{ success: boolean; error?: string }>
       unstage: (opts?: { cwd?: string; sessionId?: number | string; files?: string[]; patch?: string; all?: boolean }) => Promise<{ success: boolean; error?: string }>
       revert: (opts?: { cwd?: string; sessionId?: number | string; files?: string[]; patch?: string; all?: boolean }) => Promise<{ success: boolean; error?: string }>
+      prs: (opts?: { cwd?: string; sessionId?: number | string; limit?: number; state?: 'open' | 'closed' | 'merged' | 'all' }) => Promise<{
+        success: boolean
+        available: boolean
+        prs: Array<{
+          number: number
+          title: string
+          state: 'OPEN' | 'CLOSED' | 'MERGED' | string
+          url: string
+          headRefName?: string
+          updatedAt?: string
+          isDraft?: boolean
+        }>
+        error?: string
+      }>
     }
     model: {
       routeTier: (params: { taskType: string; userMessage: string }) => Promise<{ tier: string; modelName: string | null; modelId: number | null; rationale: string; eloScore: number | null; autoMode: boolean }>
