@@ -397,7 +397,7 @@ export default function AgentsTasksPanel({
       </div>
 
       {/* Main Scrollable Content */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 space-y-4">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-3 py-3 space-y-4">
         {activeTab === 'subagents' && (
           <>
             {subagentsError && <ErrorBanner message={subagentsError} onRetry={() => void fetchSubagents(false)} />}
@@ -484,7 +484,7 @@ export default function AgentsTasksPanel({
                           <div className="border-t border-[var(--border)] pt-2">
                             {resState.loading ? <div className="inline-flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]"><Loader2 size={11} className="animate-spin motion-reduce:animate-none" /><span>{tl(t, 'common.loading', 'Loading...')}</span></div>
                               : resState.error ? <div className="text-[11px]" style={{ color: 'var(--error)' }}>{resState.error}</div>
-                              : resState.content ? <div className="max-h-60 overflow-y-auto rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-2"><MarkdownPreview content={resState.content} /></div>
+                              : resState.content ? <div className="max-h-60 overflow-y-auto overscroll-contain rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] p-2"><MarkdownPreview content={resState.content} /></div>
                               : <div className="text-[11px] text-[var(--text-muted)]">{tl(t, 'task.no_result', 'No output recorded for this task.')}</div>}
                           </div>
                         )}

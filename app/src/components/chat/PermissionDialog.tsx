@@ -227,7 +227,7 @@ export default function PermissionDialog() {
           )}
         </div>
 
-        <pre className="text-xs font-mono whitespace-pre-wrap break-all rounded-lg p-2.5 mb-3 max-h-24 overflow-y-auto"
+        <pre className="text-xs font-mono whitespace-pre-wrap break-all rounded-lg p-2.5 mb-3 max-h-24 overflow-y-auto overscroll-contain"
           style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-secondary)' }}>{summarizeArgs(req.name, req.args)}</pre>
 
         {/* Unified Diff preview for file-touching tools */}
@@ -256,7 +256,7 @@ export default function PermissionDialog() {
               <div className="flex items-center gap-1.5 px-2.5 py-1.5 text-[10px] font-medium" style={{ backgroundColor: 'var(--bg-primary)', color: 'var(--text-muted)', borderBottom: '1px solid var(--border)' }}>
                 <FileDiff size={12} /> {t('agent.permission.diff_preview')} {diffLines.length > maxShow ? `(${maxShow}/${diffLines.length} lines)` : `(${diffLines.length} lines)`}
               </div>
-              <div className="text-[11px] font-mono max-h-52 overflow-y-auto divide-y divide-[var(--border)]">
+              <div className="text-[11px] font-mono max-h-52 overflow-y-auto overscroll-contain divide-y divide-[var(--border)]">
                 {displayLines.map((line, i) => {
                   const isAdd = line.startsWith('+') && !line.startsWith('+++')
                   const isDel = line.startsWith('-') && !line.startsWith('---')
@@ -278,16 +278,16 @@ export default function PermissionDialog() {
           {t('agent.permission.desc')}
         </p>
         <div className="flex justify-end gap-2 flex-wrap">
-          <button onClick={handleDeny} className="px-3.5 py-1.5 text-xs rounded-md border hover:bg-[var(--bg-secondary)] transition-all press-scale"
+          <button onClick={handleDeny} className="px-3.5 py-1.5 text-xs rounded-md border hover:bg-[var(--bg-secondary)] transition-[background-color,transform] motion-reduce:transition-none press-scale"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>{t('agent.permission.deny')}</button>
           <button onClick={handleAllowSession}
-            className="px-3.5 py-1.5 text-xs rounded-md border transition-all press-scale hover:opacity-90"
+            className="px-3.5 py-1.5 text-xs rounded-md border transition-[opacity,transform] motion-reduce:transition-none press-scale hover:opacity-90"
             style={{ borderColor: 'var(--warning)', color: 'var(--warning)' }}>{t('agent.permission.allow_session')}</button>
           <button onClick={handleAllowRemember}
-            className="px-3.5 py-1.5 text-xs rounded-md border transition-all press-scale hover:opacity-90"
+            className="px-3.5 py-1.5 text-xs rounded-md border transition-[opacity,transform] motion-reduce:transition-none press-scale hover:opacity-90"
             style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>{t('agent.permission.allow_remember')}</button>
           <button onClick={handleAllowOnce}
-            className="px-3.5 py-1.5 text-xs rounded-md text-white transition-all press-scale hover:opacity-90 shadow-sm"
+            className="px-3.5 py-1.5 text-xs rounded-md text-[var(--error-fg)] transition-[opacity,transform] motion-reduce:transition-none press-scale hover:opacity-90 shadow-sm"
             style={{ backgroundColor: 'var(--error)' }}>{t('agent.permission.allow_once')}</button>
         </div>
       </div>

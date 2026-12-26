@@ -104,7 +104,7 @@ export default function MemoryEvolutionDomain() {
                 style={{ backgroundColor: autoMemory ? 'var(--accent)' : 'var(--border)' }}
               >
                 <span
-                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all motion-reduce:transition-none shadow-sm"
+                  className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-[left] motion-reduce:transition-none shadow-sm"
                   style={{ left: autoMemory ? '20px' : '2px' }}
                 />
               </button>

@@ -299,7 +299,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
                   <div className="flex gap-2 flex-wrap">
                     <Tooltip text={t('tooltip.model_test')}>
                       <button onClick={() => handleTest(provider.id)} disabled={testingId === provider.id}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] disabled:opacity-50 press-scale transition-all"
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] disabled:opacity-50 press-scale transition-[background-color,border-color,opacity,transform] motion-reduce:transition-none"
                         style={{ borderColor: 'var(--border)' }}>
                         {testingId === provider.id ? <RefreshCw size={12} className="animate-spin" /> : <Wifi size={12} />}
                         {t('models.test')}
@@ -307,7 +307,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
                     </Tooltip>
                     <Tooltip text={t('tooltip.model_fetch')}>
                       <button onClick={() => handleFetchModels(provider.id)} disabled={testingId === provider.id}
-                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] disabled:opacity-50 press-scale transition-all"
+                        className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-lg border bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] disabled:opacity-50 press-scale transition-[background-color,border-color,opacity,transform] motion-reduce:transition-none"
                         style={{ borderColor: 'var(--border)' }}>
                         <RefreshCw size={12} />{t('models.fetch')}
                       </button>

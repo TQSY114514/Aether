@@ -18,14 +18,26 @@ When working inside an Aether source checkout, also consult [`DESIGN.md`](../../
 ## 2. Hard Rules Checklist
 
 - **Theme tokens only**: use `--bg-primary`, `--bg-secondary`, `--elevated-bg`, `--content-bg`, `--border`, `--text-*`, `--accent`, `--accent-fg`, `--success`, `--warning`, `--error`, `--code-*`. Never hardcode hex values or Tailwind color palettes (`bg-red-500`, `text-amber-600`, `text-white` on `var(--accent)`).
-- **Anti-AI-slop**: zero indigo/violet/purple gradients, zero `bg-clip-text`, zero reflexive `backdrop-blur` on flat cards, zero colored glow shadows, zero emoji icons, zero `→`/`←` arrows in UI copy.
+- **Anti-AI-slop**: zero indigo/violet/purple gradients, zero `bg-clip-text`, zero reflexive `backdrop-blur` on flat cards, zero colored glow shadows, zero emoji icons, zero arrows in UI copy.
 - **Density & scale**: use `--space-*` (4px base grid) and `--ctrl-h-*` (`24 / 28 / 32 / 36px`); apply `font-mono tabular-nums` to all timers, tokens, costs, percentages, and counts.
 - **Container queries**: inside resizable panels (`WorkspaceRail`), prefer `@container/rail` utilities over window media queries.
 - **Interactive completeness**: every button/input/row needs `hover`, `focus-visible`, `active`, `disabled`; data views need `loading`, `error`, `empty`.
-- **Motion & Tailwind v4**: use `--ease-out` / `--ease-in-out` / `--ease-drawer` and `--dur-press` / `--dur-fast` / `--dur-base` / `--dur-panel` (never `transition: all`). Pair every `active:scale-*` with `motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none`.
+- **Motion & Tailwind v4**: use `--ease-out` / `--ease-in-out` / `--ease-drawer` and `--dur-press` / `--dur-fast` / `--dur-base` / `--dur-panel` (never `transition: all`). Pair every `active:scale-*` with `:disabled` exclusion (`disabled:active:scale-100` or `enabled:active:scale-*`) and `motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none`.
 - **Component ratchet**: keep new/edited components under 650 lines (`check-ui-tokens.js`).
 
-## 3. Verification Loop
+## 3. Interface Engineering Polish Checks
+
+Distilled from `jakubkrehel/skills` (interface craft) and `aiuxplayground.com` (agentic UX):
+
+- **Concentric radius**: when a padded parent and child share an even inset (up to ~24px padding), set `outerRadius = innerRadius + padding`.
+- **Scroll containment**: give scrollable dialogs, drawers, menus, and side panels `overscroll-behavior: contain` so scrolling past their end does not move the backdrop.
+- **Flex shrink & truncation safety (15-language i18n)**: pair `min-w-0` on text containers (and `minmax(0, 1fr)` on grid tracks) with `shrink-0` on icons, avatars, and icon buttons. Every truncated value needs a way back (tooltip, detail view, or expand). Avoid fixed widths/heights on translated labels.
+- **Accessibility & announcements**: use native `<button>`/`<a href>` instead of clickable `<div>`/`<span>`; icon-only buttons need verb-first `aria-label` (action, never glyph name). Keep polite live regions (`role="status"`) mounted before updating text; use `role="alert"` only for urgent untied errors. Do not put `select-none` on readable text roots or disable submit solely to block validation.
+- **Optical & theme-switch polish**: icons use `currentColor` (no hardcoded SVG hex fills). Popovers scale from their trigger origin (`popover-enter-tr` / `popover-scale-up`). Theme switches run under `.theme-switching` transition suppression in `theme.ts` so colors do not smear.
+- **Dual state machine for agent UI**: render message state (`queued` / `thinking` / `streaming` / `complete` / `error`) and nested tool-call state (`input-streaming` / `running` / `approval-requested` / `output` / `error`) inline and independently. Permission gates must expose exact payload/target args with explicit approve/deny controls.
+- **Diff-audit workflow (for major redesigns)**: before rewriting a complex screen, audit current defects against `DESIGN.md` tokens first, then propose 3 distinct structural directions explaining the trade-offs before editing code.
+
+## 4. Verification Loop
 
 ```bash
 cd app

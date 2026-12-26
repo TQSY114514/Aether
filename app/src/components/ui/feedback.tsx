@@ -165,7 +165,7 @@ function Toaster() {
         <div
           key={ct.id}
           onClick={() => handleSessionClick(ct)}
-          className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs cursor-pointer hover:opacity-90 transition-all max-w-sm"
+          className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs cursor-pointer hover:opacity-90 transition-[opacity,transform] motion-reduce:transition-none max-w-sm"
           style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--accent)', color: 'var(--text-primary)' }}
         >
           <Bell size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />
@@ -195,7 +195,7 @@ function Toaster() {
         return (
           <div
             key={tItem.id}
-            className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs max-w-sm transition-all"
+            className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs max-w-sm transition-[opacity,transform] motion-reduce:transition-none"
             style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
           >
             {isSpecial ? (
@@ -291,7 +291,7 @@ function ConfirmHost({ state, onConfirm, onCancel }: { state: ConfirmState; onCo
           <button
             ref={cancelBtnRef}
             onClick={onCancel}
-            className="px-3.5 py-1.5 text-xs rounded-md border hover:bg-[var(--bg-secondary)] transition-all press-scale"
+            className="px-3.5 py-1.5 text-xs rounded-md border hover:bg-[var(--bg-secondary)] transition-[background-color,transform] motion-reduce:transition-none press-scale"
             style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
           >
             {state.cancelText || t('common.cancel', '取消')}
@@ -299,7 +299,7 @@ function ConfirmHost({ state, onConfirm, onCancel }: { state: ConfirmState; onCo
           <button
             ref={confirmBtnRef}
             onClick={onConfirm}
-            className="px-3.5 py-1.5 text-xs rounded-md text-white transition-all press-scale hover:opacity-90 shadow-sm font-medium"
+            className={`px-3.5 py-1.5 text-xs rounded-md ${danger ? 'text-[var(--error-fg)]' : 'text-[var(--accent-fg)]'} transition-[opacity,transform] motion-reduce:transition-none press-scale hover:opacity-90 shadow-sm font-medium`}
             style={{ backgroundColor: danger ? 'var(--error)' : 'var(--accent)' }}
           >
             {state.confirmText || t('common.confirm', '确定')}

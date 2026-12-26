@@ -305,7 +305,7 @@ export default function WorkspaceQuickMenu({
             ) : filteredSubagents.length === 0 ? (
               <div className="px-2.5 py-2 text-[11px] text-[var(--text-muted)]">{tr('workspace.quick.no_subagents', 'No recent subagents in this session.')}</div>
             ) : (
-              <div className="space-y-0.5 max-h-[180px] overflow-y-auto">
+              <div className="space-y-0.5 max-h-[180px] overflow-y-auto overscroll-contain">
                 {filteredSubagents.map((sub) => (
                   <button key={sub.id} type="button" role="menuitem" onClick={() => handleInspect(sub.id)} className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] text-left hover:bg-[var(--bg-secondary)] active:scale-[0.99] cursor-pointer ${FOCUS_RING}`}>
                     <SubagentStatusIcon status={sub.status} />

@@ -381,7 +381,7 @@ export default function OverviewPanel({
       </div>
 
       {/* Scrollable Overview content */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-2.5 py-2.5 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-3">
         {/* Primary AGY-style action list */}
         <OverviewQuickActions
           activeTab={activeTab}

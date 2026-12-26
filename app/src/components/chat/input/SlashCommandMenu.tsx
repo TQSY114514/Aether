@@ -48,7 +48,7 @@ export default function SlashCommandMenu({
   return (
     <div
       ref={menuRef}
-      className="slash-menu w-[440px] max-w-[calc(100vw-32px)] max-h-80 overflow-y-auto rounded-lg border shadow-xl z-50 text-xs select-none"
+      className="slash-menu w-[440px] max-w-[calc(100vw-32px)] max-h-80 overflow-y-auto overscroll-contain rounded-lg border shadow-xl z-50 text-xs select-none"
       style={{
         backgroundColor: 'var(--bg-primary)',
         borderColor: 'var(--border)',

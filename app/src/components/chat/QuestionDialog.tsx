@@ -140,7 +140,7 @@ export default function QuestionDialog() {
         </button>
       </div>
 
-      <div className="space-y-3.5 max-h-[260px] overflow-y-auto pr-0.5">
+      <div className="space-y-3.5 max-h-[260px] overflow-y-auto overscroll-contain pr-0.5">
         {req.questions.map((q, qi) => (
           <div key={qi}>
             {q.header && (

@@ -422,7 +422,7 @@ export default function Sidebar() {
           </div>
 
           <style>{`.sidebar-quiet-scroll{scrollbar-gutter:stable}.sidebar-quiet-scroll::-webkit-scrollbar-thumb{background:transparent}.sidebar-quiet-scroll:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text-muted) 42%,transparent)}`}</style>
-          <div ref={listScrollRef} className="flex-1 overflow-y-auto px-2 pb-1 scroll-bounce sidebar-quiet-scroll" style={{ scrollbarGutter: 'stable' }}>
+          <div ref={listScrollRef} className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1 scroll-bounce sidebar-quiet-scroll" style={{ scrollbarGutter: 'stable' }}>
             {flatRows.length === 0 && ftsState.hits.length === 0 && (
               <div className="text-center py-8 px-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {searchQuery

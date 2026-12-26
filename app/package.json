@@ -88,6 +88,7 @@
     "electron/worktreeManager.js",
     "electron/skills/",
     "skills/ui-design/",
+    "skills/diagram-design/",
     "package.json",
     "scripts/gen-third-party-notices.mjs",
     "README.md",

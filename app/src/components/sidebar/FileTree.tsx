@@ -275,7 +275,7 @@ export default function FileTree({
       )}
       {(open || isAlwaysOpen) && (
         <div
-          className={`${isAlwaysOpen ? 'flex-1 min-h-0 overflow-y-auto p-1.5' : 'max-h-56 overflow-y-auto mb-1.5'} rounded-lg border`}
+          className={`${isAlwaysOpen ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain p-1.5' : 'max-h-56 overflow-y-auto overscroll-contain mb-1.5'} rounded-lg border`}
           style={{ borderColor: 'var(--border)' }}
         >
           <form

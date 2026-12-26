@@ -210,7 +210,7 @@ export default function FeatureFlagsCard() {
                 style={{ backgroundColor: flag.enabled ? 'var(--accent)' : 'var(--border)' }}
               >
                 <span
-                  className="absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white transition-all motion-reduce:transition-none shadow-xs"
+                  className="absolute top-0.5 w-3.5 h-3.5 rounded-full bg-white transition-[left] motion-reduce:transition-none shadow-xs"
                   style={{ left: flag.enabled ? '20px' : '2px' }}
                 />
               </button>

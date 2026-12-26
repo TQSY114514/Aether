@@ -107,7 +107,7 @@ export default function MessageNav({
             aria-label={`跳转至第 ${turnNum} 条提问`}
           >
             <span
-              className="rounded-full transition-all duration-150"
+              className="rounded-full transition-[width,height,background-color] duration-150 motion-reduce:transition-none"
               style={{
                 width: isActive || isHovered ? '13px' : '7px',
                 height: isActive || isHovered ? '2.5px' : '2px',
@@ -136,7 +136,7 @@ export default function MessageNav({
       {/* 悬停预览卡片 — 精准锚定在当前刻度的 Y 轴中心，不随鼠标微动抖动 */}
       {hoverMsg && hoverState && (
         <div
-          className="absolute z-50 bg-[var(--bg-primary)] border border-[var(--border)] rounded-lg shadow-lg px-2.5 py-2 text-xs pointer-events-none transition-all duration-100"
+          className="absolute z-50 bg-[var(--bg-primary)] border border-[var(--border)] rounded-lg shadow-lg px-2.5 py-2 text-xs pointer-events-none transition-[opacity,transform] duration-100 motion-reduce:transition-none"
           style={{
             top: getTickTop(hoverState.idx),
             left: '100%',

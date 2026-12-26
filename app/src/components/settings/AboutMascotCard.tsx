@@ -141,7 +141,7 @@ export default function AboutMascotCard() {
           style={{ backgroundColor: mascotEnabled ? 'var(--accent)' : 'var(--border)' }}
         >
           <span
-            className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-all shadow-xs motion-reduce:transition-none"
+            className="absolute top-0.5 w-4 h-4 rounded-full bg-white transition-[left] shadow-xs motion-reduce:transition-none"
             style={{ left: mascotEnabled ? '22px' : '2px' }}
           />
         </button>
