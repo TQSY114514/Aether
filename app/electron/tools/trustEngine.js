@@ -18,6 +18,7 @@
 const fs = require('fs')
 const path = require('path')
 const { WRITE_TOOLS, normalizeAgentMode } = require('../llm/toolLoopUtils')
+const { getAllBenignPatterns } = require('../languages/registry')
 
 let baseTrustEngine = null
 try {
@@ -53,8 +54,9 @@ function isDestructiveCommand(cmd) {
 
 function isBenignCommand(cmd) {
   const c = String(cmd || '').trim()
-  if (!c || isHighRiskShellCommand(c)) return false
-  return BENIGN_SHELL_REGEX.test(c) && !SHELL_CHAIN_REGEX.test(c)
+  if (!c || isHighRiskShellCommand(c) || SHELL_CHAIN_REGEX.test(c)) return false
+  if (BENIGN_SHELL_REGEX.test(c)) return true
+  return getAllBenignPatterns().some((re) => re.test(c))
 }
 
 function isReadOnlyPlanShellCommand(cmd) {

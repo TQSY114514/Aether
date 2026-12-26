@@ -25,6 +25,7 @@ const path = require('path')
 const { getWorkspaceRoot, checkWritePath } = require('../tools/sandbox')
 const lintTestRepair = require('./lintTestRepair')
 const { completeChatMessage } = require('./providerAdapter')
+const { resolveTestPath } = require('../languages/toolchain')
 
 const MAX_FIX_CYCLES = 3
 const RUN_TIMEOUT_MS = 60000
@@ -32,18 +33,7 @@ const MAX_OUTPUT = 6000
 
 // Suggest a sensible test path for a project type. The model may override it.
 function suggestTestPath(root, projectType) {
-  switch (projectType) {
-    case 'node': {
-      // TypeScript projects conventionally use .test.ts; detect via tsconfig.json.
-      const isTS = fs.existsSync(path.join(root, 'tsconfig.json'))
-      return path.join(root, 'test', isTS ? 'test_first_tmp.test.ts' : 'test_first_tmp.test.js')
-    }
-    case 'python': return path.join(root, 'test', 'test_first_tmp.py')
-    case 'rust': return path.join(root, 'tests', 'test_first_tmp.rs')
-    case 'go': return path.join(root, 'test_first_tmp_test.go')
-    case 'java': return path.join(root, 'src', 'test', 'java', 'TestFirstTmp.java')
-    default: return path.join(root, 'test', 'test_first_tmp')
-  }
+  return resolveTestPath(root, projectType, 'test_first_tmp') || path.join(root, 'test', 'test_first_tmp')
 }
 
 // Parse a model response into a list of { path, content }. Accepts a JSON array

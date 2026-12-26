@@ -268,6 +268,60 @@ async function diagnoseSystem(db, { cwd, sessionId } = {}) {
     })
   }
 
+  // 2b. Polyglot toolchain & detected-language LSP readiness (live PATH checks).
+  try {
+    const { isCommandOnPath } = require('../context/lspClient')
+    const { detectWorkspaceLanguages } = require('../languages/detect')
+    const { getPack } = require('../languages/registry')
+    const { resolveToolchain } = require('../languages/toolchain')
+    const extraBins = [
+      ['uv', '--version'],
+      ['go', 'version'],
+      ['rustc', '--version'],
+      ['java', '-version'],
+      ['dotnet', '--version'],
+      ['ruby', '--version'],
+      ['php', '--version'],
+    ]
+    for (const [bin, flag] of extraBins) {
+      if (isCommandOnPath(bin)) {
+        tools[bin] = probeCliTool(bin, [flag])
+      } else {
+        tools[bin] = { found: false, version: null }
+      }
+    }
+
+    const wsRoot = cwd ? path.resolve(String(cwd)) : getWorkspaceRoot(sessionId)
+    if (wsRoot && fs.existsSync(wsRoot)) {
+      const detected = detectWorkspaceLanguages(wsRoot)
+      for (const lang of detected.languages) {
+        const pack = getPack(lang.id)
+        if (!pack) continue
+        const tc = resolveToolchain(wsRoot, { language: lang.id, commandExists: isCommandOnPath })
+        const servers = pack.lsp?.servers || []
+        const availableLsp = servers.find((s) => isCommandOnPath(s.command))
+        const installHint = servers[0]?.installHint || ''
+        if (tc && tc.test) {
+          checks.push({
+            category: 'tools',
+            name: `Language Toolchain (${pack.displayName})`,
+            status: availableLsp || servers.length === 0 ? 'pass' : 'warn',
+            message: availableLsp
+              ? `Ready — test: ${tc.test}, LSP: ${availableLsp.command}`
+              : `Degraded — test: ${tc.test}, LSP missing${installHint ? ` (${installHint})` : ''}`,
+          })
+        } else {
+          checks.push({
+            category: 'tools',
+            name: `Language Toolchain (${pack.displayName})`,
+            status: 'warn',
+            message: `Missing runnable test command${installHint ? ` — LSP hint: ${installHint}` : ''}`,
+          })
+        }
+      }
+    }
+  } catch {}
+
   // 3. Database Health
   const dbHealth = {
     path: db && db.name ? db.name : ':memory:',

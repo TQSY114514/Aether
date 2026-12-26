@@ -124,6 +124,21 @@ function compileSafeRegex(raw, defaultFlags = '') {
   }
 }
 
+const TOOLCHAIN_KEYS = ['test', 'lint', 'format', 'typecheck', 'build']
+
+function normalizeToolchain(raw) {
+  const out = { test: null, lint: null, format: null, typecheck: null, build: null }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out
+  for (const key of TOOLCHAIN_KEYS) {
+    const val = raw[key]
+    if (typeof val === 'string') {
+      const trimmed = val.trim()
+      if (trimmed && trimmed.length <= 256) out[key] = trimmed
+    }
+  }
+  return out
+}
+
 function normalizeConfig(raw = {}) {
   const tools = raw.tools || {}
   const routingRules = Array.isArray(raw.routingRules)
@@ -141,6 +156,7 @@ function normalizeConfig(raw = {}) {
       deny: Array.isArray(tools.deny) ? tools.deny.map(String) : [],
       allow: Array.isArray(tools.allow) ? tools.allow.map(String) : [],
     },
+    toolchain: normalizeToolchain(raw.toolchain),
     ignorePatterns: Array.isArray(raw.ignorePatterns) ? raw.ignorePatterns.map(String) : [],
     redactPatterns: Array.isArray(raw.redactPatterns) ? raw.redactPatterns.map(String).filter(Boolean).slice(0, 32) : [],
     routingRules,

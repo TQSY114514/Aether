@@ -78,6 +78,7 @@
     "electron/evolution/",
     "electron/mcp/",
     "electron/context/",
+    "electron/languages/",
     "electron/db/",
     "electron/native/",
     "electron/plugins/",

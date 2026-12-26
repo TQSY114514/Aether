@@ -12,45 +12,28 @@
 // ───────────────────────────────────────────────────────────────────────────
 
 const { completeChat } = require('./providerAdapter')
+const { detectPrimaryLanguage } = require('../languages/detect')
+const { resolveToolchain } = require('../languages/toolchain')
+const { resolveWindowsInvocation, safeIsCommandOnPath } = require('./lintTestRepair')
 
 const MAX_CYCLES = 5
 const TEST_TIMEOUT_MS = 30000
 const ANALYSIS_TIMEOUT_MS = 15000
 const MAX_ERROR_OUTPUT = 8000
 
-const TEST_COMMANDS = {
-  node:    ['npm test', 'npm run test'],
-  python:  ['pytest', 'python -m pytest', 'python -m unittest discover'],
-  rust:    ['cargo test'],
-  go:      ['go test ./...'],
-  java:    ['mvn test', 'gradle test'],
-}
-
 function detectProjectType(rootDir) {
-  try {
-    const fs = require('fs'), path = require('path')
-    if (fs.existsSync(path.join(rootDir, 'package.json'))) return 'node'
-    if (fs.existsSync(path.join(rootDir, 'requirements.txt')) || fs.existsSync(path.join(rootDir, 'pyproject.toml'))) return 'python'
-    if (fs.existsSync(path.join(rootDir, 'Cargo.toml'))) return 'rust'
-    if (fs.existsSync(path.join(rootDir, 'go.mod'))) return 'go'
-    if (fs.existsSync(path.join(rootDir, 'pom.xml')) || fs.existsSync(path.join(rootDir, 'build.gradle'))) return 'java'
-  } catch {}
-  return null
+  return detectPrimaryLanguage(rootDir)
 }
 
 function findTestCommand(projectType, rootDir) {
   try {
-    const fs = require('fs'), path = require('path')
-    for (const cmd of (TEST_COMMANDS[projectType] || [])) {
-      if (projectType === 'node') {
-        const pkgPath = path.join(rootDir, 'package.json')
-        if (fs.existsSync(pkgPath)) {
-          if (!JSON.parse(fs.readFileSync(pkgPath, 'utf-8')).scripts?.test) continue
-        }
-      }
-      try { require.resolve(cmd.split(/\s+/)[0]) } catch { continue }
-      return cmd
-    }
+    const lang = projectType || detectProjectType(rootDir)
+    if (!lang || !rootDir) return null
+    const tc = resolveToolchain(rootDir, {
+      language: lang,
+      commandExists: safeIsCommandOnPath,
+    })
+    return tc?.test || null
   } catch {}
   return null
 }
@@ -70,7 +53,10 @@ function splitCmd(cmd) {
 function runCommand(cmd, cwd, timeoutMs) {
   const { runCommand: spawnRun } = require('../tools/exec')
   const [prog, args] = splitCmd(cmd)
-  return spawnRun(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+  const inv = process.platform === 'win32'
+    ? resolveWindowsInvocation(prog, args)
+    : { file: prog, args }
+  return spawnRun(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     .then(({ stdout, stderr, exitCode, timedOut }) => ({
       exitCode: exitCode ?? -1,
       stdout: (stdout || '').slice(0, MAX_ERROR_OUTPUT),
