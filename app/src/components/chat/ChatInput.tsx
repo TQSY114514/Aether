@@ -204,6 +204,20 @@ export default function ChatInput() {
     return /deepseek[_-](r\d|reasoner)/i.test(name) || /deephermes/i.test(name)
   }, [activeModelId, allModels])
 
+  const supportsReasoningControl = useMemo(() => {
+    if (!activeModelId) return false
+    const m = allModels.find(x => x.id === activeModelId)
+    const name = (m?.model_name || '').toLowerCase()
+    if (!name) return false
+    if (/^o[134]|^gpt-5/i.test(name)) return true
+    if (/claude/i.test(name)) return true
+    if (/deepseek[_-](r\d|reasoner)/i.test(name)) return true
+    if (/(deephermes|hermes[_-]?[34]|nous[_-]hermes)/i.test(name)) return true
+    if (name.startsWith('qwq') || name.startsWith('qwen3') || (name.startsWith('qwen') && (name.includes('-thinking') || name.includes('-reason') || name.includes('_thinking') || name.includes('_reason')))) return true
+    if (name.includes('gemini-2.5') || name.includes('gemini-3') || (name.includes('gemini') && name.includes('thinking'))) return true
+    return false
+  }, [activeModelId, allModels])
+
   const sessionIdRef = useRef(currentSessionId)
   useEffect(() => { sessionIdRef.current = currentSessionId }, [currentSessionId])
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -797,6 +811,10 @@ export default function ChatInput() {
             </div>
           )}
 
+          {isStreaming && (
+            <StreamingStatusBar sessionId={currentSessionId} />
+          )}
+
           {/* Integrated Bottom Toolbar inside Composer */}
           <div className="flex items-center justify-between gap-1.5 pt-2 mt-1.5 border-t flex-nowrap min-w-0" style={{ borderColor: 'color-mix(in srgb, var(--border) 65%, transparent)' }}>
             <div className="flex items-center gap-1.5 flex-nowrap min-w-0 shrink">
@@ -852,14 +870,13 @@ export default function ChatInput() {
                 level={effortLevel}
                 onLevelChange={setEffortLevel}
                 isBinary={isBinaryReasoning}
+                unsupported={!supportsReasoningControl}
                 compact
               />
             </div>
 
-            <div className="flex items-center gap-1.5 min-w-0 shrink ml-auto flex-nowrap">
-              {isStreaming ? (
-                <StreamingStatusBar sessionId={currentSessionId} />
-              ) : (
+            <div className="flex items-center gap-1.5 min-w-0 shrink-0 ml-auto flex-nowrap">
+              {!isStreaming && (
                 <SessionUsageRollbackBadge sessionId={currentSessionId} />
               )}
 

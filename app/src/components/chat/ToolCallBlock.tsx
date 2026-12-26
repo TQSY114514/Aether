@@ -156,7 +156,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
   const compactFailureBadge = deriveCompactFailureBadge(tool, isCommand, t)
 
   if (compact && !open && !tool.diff && !tool.afterSnapshot) {
-    const compactText = isCommand ? (cmdString ? `${label} · ${cmdString}` : label) : label
+    const compactText = isCommand && cmdString ? `${tool.name === 'run_command' ? t('tool.run_command') : label} ${cmdString}` : label
     return (
       <div className="py-0.5">
         <button
