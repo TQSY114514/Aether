@@ -18,13 +18,22 @@ const { fileURLToPath, pathToFileURL } = require('url')
 const path = require('path')
 const fs = require('fs')
 
+const { getAllLspLanguageIds, getAllLspCandidates } = require('../languages/registry')
+
 const DEFAULT_TIMEOUT_MS = 8000
 
-// Canonical language names — kept in sync with symbolExtractor.detectLanguage.
+// Canonical language names — pack extensions plus P2 languages ready for LSP.
 const EXTS_TO_LANG = {
   '.js': 'javascript', '.jsx': 'javascript', '.ts': 'javascript',
   '.tsx': 'javascript', '.mjs': 'javascript', '.cjs': 'javascript',
-  '.py': 'python', '.rs': 'rust', '.go': 'go', '.java': 'java', '.kt': 'kotlin',
+  '.mts': 'javascript', '.cts': 'javascript',
+  '.py': 'python', '.pyi': 'python',
+  '.rs': 'rust', '.go': 'go',
+  '.java': 'java', '.kt': 'kotlin', '.kts': 'kotlin',
+  '.cs': 'csharp',
+  '.c': 'c', '.h': 'c', '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.hxx': 'cpp', '.hh': 'cpp',
+  '.rb': 'ruby', '.php': 'php', '.dart': 'dart',
+  '.sh': 'shell', '.bash': 'shell', '.zsh': 'shell',
 }
 
 // Which languages get a server and how to launch it.
@@ -34,29 +43,53 @@ const unavailableLangs = new Map() // language -> expiry timestamp (ms)
 const serverCooldowns = new Map() // `${root}|${language}` -> expiry timestamp (ms)
 const STARTUP_COOLDOWN_MS = 30000
 
+const _packCandidates = getAllLspCandidates()
 const LANGUAGE_SERVER_CANDIDATES = {
-  python: [
-    { command: 'pyright-langserver', args: ['--stdio'] },
-    { command: 'pylsp', args: [] },
+  python: _packCandidates.python || [],
+  go: _packCandidates.go || [],
+  rust: _packCandidates.rust || [],
+  java: (_packCandidates.java || []).filter((c) => c.command !== 'kotlin-language-server'),
+  kotlin: (_packCandidates.java || []).filter((c) => c.command === 'kotlin-language-server'),
+  csharp: _packCandidates.csharp || [],
+  c: _packCandidates.cpp || [],
+  cpp: _packCandidates.cpp || [],
+  ruby: _packCandidates.ruby || [],
+  php: _packCandidates.php || [],
+  dart: [
+    { command: 'dart', args: ['language-server', '--protocol=lsp'], installHint: 'Install Dart SDK' },
   ],
-  go: [
-    { command: 'gopls', args: [] },
-  ],
-  rust: [
-    { command: 'rust-analyzer', args: [] },
+  shell: [
+    { command: 'bash-language-server', args: ['start'], installHint: 'npm i -g bash-language-server' },
   ],
 }
 
 const LSP_LANGUAGE_IDS = {
-  '.js': 'javascript',
-  '.jsx': 'javascriptreact',
-  '.ts': 'typescript',
-  '.tsx': 'typescriptreact',
-  '.mjs': 'javascript',
-  '.cjs': 'javascript',
-  '.py': 'python',
-  '.go': 'go',
-  '.rs': 'rust',
+  ...getAllLspLanguageIds(),
+  '.dart': 'dart',
+  '.sh': 'shellscript',
+  '.bash': 'shellscript',
+  '.zsh': 'shellscript',
+}
+
+function getServerCandidates(language) {
+  return (LANGUAGE_SERVER_CANDIDATES[language] || []).slice()
+}
+
+function getInstallHint(language) {
+  return LANGUAGE_SERVER_CANDIDATES[language]?.[0]?.installHint || null
+}
+
+function getProjectLspOverride(root, language) {
+  if (!root || !language) return null
+  try {
+    const { loadProjectConfig } = require('../config/projectConfig')
+    const cfg = loadProjectConfig(root)
+    const entry = cfg?.lsp?.[String(language).toLowerCase()]
+    if (entry && typeof entry.command === 'string' && entry.command.trim()) {
+      return { command: entry.command.trim(), args: Array.isArray(entry.args) ? entry.args : [] }
+    }
+  } catch {}
+  return null
 }
 
 const WIN_EXECUTABLE_EXTS = ['.exe', '.cmd', '.bat', '.com']
@@ -1313,7 +1346,7 @@ const clientCache = new Map()
  */
 async function searchWorkspace(root, query, { language = 'javascript', timeoutMs } = {}) {
   if (isLanguageUnavailable(language)) return null
-  const server = serverOverrides.get(language) || defaultServerFor(language)
+  const server = serverOverrides.get(language) || getProjectLspOverride(root, language) || defaultServerFor(language)
   if (!server) return null
   const key = `${root}|${language}`
   const cooldownUntil = serverCooldowns.get(key)
@@ -1364,7 +1397,7 @@ function clientFor(root, language = 'javascript') {
   const key = `${root}|${language}`
   const cooldownUntil = serverCooldowns.get(key)
   if (cooldownUntil && Date.now() < cooldownUntil) return null
-  const server = serverOverrides.get(language) || defaultServerFor(language)
+  const server = serverOverrides.get(language) || getProjectLspOverride(root, language) || defaultServerFor(language)
   if (!server) return null
   let client = clientCache.get(key)
   if (!client) {
@@ -1667,6 +1700,9 @@ module.exports = {
   syncDocumentAfterEdit,
   formatDiagnosticsSummary,
   configureServer,
+  getServerCandidates,
+  getInstallHint,
+  LSP_LANGUAGE_IDS,
   disposeAll,
   DEFAULT_TIMEOUT_MS,
 }

@@ -847,14 +847,22 @@ const TOOLS = [
     if (lspFullEnabled(ctx)) {
       try {
         const lsp = require('../context/lspClient')
-        const inferLang = (dir) => {
-          if (fs.existsSync(path.join(dir, 'Cargo.toml'))) return 'rust'
-          if (fs.existsSync(path.join(dir, 'go.mod'))) return 'go'
-          if (fs.existsSync(path.join(dir, 'pyproject.toml')) || fs.existsSync(path.join(dir, 'requirements.txt'))) return 'python'
-          return 'javascript'
+        const { detectWorkspaceLanguages } = require('../languages/detect')
+        const detected = detectWorkspaceLanguages(cwd).languages.map((l) => (l.id === 'node' ? 'javascript' : l.id))
+        const langs = Array.from(new Set(detected.length > 0 ? detected : ['javascript']))
+        const merged = []
+        const seen = new Set()
+        for (const lang of langs) {
+          const r = await lsp.searchWorkspace(cwd, name, { language: lang })
+          if (!Array.isArray(r) || r.length === 0) continue
+          for (const item of r) {
+            const key = `${item.file || item.uri || ''}:${item.line || ''}:${item.name || ''}`
+            if (seen.has(key)) continue
+            seen.add(key)
+            merged.push(item)
+          }
         }
-        const r = await lsp.searchWorkspace(cwd, name, { language: inferLang(cwd) })
-        if (r && r.length) return JSON.stringify(r)
+        if (merged.length > 0) return JSON.stringify(merged)
       } catch {}
     }
     const re = new RegExp(`\\b${name.replace(/[.*+?^${}()[\\]\\]/g, '\\$&')}\\b`)
@@ -1351,6 +1359,17 @@ const TOOLS = [
         }
       } catch {
         return '[BLOCKED] Tool "run_script" is unavailable.'
+      }
+    }
+
+    if (toolName === 'gateway_sidecar') {
+      try {
+        const featureFlags = require('../featureFlags')
+        if (!featureFlags.isEnabled(ctx?.db, 'gateway.sidecar')) {
+          return '[BLOCKED] Tool "gateway_sidecar" is disabled by feature flag "gateway.sidecar".'
+        }
+      } catch {
+        return '[BLOCKED] Tool "gateway_sidecar" is unavailable.'
       }
     }
 
@@ -2491,6 +2510,169 @@ TOOLS.push(
       } catch {}
       return JSON.stringify({ ok: true, cwd: canonical })
     },
+  },
+  // P1-3: Polyglot native bridges exposed strictly as extended tools (outside CORE_10_TOOLS).
+  {
+    name: 'python_exec',
+    description: 'Execute a Python snippet with structured JSON stdin/stdout via pythonBridge (sanitized env, realpath cwd, output cap, kill-tree timeout). Use via call_extended_tool.',
+    risk: 'dangerous',
+    parameters: {
+      type: 'object',
+      properties: {
+        code: { type: 'string', description: 'Python source code to execute' },
+        input: { description: 'Optional JSON-serializable input payload' },
+        cwd: { type: 'string', description: 'Optional working directory inside workspace' },
+        timeoutMs: { type: 'number', description: 'Timeout in ms (1000-60000, default 15000)' },
+      },
+      required: ['code'],
+    },
+    run: async (args, ctx) => {
+      const code = typeof args.code === 'string' ? args.code : ''
+      if (!code.trim()) return JSON.stringify({ ok: false, error: 'code is required' })
+      const sb = require('./sandbox')
+      const rawCwd = args.cwd ? String(args.cwd) : (sb.getWorkspaceRoot(ctx?.sessionId) || process.cwd())
+      if (sb.isForbiddenCwd(rawCwd)) return JSON.stringify({ ok: false, error: 'forbidden cwd' })
+      guardWorkspaceRead(rawCwd, ctx, 'cwd')
+      const timeoutMs = Math.max(1000, Math.min(60000, Number(args.timeoutMs) || 15000))
+      const pythonBridge = require('../native/pythonBridge')
+      const res = await pythonBridge.runPythonJson({
+        code,
+        input: args.input,
+        cwd: rawCwd,
+        timeoutMs,
+      })
+      return JSON.stringify({
+        ok: Boolean(res?.ok),
+        error: res?.error,
+        message: res?.message,
+        hasJson: Boolean(res?.hasJson),
+        data: res?.data,
+        stdout: res?.stdout,
+        stderr: res?.stderr,
+        exitCode: res?.exitCode ?? null,
+        timedOut: Boolean(res?.timedOut),
+      })
+    },
+  },
+  {
+    name: 'wasm_plugin_run',
+    description: 'Run an exported function from a manifest-declared WebAssembly plugin inside <workspace>/.aether/plugins/ using an isolated worker thread (deny-by-default imports, capped memory, timeout).',
+    risk: 'dangerous',
+    parameters: {
+      type: 'object',
+      properties: {
+        module: { type: 'string', description: 'Plugin wasm filename or relative path inside .aether/plugins/' },
+        exportName: { type: 'string', description: 'Exported WASM function name declared in the plugin manifest' },
+        args: { type: 'array', items: { type: 'number' }, description: 'Numeric arguments to pass to the export' },
+        timeoutMs: { type: 'number', description: 'Worker timeout in ms (100-15000, default 5000)' },
+      },
+      required: ['module', 'exportName'],
+    },
+    run: async (args, ctx) => {
+      const sb = require('./sandbox')
+      const root = sb.getWorkspaceRoot(ctx?.sessionId)
+      if (!root) return JSON.stringify({ ok: false, error: 'no workspace root' })
+      const pluginsRoot = path.join(path.resolve(root), '.aether', 'plugins')
+      if (!fs.existsSync(pluginsRoot)) return JSON.stringify({ ok: false, error: 'plugins directory not found (.aether/plugins)' })
+      let realPluginsRoot
+      try { realPluginsRoot = fs.realpathSync(pluginsRoot) } catch { return JSON.stringify({ ok: false, error: 'plugins directory unreadable' }) }
+
+      const relMod = String(args.module || '').trim()
+      const exportName = String(args.exportName || '').trim()
+      if (!relMod || !exportName) return JSON.stringify({ ok: false, error: 'module and exportName are required' })
+      if (!relMod.toLowerCase().endsWith('.wasm')) return JSON.stringify({ ok: false, error: 'only .wasm modules are allowed' })
+
+      const targetPath = path.resolve(realPluginsRoot, relMod)
+      let realTarget
+      try { realTarget = fs.realpathSync(targetPath) } catch { return JSON.stringify({ ok: false, error: 'wasm module not found' }) }
+      const relCheck = path.relative(realPluginsRoot, realTarget)
+      if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+        return JSON.stringify({ ok: false, error: 'wasm module escapes .aether/plugins' })
+      }
+
+      // Require a sibling manifest (<name>.json or manifest.json) explicitly listing allowed exports.
+      const baseNoExt = realTarget.replace(/\.wasm$/i, '')
+      const manifestCandidates = [`${baseNoExt}.json`, path.join(path.dirname(realTarget), 'manifest.json')]
+      let manifest = null
+      for (const mc of manifestCandidates) {
+        try {
+          if (fs.existsSync(mc)) {
+            const realMc = fs.realpathSync(mc)
+            const relMc = path.relative(realPluginsRoot, realMc)
+            if (relMc && !relMc.startsWith('..') && !path.isAbsolute(relMc)) {
+              manifest = JSON.parse(fs.readFileSync(realMc, 'utf8'))
+              break
+            }
+          }
+        } catch {}
+      }
+      if (!manifest || !Array.isArray(manifest.exports) || !manifest.exports.includes(exportName)) {
+        return JSON.stringify({ ok: false, error: `export "${exportName}" is not declared in plugin manifest` })
+      }
+
+      const fnArgs = Array.isArray(args.args) ? args.args.map(Number).filter(Number.isFinite) : []
+      const timeoutMs = Math.max(100, Math.min(15000, Number(args.timeoutMs) || 5000))
+      const bytes = fs.readFileSync(realTarget)
+      const wasmHost = require('../native/wasmHost')
+      const res = await wasmHost.runWasmInWorker(bytes, exportName, fnArgs, { timeoutMs })
+      return JSON.stringify(res)
+    },
+  },
+  {
+    name: 'gateway_sidecar',
+    description: 'Manage the optional Go aether-gateway sidecar (status/start/stop). Gated by feature flag "gateway.sidecar" (default off; distinct from "gateway.enabled").',
+    risk: 'dangerous',
+    parameters: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['status', 'start', 'stop'] },
+      },
+      required: ['action'],
+    },
+    run: async (args, ctx) => {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(ctx?.db, 'gateway.sidecar')) {
+        return JSON.stringify({ ok: false, error: 'gateway.sidecar feature flag is disabled' })
+      }
+      const goGateway = require('../native/goGateway')
+      const action = String(args.action || 'status').toLowerCase()
+      if (action === 'status') {
+        const running = globalThis.__aetherGoGatewayHandle || null
+        if (!running) {
+          return JSON.stringify({
+            ok: true,
+            running: false,
+            available: goGateway.isGatewayAvailable(),
+            binary: goGateway.findGatewayBinary(),
+          })
+        }
+        try {
+          const health = await running.healthz()
+          return JSON.stringify({ ok: true, running: true, url: running.url, pid: running.pid, health })
+        } catch (err) {
+          return JSON.stringify({ ok: true, running: false, stale: true, error: err?.message || String(err) })
+        }
+      }
+      if (action === 'stop') {
+        const running = globalThis.__aetherGoGatewayHandle || null
+        if (!running) return JSON.stringify({ ok: true, stopped: false, reason: 'not running' })
+        globalThis.__aetherGoGatewayHandle = null
+        try { await running.stop() } catch {}
+        return JSON.stringify({ ok: true, stopped: true })
+      }
+      if (action === 'start') {
+        if (globalThis.__aetherGoGatewayHandle) {
+          return JSON.stringify({ ok: true, alreadyRunning: true, url: globalThis.__aetherGoGatewayHandle.url, pid: globalThis.__aetherGoGatewayHandle.pid })
+        }
+        if (!goGateway.isGatewayAvailable()) {
+          return JSON.stringify({ ok: false, error: 'aether-gateway binary not found' })
+        }
+        const handle = await goGateway.startGateway({})
+        globalThis.__aetherGoGatewayHandle = handle
+        return JSON.stringify({ ok: true, started: true, url: handle.url, pid: handle.pid })
+      }
+      return JSON.stringify({ ok: false, error: `unsupported action: ${action}` })
+    },
   }
 )
 
@@ -2510,8 +2692,12 @@ function toolsPayload(mode, opts = {}) {
     if (!opts?.includeRunScript && !featureFlags.isEnabled(opts?.db, 'agent.script')) {
       list = list.filter(t => t.name !== 'run_script')
     }
+    if (!featureFlags.isEnabled(opts?.db, 'gateway.sidecar')) {
+      list = list.filter(t => t.name !== 'gateway_sidecar')
+    }
   } catch {
     if (!opts?.includeRunScript) list = list.filter(t => t.name !== 'run_script')
+    list = list.filter(t => t.name !== 'gateway_sidecar')
   }
   const raw = list.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (opts && opts.cacheStable === false) return raw

@@ -283,6 +283,20 @@ function detectSubprojects(rootDir, files) {
  *   subprojects: Array<{ root: string, relRoot: string, language: string, manifest: string, packageManager: string | null }>,
  * }}
  */
+function findPackManifestsInDir(dir, pack) {
+  const found = (pack.manifests || []).filter((m) => existsFile(path.join(dir, m)))
+  if (pack.manifestExtensions && pack.manifestExtensions.length > 0) {
+    try {
+      const exts = new Set(pack.manifestExtensions.map((e) => e.toLowerCase()))
+      for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+        if (!ent.isFile()) continue
+        if (exts.has(path.extname(ent.name).toLowerCase())) found.push(ent.name)
+      }
+    } catch {}
+  }
+  return found
+}
+
 function detectWorkspaceLanguages(rootDir, opts = {}) {
   const root = rootDir ? path.resolve(String(rootDir)) : ''
   if (!root) {
@@ -311,7 +325,7 @@ function detectWorkspaceLanguages(rootDir, opts = {}) {
   let hasMonorepoMarker = false
 
   for (const pack of listPacks()) {
-    const rootManifests = (pack.manifests || []).filter((m) => existsFile(path.join(root, m)))
+    const rootManifests = findPackManifestsInDir(root, pack)
     const { lockfile, packageManager } = detectLockfile(root, pack)
     let fileCount = 0
     for (const ext of pack.extensions || []) {
@@ -403,10 +417,9 @@ function findNearestManifest(startPath, stopRoot) {
 
   while (true) {
     for (const pack of listPacks()) {
-      for (const manifest of pack.manifests || []) {
-        if (existsFile(path.join(cur, manifest))) {
-          return { dir: cur, manifest, language: pack.id, pack }
-        }
+      const found = findPackManifestsInDir(cur, pack)
+      if (found.length > 0) {
+        return { dir: cur, manifest: found[0], language: pack.id, pack }
       }
     }
     const curCmp = process.platform === 'win32' ? cur.toLowerCase() : cur

@@ -224,7 +224,7 @@ function resolveTestPath(rootDir, packId, name = 'test_first_tmp') {
   }
   if (!template) return null
 
-  const formattedName = pack.id === 'java'
+  const formattedName = (pack.id === 'java' || pack.id === 'csharp' || pack.id === 'php')
     ? safeName.replace(/(?:^|[_.-])([a-z])/g, (_, ch) => ch.toUpperCase()).replace(/[^a-zA-Z0-9]/g, '')
     : safeName
 

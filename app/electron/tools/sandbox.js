@@ -562,6 +562,26 @@ const NODE_DYNAMIC_CODE_PATTERNS = [
   /\bwriteFileSync\s*\(/i,
 ]
 
+// Unsafe constructs inside `ruby -e "..."`.
+const RUBY_DYNAMIC_CODE_PATTERNS = [
+  /\bsystem\s*\(/i,
+  /\bexec\s*\(/i,
+  /\bIO\.popen\b/i,
+  /\bOpen3\b/i,
+  /\bFileUtils\.rm/i,
+  /\beval\s*\(/i,
+  /`[^`]+`/,
+  /%x[\(\[{]/,
+]
+
+// Unsafe constructs inside `php -r "..."`.
+const PHP_DYNAMIC_CODE_PATTERNS = [
+  /\b(shell_exec|exec|system|passthru|popen|proc_open)\s*\(/i,
+  /\b(eval|assert)\s*\(/i,
+  /\b(unlink|rmdir|file_put_contents)\s*\(/i,
+  /`[^`]+`/,
+]
+
 // Packages that npx should not be allowed to fetch & execute.
 const NPX_BLOCKED_PACKAGES = new Set([
   'rimraf', 'del-cli', 'shx', 'shelljs', 'ssh2', 'child_process', 'execa',
@@ -697,6 +717,28 @@ function checkCommandParams(cmd, base, _depth = 0) {
     if (codeArg != null) {
       for (const re of NODE_DYNAMIC_CODE_PATTERNS) {
         if (re.test(codeArg)) return { ok: false, reason: '命令被拒绝：node -e 内联代码包含不安全调用（child_process/写文件等），已被沙箱拦截' }
+      }
+    }
+  }
+
+  if (low === 'ruby') {
+    tokens = tokens || tokenizeCommand(cmd)
+    args = args || tokens.slice(1)
+    const codeArg = findCodeArg(args, ['-e'])
+    if (codeArg != null) {
+      for (const re of RUBY_DYNAMIC_CODE_PATTERNS) {
+        if (re.test(codeArg)) return { ok: false, reason: '命令被拒绝：ruby -e 内联代码包含不安全调用（system/exec/eval 等），已被沙箱拦截' }
+      }
+    }
+  }
+
+  if (low === 'php') {
+    tokens = tokens || tokenizeCommand(cmd)
+    args = args || tokens.slice(1)
+    const codeArg = findCodeArg(args, ['-r'])
+    if (codeArg != null) {
+      for (const re of PHP_DYNAMIC_CODE_PATTERNS) {
+        if (re.test(codeArg)) return { ok: false, reason: '命令被拒绝：php -r 内联代码包含不安全调用（system/shell_exec/eval 等），已被沙箱拦截' }
       }
     }
   }
