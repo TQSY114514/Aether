@@ -232,7 +232,7 @@ Aether 提供第一类公民的多模态开发支持，摆脱对任何第三方�
 
 ## 致谢 (Acknowledgements)
 
-Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以下仅为设计思想上的启发与致意；随 Aether 实际打包的第三方库详见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
+Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以下仅为设计思想上的启发与致意；随 Aether 打包的 npm 生产依赖详见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
 ### 核心理念启发
 - **[Claude Code](https://claude.ai/code) (Anthropic)** — 级联式项目指令发现、生命周期钩子模型与渐进式权限阶梯。

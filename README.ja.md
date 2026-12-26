@@ -105,7 +105,7 @@ cd Aether
 
 ## 謝辞 (Acknowledgements)
 
-Aether は、以下のオープンソースプロジェクト、開発ツール、エンジニアリングの先駆者たちの知見に支えられています。ここに挙げるのは設計思想への敬意であり、Aether が実際に同梱しているサードパーティライブラリは [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) に記載しています。
+Aether は、以下のオープンソースプロジェクト、開発ツール、エンジニアリングの先駆者たちの知見に支えられています。ここに挙げるのは設計思想への敬意であり、Aether に同梱される npm の本番依存関係は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) に記載しています。
 
 ### 核となる設計への着想
 - **[Claude Code](https://claude.ai/code) (Anthropic)** — カスケード型のプロジェクト指示探索、ライフサイクルフック、段階的な権限ラダー。
