@@ -239,9 +239,10 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 - **[OpenAI Codex CLI](https://github.com/openai/codex)** — 基于测试与 Git Diff 证据的验证闭环（`toolLoop.js`）、级联指令发现规范、TUI 紧凑运行计时器、单键权限直达（`y/s/a/n`）与快照回退（`rewind`）交互。
 - **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — `AgentMessage` UI 表现层与 LLM 传输层解耦抽象、统一事件流遥测架构（`agentEvents.js`）、运行中动态指令转向（`steering.js`）及超大输出落盘 `$TMPDIR` 并返回尾部切片（`toolResultMiddleware.js`）。
 - **[OpenCode](https://github.com/sst/opencode)** — 终端 TUI 键盘状态机与 Timed Leader Key（`keyHandlers.js`）、`DialogSelect` 窗口化列表、编译期 Prompt 缓存策略（`cachePolicy.js`）及上下文预算管理器（`contextBudget.js`）。
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — 终端 AI 编程 Harness、`robomp` 自动化 Triage 与 PR 机器人、`omp-edit` 哈希锚定代码编辑（`patchEngine.js` 中的 Hashline Edits 防并发冲突与行号漂移）、`tools.commands` 前缀缓存 Schema 裁剪与 `advisor` 回合复核架构（`toolLoop.js`）、`pi-mnemopi` 记忆检索灵感、LSP/DAP 符号级代码智能与多 Worktree 子代理并发编排。
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — 终端 AI 编程 Harness、`robomp` 自动化 Triage 与 PR 机器人、`omp-edit` 哈希锚定代码编辑（`patchEngine.js` 中的 Hashline Edits 防并发冲突与行号漂移）、`tools.commands` 前缀缓存 Schema 裁剪与 `advisor` 回合复核架构（`toolLoop.js`）、`pi-mnemopi` 记忆检索灵感、默认开启的空闲下一句预测（`Tab` / `ArrowRight` 采纳，`poorMode` / `plan` 自动跳过）、LSP/DAP 符号级代码智能与多 Worktree 子代理并发编排。
 - **[Aider](https://github.com/Aider-AI/aider)** — `<<<<<<< SEARCH ... >>>>>>> REPLACE` 容错补丁解析引擎（`patchEngine.js`）、Git 工作流集成与压缩交接提示词设计。
-- **[ZCode](https://github.com/zai-org/ZCode) (Z.ai)** — 8 级级联模糊代码编辑匹配器（`editMatchers.js`）、写前只读时间戳防覆盖哨兵（`sessionContext.js` `readFileState`）、后台任务 `branchGeneration` 隔离与通知批次合并（`backgroundTasks.js`）、内置多 Agent 角色与工作流编排模板（`.aether/agents`、`.aether/workflows`）及 GitHub URL / `owner/repo` 技能一键安装（`skills.js`）。
+- **[ZCode](https://github.com/zai-org/ZCode) (Z.ai)** — 8 级级联模糊代码编辑匹配器（`editMatchers.js`）、写前只读时间戳防覆盖哨兵（`sessionContext.js` `readFileState`）、后台任务 `branchGeneration` 隔离与通知批次合并（`backgroundTasks.js`）、`CommandPalette` 分类标签与工作区文件快速跳转、侧栏 2×3 底部直达导航、内置多 Agent 角色与工作流编排模板（`.aether/agents`、`.aether/workflows`）及 GitHub URL / `owner/repo` 技能一键安装（`skills.js`）。
+- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — 参考其 Go `server-go` sidecar 演进架构落地纯标准库 Go 网关（`services/aether-gateway/`），以及侧栏底部导航布局思路（`SidebarFooterNav.tsx`）。
 - **[Gemini CLI](https://github.com/google-gemini/gemini-cli) & [aichat](https://github.com/sigoden/aichat)** — 上下文 Token 预算估算（`contextBudget.js`）、审批模式切换及 50ms 事件流防抖聚合渲染（`runSession.js`）。
 - **[Cline](https://github.com/cline/cline)、[Roo Code](https://github.com/RooVetGit/Roo-Code) & [Continue](https://github.com/continuedev/continue)** — 冗余工具输出折叠裁剪（`compaction.js`）、可见子步骤任务追踪与声明式配置即代码规范（`.aether/config.json`）。
 - **[Cursor](https://cursor.com) & [Trae](https://trae.ai)** — 剪贴板图片直接粘贴（`Ctrl+V`）、多图拖拽吸附与自适应气泡富媒体预览交互规范（`MessageBubble.tsx`）。
@@ -251,9 +252,10 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 
 ### 上下文、记忆与安全机制
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — 上下文分块压缩算法（`compaction.js`）、工具调用损坏自愈（`toolCallRepair.js`）、只读工具结果缓存（`toolCache.js`）、语义死循环哈希检测（`toolResultHash.js`）及工具输出脱敏截断中间件（`toolResultMiddleware.js`）。
-- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算控制与优雅收尾机制（`iterationBudget.js`）、SQLite + FTS5 长期记忆（`autoMemory.js`）、本地实体关系图谱（`knowledgeGraph.js`）、长对话轨迹压缩（`trajectory.js`）及长效技能习得（`habitLearner.js`）。
+- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算控制与优雅收尾机制（`iterationBudget.js`）、SQLite + FTS5 长期记忆（`autoMemory.js`）、本地实体关系图谱（`knowledgeGraph.js`）、长对话轨迹压缩（`trajectory.js`）、长效技能习得（`habitLearner.js`），以及 **v1.0.0（"The Olympus Release"）** Prompt Cache 遥测与 5 分钟缓存预热窗口倒计时（本地估算，不发送保活请求）、`cache_write_tokens` 字段对齐及终端与 `pythonBridge.js` 的敏感环境变量剥离。
+- **[AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo)** — 吸收记忆出处溯源思路，在 `memoryProjector.js` 落地 `[source: session:<id>; added: YYYY-MM-DD]` 来源出处标注（重新导入时自动剥离后缀）。
 - **[Wish](https://github.com/WindustH/wish-core) (WindustH)** — Prompt Cache 零损耗的按需 CLI 桥接架构、Windows Win32 Job Object 内核级进程树沙箱治理与基于 Fetch 的高韧性流状态机。
-- **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — 本地网关回环绑定与 HTTP Host 头安全校验实践（QVD-2026-57410 防御参考）及 README 徽章视觉规范。
+- **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — 本地网关回环绑定与 HTTP Host 头安全校验实践（QVD-2026-57410 防御参考）、悬停滚动条、侧边栏工程密度、工作区面板组织及 README 徽章视觉规范。
 - **[Open Math Harness](https://github.com/openmathmodel/open-math-harness) (SAIR Foundation)** — 微内核架构不变量守卫与无头隔离规范（借鉴 `architecture.rs` 静态分析思想落地 `check-architecture.js` 5 重架构门禁与无头模式下 `database.js` Electron 依赖解耦）。
 
 ### 评测、代码审查与多 Agent 编排
@@ -265,14 +267,15 @@ Aether 的架构设计与具体模块实现参考并吸收了以下开源项目�
 - **[Kiro](https://aws.amazon.com/q/developer/)** — 推理深度多档位自适应控制（`reasoning.js` / `EffortControl.tsx`）与行内子代理执行视图（`SubagentDeck.tsx`）。
 - **[DS4](https://gist.github.com/antirez) (Salvatore Sanfilippo)** & **[Evolver](https://github.com/EvoMap/evolver)** — 执行前层次化任务分解（`planning.js`）与基因组进化协议 (GEP) 策略反思架构。
 - **[CodeRabbit](https://coderabbit.ai), [Sourcery](https://sourcery.ai) & [Greptile](https://greptile.com)** — 自动化 PR 逐行代码审查、附件反序列化归一化防御（`normalizeLoadedMessages`）、AST/上下文感知高危 API 拦截（`.coderabbit.yaml`）、实时代码异味重构建议与全仓库架构级语义图谱回归防御。
-- **[Amazon Q Developer](https://aws.amazon.com/q/developer/) & [GitHub CodeQL](https://codeql.github.com/)** — 自动化 PR 变更复核、跨会话数据完整性校验、深度语义代码分析与持续静态应用程序安全测试 (SAST)。
+- **[Amazon Q Developer](https://aws.amazon.com/q/developer/)、[Kilo Code](https://kilocode.ai) & [GitHub CodeQL](https://codeql.github.com/)** — 自动化 PR 变更复核、跨会话数据完整性校验、深度语义代码分析与持续静态应用程序安全测试 (SAST)。
 
 ### 核心基础设施与 UI 生态
-- **运行时与存储底座**：[Electron](https://www.electronjs.org) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (Joshua Wise) · [Ink v5](https://github.com/vadimdemedes/ink) (Vadim Demedes) · [React](https://react.dev) · [Zustand](https://github.com/pmndrs/zustand) (Poimandres) · [Tailwind CSS](https://tailwindcss.com)。
+- **运行时、构建与多语言核心**：[Electron](https://www.electronjs.org) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (Joshua Wise) · [Ink v5](https://github.com/vadimdemedes/ink) (Vadim Demedes) · [React](https://react.dev) · [Zustand](https://github.com/pmndrs/zustand) (Poimandres) · [Tailwind CSS](https://tailwindcss.com) · [Vite](https://vite.dev) / [Rolldown](https://rolldown.rs) · [Rust](https://www.rust-lang.org) · [Go](https://go.dev) · [Python](https://www.python.org)（[uv](https://docs.astral.sh/uv/)）· [WebAssembly](https://webassembly.org)。
 - **测试与验证生态**：[Vitest](https://vitest.dev) · [Playwright](https://playwright.dev)。
-- **UI 与内容渲染管线**：[Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
+- **UI、编辑器与内容渲染管线**：[CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
+- **设计工程与动效参考**：[Emil Kowalski](https://emilkowal.ski)（统一缓动曲线、原点感知 Popover 与按压微交互）· [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)（`docs/ui-design.md` 去 AI-Slop 视觉准则）。
 - **组件与协议设计**：[Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api)。
-- **自主 Agent 协作伙伴**：[Google DeepMind Antigravity](https://deepmind.google) — 原生多模态图片双击全屏 Lightbox 模态放大与无 Slop 弹簧动效（`MessageBubble.tsx`）、端到端自主 Agent 编程、复杂任务编排与代码库持续重构协作伙伴。
+- **自主 Agent 协作伙伴**：[Google DeepMind Antigravity](https://deepmind.google) — 右上角 `WorkspaceQuickMenu` 快捷菜单、AGY 风格 `OverviewPanel`（PR、按会话隔离的子智能体、产物与 Git 快照）、常驻 38px `WorkspaceRail` 活动栏、原生多模态图片双击全屏 Lightbox 模态放大与无 Slop 弹簧动效（`MessageBubble.tsx`）、端到端自主 Agent 编程、复杂任务编排与代码库持续重构协作伙伴。
 
 ---
 
