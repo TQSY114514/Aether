@@ -12,7 +12,8 @@
 
 const crypto = require('crypto')
 
-const DEFAULT_TIMEOUT_MS = 120000
+const { DEFAULT_STREAM_IDLE_TIMEOUT_MS, createIdleTimeout } = require('./streamTimeout')
+const DEFAULT_TIMEOUT_MS = DEFAULT_STREAM_IDLE_TIMEOUT_MS
 
 class HttpError extends Error {
   constructor(status, message, type = 'invalid_request_error') {
@@ -91,16 +92,16 @@ async function* streamOpenAICompletions({ provider, model, parsed, streamChat })
   const name = model.model_name
   const id = `chatcmpl-${crypto.randomBytes(12).toString('hex')}`
   const created = Math.floor(Date.now() / 1000)
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
+  const idle = createIdleTimeout(null, { idleMs: DEFAULT_TIMEOUT_MS })
   let roleSent = false
   try {
     for await (const delta of streamChat({
       provider, model,
       messages: parsed.messages,
-      signal: controller.signal,
+      signal: idle.signal,
       options: { temperature: parsed.temperature, max_tokens: parsed.max_tokens },
     })) {
+      idle.touch()
       if (!roleSent) {
         yield `data: ${JSON.stringify(chunk(id, created, name, { role: 'assistant', content: '' }, null))}`
         roleSent = true
@@ -111,7 +112,7 @@ async function* streamOpenAICompletions({ provider, model, parsed, streamChat })
     yield `data: ${JSON.stringify(chunk(id, created, name, {}, 'stop'))}`
     yield 'data: [DONE]'
   } finally {
-    clearTimeout(timer)
+    idle.cleanup()
   }
 }
 

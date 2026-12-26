@@ -25,7 +25,7 @@ function tr(key: string, en: string, zh: string): string {
 }
 
 const FOCUS_RING =
-  'outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none'
+  'outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-[background-color,border-color,color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] motion-reduce:transition-none'
 
 export default function SidebarFooterNav({ currentView, compact = false, onSelect }: SidebarFooterNavProps) {
   const primaryItems: Array<{ id: NavView; icon: typeof MessageSquare; label: string }> = [
@@ -50,9 +50,9 @@ export default function SidebarFooterNav({ currentView, compact = false, onSelec
               title={label}
               aria-label={label}
               aria-current={active ? 'page' : undefined}
-              className={`relative p-2 rounded-[6px] cursor-pointer active:opacity-80 ${FOCUS_RING} ${
+              className={`relative p-2 rounded-[6px] cursor-pointer active:scale-[0.95] active:opacity-80 motion-reduce:transform-none disabled:opacity-45 disabled:cursor-not-allowed ${FOCUS_RING} ${
                 active
-                  ? 'text-[var(--accent)] bg-[var(--elevated-bg,var(--content-bg))] border border-[var(--border)]'
+                  ? 'text-[var(--accent)] bg-[var(--elevated-bg,var(--content-bg))] border border-[var(--border)] hover:border-[var(--accent)]'
                   : 'text-[var(--text-secondary)] border border-transparent hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:text-[var(--text-primary)]'
               }`}
             >
@@ -76,9 +76,9 @@ export default function SidebarFooterNav({ currentView, compact = false, onSelec
               title={label}
               onClick={() => onSelect(id)}
               aria-current={active ? 'page' : undefined}
-              className={`flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-[6px] border min-w-0 cursor-pointer active:opacity-80 ${FOCUS_RING} ${
+              className={`flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-[6px] border min-w-0 cursor-pointer active:scale-[0.97] active:opacity-85 motion-reduce:transform-none disabled:opacity-45 disabled:cursor-not-allowed ${FOCUS_RING} ${
                 active
-                  ? 'bg-[var(--elevated-bg,var(--content-bg))] border-[var(--accent)] text-[var(--text-primary)]'
+                  ? 'bg-[var(--elevated-bg,var(--content-bg))] border-[var(--accent)] text-[var(--text-primary)] hover:bg-[var(--bg-primary)]'
                   : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:text-[var(--text-primary)]'
               }`}
             >

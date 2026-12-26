@@ -320,7 +320,7 @@ function pruneCompletedSubagents() {
  * @param {string} [opts.cwd] - Working directory.
  * @param {'smart_window'|'async_immediate'|'wait_until_done_or_stalled'} [opts.waitMode='smart_window']
  * @param {number} [opts.initialWaitMs=8000]
- * @param {number} [opts.stallTimeoutMs=15000]
+ * @param {number} [opts.stallTimeoutMs=60000]
  * @param {object} [deps={}]
  * @returns {Promise<object>}
  */
@@ -334,7 +334,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     cwd = process.cwd(),
     waitMode = 'smart_window',
     initialWaitMs = 8000,
-    stallTimeoutMs = 15000,
+    stallTimeoutMs = 60000,
     extraContext,
     agentMode,
     tools,

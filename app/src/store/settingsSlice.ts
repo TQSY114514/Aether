@@ -7,7 +7,7 @@ import log from "@/utils/logger"
 
 let _autoThemeCleanup: (() => void) | null = null
 
-const FALLBACK_TIMEOUT_DEFAULT = 30000
+const FALLBACK_TIMEOUT_DEFAULT = 120000
 
 export const createSettingsSlice: StateCreator<AppState, [], [], Partial<AppState>> = (set, get) => ({
   language: "en",

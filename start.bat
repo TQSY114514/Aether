@@ -7,7 +7,7 @@ cd /d "%~dp0"
 for /f "tokens=2 delims=:," %%v in ('findstr /c:"version" app\package.json 2^>nul') do set VERSION=%%v
 set VERSION=%VERSION:"=%
 set VERSION=%VERSION: =%
-if "%VERSION%"=="" set VERSION=0.5.21
+if "%VERSION%"=="" set VERSION=1.2.1
 
 echo.
 echo   Aether v%VERSION%
@@ -23,6 +23,10 @@ if %ERRORLEVEL% neq 0 (
 )
 node --version
 
+:: Read current git commit SHA (empty if not a git checkout)
+set CUR_SHA=
+for /f "delims=" %%s in ('git rev-parse HEAD 2^>nul') do set CUR_SHA=%%s
+
 :: Enter app directory
 cd /d "%~dp0app"
 
@@ -37,10 +41,22 @@ if not exist "node_modules" (
     )
 )
 
-:: Build frontend only if missing or --build is requested
+:: Rebuild frontend if --build is passed, dist is missing, or git HEAD changed since last build
 if "%~1"=="--build" goto do_build
 if not exist "dist\index.html" goto do_build
+if not "%CUR_SHA%"=="" goto compare_sha
 goto after_build
+
+:compare_sha
+setlocal enabledelayedexpansion
+set BUILT_SHA=
+if exist "dist\.build-sha" set /p BUILT_SHA=<"dist\.build-sha"
+if "!BUILT_SHA!"=="%CUR_SHA%" (
+    endlocal
+    goto after_build
+)
+endlocal
+goto do_build
 
 :do_build
 echo.
@@ -49,6 +65,9 @@ call npx vite build --logLevel error
 if %ERRORLEVEL% neq 0 (
   echo [!] Build failed
   pause & exit /b 1
+)
+if not "%CUR_SHA%"=="" (
+    > "dist\.build-sha" echo %CUR_SHA%
 )
 
 :after_build

@@ -50,7 +50,11 @@
 
 ## 七、动效
 
-- 默认无动效。需要时：一个统一 easing + 时长刻度；`prefers-reduced-motion: reduce` 时必须关闭。
+- **统一 token（`app/src/index.css`）**：`--ease-out: cubic-bezier(0.23, 1, 0.32, 1)`（进出场/按压）、`--ease-in-out: cubic-bezier(0.77, 0, 0.175, 1)`（屏内位移）、`--ease-drawer: cubic-bezier(0.32, 0.72, 0, 1)`（面板展开）；时长刻度 `--dur-press: 120ms` / `--dur-fast: 150ms` / `--dur-base: 200ms` / `--dur-panel: 240ms`。
+- 只对 GPU 属性（`transform`、`opacity`）与语义色做过渡，**禁止** `transition: all`、`scale(0)` 入场与 `ease-in`。
+- Popover 从触发源缩放（如 `.popover-enter-tr` 使用 `transform-origin: top right`）；弹窗保持居中。
+- 按钮与列表项提供克制的按压反馈（`active:scale-[0.95~0.985]`），拖拽缩放期间切为 `transition-none`。
+- 高频键盘操作（切 tab / 快捷键触发）不做装饰性动画；所有动画在 `prefers-reduced-motion: reduce` 下必须停用位移/缩放（`motion-reduce:transform-none`）。
 - 禁止"所有区块同一个 fade-up 入场"、禁止到处微交互。
 
 ## 八、文案
@@ -62,19 +66,20 @@
 ## 九、AI 生成/修改 UI 的验收清单（提交前逐条过）
 
 1. 没有渐变紫/渐变标题/毛玻璃/彩色发光阴影（grep 也查一遍）
-2. 没有硬编码色值，全部走 theme token
+2. 没有硬编码色值，全部走 theme token（强调按钮前景统一用 `--accent-fg`，严禁写死 `text-white`）
 3. 圆角 ≤ 12px（或注释了理由）
 4. hover / focus-visible / active / disabled 全齐
 5. loading / error / empty 三态全齐
 6. 没有 emoji 图标、没有 `→` 字符、没有 lucide 圆角方块 chip
-7. 深色模式对比度达标
+7. 浅/深色模式对比度达标（浅色代码块 token 均需满足 WCAG AA ≥ 4.5:1）
 8. 布局不是模板骨架（三卡同款/居中 hero 套件）
-9. 动效克制且尊重 reduced-motion
+9. 动效克制、使用统一 `--ease-*`/`--dur-*` token 且尊重 reduced-motion
 10. 文案具体、无空洞形容词
 
-## 十、存量代码
+## 十、存量代码与当前主题体系
 
-现有代码中违反本规范的模式（如 `theme.ts` 的 `glass` 主题紫强调色、`--glass-*`/`--content-*-trans` 半透明 token 及使用它们的组件）允许暂存，但**任何一次改动经过这些文件时必须顺手修正或标注 TODO**，不允许用本规范未覆盖为借口继续新增。
+- 核心三套主主题已升级为非模板配色：`light` **暖纸墨稿（Archival Atelier）**、`dark` **暖炭黄铜（Obsidian Foundry）**、`postdigital` **瑞士工图（Drafting Ledger）**，另保留 `blue` / `retro` / `metalheart` / `auto`。
+- 现有代码中的旧模式（如 `--glass-*`/`--content-*-trans` 半透明 token）允许暂存，但**任何一次改动经过这些文件时必须顺手修正或标注 TODO**，不允许继续新增。
 
 ## 参考
 

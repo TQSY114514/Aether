@@ -49,7 +49,7 @@ export function localizeSubagentStatusLabel(status?: string | null): string {
 }
 
 export const FOCUS_RING =
-  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none'
+  'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-[background-color,border-color,color,opacity,transform] duration-[140ms] ease-[var(--ease-out)] motion-reduce:transition-none'
 
 export const SECTION_HEADER =
   'flex items-center justify-between gap-2 px-1 py-1 text-[11px] font-medium text-[var(--text-secondary)]'
@@ -58,13 +58,13 @@ export const COUNT_BADGE =
   'px-1.5 min-w-[18px] h-4 inline-flex items-center justify-center rounded-[4px] bg-[var(--bg-primary)] border border-[var(--border)] text-[10px] font-mono tabular-nums text-[var(--text-secondary)]'
 
 export const LIST_ROW_BTN =
-  `w-full flex items-center gap-2 px-2 py-1.5 rounded-[6px] text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
+  `w-full flex items-center gap-2 px-2 py-1.5 rounded-[6px] text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.985] motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
 
 export const QUICK_NAV_BTN =
-  `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] border text-left text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:border-[var(--border)] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
+  `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] border text-left text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:border-[var(--border)] active:scale-[0.985] motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
 
 export const MENU_ITEM =
-  `w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:opacity-80 cursor-pointer ${FOCUS_RING}`
+  `w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.99] active:opacity-80 motion-reduce:transform-none cursor-pointer ${FOCUS_RING}`
 
 export function PrStatusIcon({ state, isDraft }: { state: string; isDraft?: boolean }) {
   const tone = getPrStateTone(state, isDraft)
@@ -220,7 +220,7 @@ export function OverviewSnapshotCard({
               type="button"
               onClick={onCopyPath}
               aria-label={t('projects.overview.copy_path')}
-              className={`p-1 rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 active:opacity-80 shrink-0 cursor-pointer ${FOCUS_RING}`}
+              className={`p-1 rounded-[4px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 active:opacity-80 motion-reduce:transform-none shrink-0 cursor-pointer ${FOCUS_RING}`}
             >
               <Copy size={11} />
             </button>

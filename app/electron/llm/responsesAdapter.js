@@ -121,62 +121,71 @@ function parseSSEEvent(line) {
   } catch { return null }
 }
 
-// 请求总超时: API 挂起时显式中止(与 openaiAdapter 同策略)
-const REQUEST_TIMEOUT_MS = 120000
+const { DEFAULT_REQUEST_TIMEOUT_MS, createIdleTimeout, withRequestTimeout } = require('./streamTimeout')
+
+// Non-streaming request timeout; streaming paths use resettable createIdleTimeout.
+const REQUEST_TIMEOUT_MS = DEFAULT_REQUEST_TIMEOUT_MS
 
 function withTimeout(signal) {
-  const t = AbortSignal.timeout(REQUEST_TIMEOUT_MS)
-  return signal ? AbortSignal.any([signal, t]) : t
+  return withRequestTimeout(signal, REQUEST_TIMEOUT_MS)
 }
 
 function streamChat({ provider, model, messages, signal, options = {} }) {
   const onThinking = typeof options?.onThinkingDelta === 'function' ? options.onThinkingDelta : null
+  const { idleTimeoutMs: _itm, maxTimeoutMs: _mtm, onThinkingDelta: _otd, onUsage: _ou, ...bodyOpts } = options || {}
   const gen = (async function* () {
-    const res = await fetch(`${baseUrl(provider)}/responses`, {
-      method: 'POST',
-      headers: headers(provider),
-      body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: true, ...options }),
-      signal: withTimeout(signal),
-    })
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '')
-      const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`)
-      err.status = res.status
-      if (err.status === 429 && provider.id != null) {
-        try { _credentialPool.markCooldownForProvider(provider.id) } catch {}
+    const idle = createIdleTimeout(signal, { idleMs: options?.idleTimeoutMs, maxMs: options?.maxTimeoutMs })
+    try {
+      const res = await fetch(`${baseUrl(provider)}/responses`, {
+        method: 'POST',
+        headers: headers(provider),
+        body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: true, ...bodyOpts }),
+        signal: idle.signal,
+      })
+      if (!res.ok) {
+        const errBody = await res.text().catch(() => '')
+        const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`)
+        err.status = res.status
+        if (err.status === 429 && provider.id != null) {
+          try { _credentialPool.markCooldownForProvider(provider.id) } catch {}
+        }
+        throw err
       }
-      throw err
-    }
+      idle.touch()
 
-    const reader = res.body.getReader()
-    const decoder = new TextDecoder()
-    let buffer = ''
-    let _thinkingText = ''
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      buffer += decoder.decode(value, { stream: true })
-      const lines = buffer.split('\n')
-      buffer = lines.pop() || ''
-      for (const line of lines) {
-        const evt = parseSSEEvent(line)
-        if (!evt) continue
-        if (evt.type === 'response.output_text.delta' && evt.delta != null) {
-          yield evt.delta
-        } else if (evt.type === 'response.completed') {
-          const u = evt.response?.usage ? normalizeUsage(evt.response.usage) : null
-          gen.usage = u
-          try { options?.onUsage?.(u) } catch {}
-        } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && evt.delta != null) {
-          _thinkingText += evt.delta
-          try { onThinking?.(_thinkingText) } catch {}
-        } else if (evt.type === 'response.failed') {
-          const msg = evt.response?.error?.message || 'Responses API request failed'
-          const err = new Error(msg)
-          err.status = 500
-          throw err
+      const reader = res.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let _thinkingText = ''
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        idle.touch()
+        buffer += decoder.decode(value, { stream: true })
+        const lines = buffer.split('\n')
+        buffer = lines.pop() || ''
+        for (const line of lines) {
+          const evt = parseSSEEvent(line)
+          if (!evt) continue
+          if (evt.type === 'response.output_text.delta' && evt.delta != null) {
+            yield evt.delta
+          } else if (evt.type === 'response.completed') {
+            const u = evt.response?.usage ? normalizeUsage(evt.response.usage) : null
+            gen.usage = u
+            try { options?.onUsage?.(u) } catch {}
+          } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && evt.delta != null) {
+            _thinkingText += evt.delta
+            try { onThinking?.(_thinkingText) } catch {}
+          } else if (evt.type === 'response.failed') {
+            const msg = evt.response?.error?.message || 'Responses API request failed'
+            const err = new Error(msg)
+            err.status = 500
+            throw err
+          }
         }
       }
+    } finally {
+      idle.cleanup()
     }
   })()
   gen.usage = null

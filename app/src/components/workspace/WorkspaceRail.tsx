@@ -252,7 +252,7 @@ export default function WorkspaceRail({
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
           className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${
-            dragging ? 'transition-none' : 'transition-[width] duration-150 motion-reduce:transition-none'
+            dragging ? 'transition-none' : 'transition-[width] duration-[180ms] ease-[var(--ease-drawer)] motion-reduce:transition-none'
           }`}
           style={{ width: clampedWidth, maxWidth: 'calc(100vw - 320px)' }}
         >
@@ -393,12 +393,18 @@ export default function WorkspaceRail({
               tabIndex={selected || (!open && idx === 0) ? 0 : -1}
               onClick={() => handleActivityClick(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`relative w-7 h-7 inline-flex items-center justify-center rounded-[6px] border cursor-pointer transition-colors motion-reduce:transition-none active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
+              className={`relative w-7 h-7 inline-flex items-center justify-center rounded-[6px] border cursor-pointer transition-[background-color,border-color,color,transform,opacity] duration-[140ms] ease-[var(--ease-out)] motion-reduce:transition-none active:scale-[0.94] active:opacity-80 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
                 selected
                   ? 'bg-[var(--bg-primary)] border-[var(--accent)] text-[var(--accent)]'
                   : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
+              {selected && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -left-[5px] top-1.5 bottom-1.5 w-[2px] rounded-full bg-[var(--accent)]"
+                />
+              )}
               {tab.icon}
               {tab.count !== undefined ? (
                 <span

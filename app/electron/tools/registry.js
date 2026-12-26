@@ -1613,7 +1613,7 @@ const TOOLS = [
         cwd: { type: 'string', description: 'Working directory (defaults to current session cwd).' },
         waitMode: { type: 'string', enum: ['smart_window', 'async_immediate', 'wait_until_done_or_stalled'], description: "Supervision wait mode (default: 'smart_window')." },
         initialWaitMs: { type: 'number', description: 'Observation window for smart_window in ms (default: 8000).' },
-        stallTimeoutMs: { type: 'number', description: 'Threshold to alarm stalled stream in ms (default: 15000).' },
+        stallTimeoutMs: { type: 'number', description: 'Threshold to alarm stalled stream in ms (default: 60000).' },
       },
       required: ['taskPrompt', 'providerId', 'modelId'],
     },
@@ -1638,7 +1638,7 @@ const TOOLS = [
         cwd: effectiveCwd,
         waitMode: args.waitMode || 'smart_window',
         initialWaitMs: args.initialWaitMs != null ? Number(args.initialWaitMs) : 8000,
-        stallTimeoutMs: args.stallTimeoutMs != null ? Number(args.stallTimeoutMs) : 15000,
+        stallTimeoutMs: args.stallTimeoutMs != null ? Number(args.stallTimeoutMs) : 60000,
         parentSignal: ctx?.sessionSignal || ctx?.signal,
         requestPermission: ctx?.requestPermission,
       }, {

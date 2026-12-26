@@ -31,7 +31,7 @@ Aether is a local-first desktop AI development workbench built with Electron, Re
 It is built around five complementary capabilities:
 
 1. **Task-based model evaluation (Arena 2.0)**: Compare multiple models on identical coding tasks with concurrent streaming, empirical ELO leaderboards, and 1-click winner patch disk apply (`arena:apply-patch`).
-2. **Soft-CWD Workbench, Free File Jumping & Live Composer**: Terminal-style Soft-CWD starting context (no folder-jail lockouts, free cross-directory file tree & message path jumping), priority-sorted chat sidebar (`needsInput` → `running` → `attention` → `pinned`), CodeMirror 6 inline ghost text & Tab completion, live streaming subagent/plan views, and optional sidebar desktop companion (**Aether-chan**, `ux.mascotCompanion`) — organized cleanly across `Chat`, `Arena`, and `Settings`.
+2. **Soft-CWD Workbench, AGY-Style Overview Panel & Persistent Activity Rail**: Terminal-style Soft-CWD starting context (free cross-directory file tree & message path jumping), priority-sorted chat sidebar with a 2×3 footer navigation grid (`Chat`, `Arena`, `Models`, `Memory`, `Plugins`, `Settings`), a persistent 38px right Activity Rail (`Overview`, `Changes`, `Agents`, `Files`, `Preview`, `Terminal`) featuring an AGY-style Overview panel (quick actions, live GitHub PRs via async `gh`, per-session isolated subagents, artifacts, and Git snapshot), three bespoke non-template themes (**Archival Atelier**, **Obsidian Foundry**, **Drafting Ledger**), resettable streaming idle timeouts (120s default for long DeepSeek/reasoning turns), CodeMirror 6 inline ghost text & Tab completion, and optional sidebar desktop companion (**Aether-chan**, `ux.mascotCompanion`).
 3. **Prefix-Cache-Safe Two-Layer Tool Routing**: 10 fixed top-level schemas (`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`) that eliminate stage-switch prompt cache misses (~100% prefix cache reuse), backed by specialized subagent pools and secondary gateway calls (`call_extended_tool`).
 4. **Plan / Act / YOLO Execution Gate, Soft-CWD & Pre-Write Snapshots**: Clean three-mode control. `Plan` enforces read-only exploration and structured plans; `Act` auto-executes normal reads/writes/commands across workspace and normal user directories (Soft-CWD) backed by pre-write Git-tree/incremental snapshots, inline red/green Diff cards, and 1-click revert (prompting only on sensitive credential files `.env*`, `*.pem`, `*.key` and destructive shell commands); `YOLO` skips confirmation prompts altogether for trusted autonomous runs while keeping critical system-wipe & pre-push guards.
 5. **AutoMemory Zero-Disturbance Invisibility**: SQLite WAL + FTS5 `< 2ms` zero-roundtrip prefetch. Unobtrusive `[Memory · X hits]` capsule in assistant headers, explainable Why-Injected popovers with 1-click AGENTS.md pinning (symlink traversal safe), and inline suggestions to distill recurring workflows into `SKILL.md`.
@@ -104,7 +104,7 @@ git clone https://github.com/TQSY114514/Aether.git
 cd Aether
 
 # Windows: installs dependencies, builds frontend, and launches Electron
-start.bat
+.\start.bat          # PowerShell (auto-rebuilds when git HEAD changes; pass --build to force)
 
 # macOS / Linux: defaults to Terminal TUI; pass --desktop for Electron GUI
 ./start.sh

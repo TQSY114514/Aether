@@ -197,6 +197,12 @@
 | **Hermes-Bot-Mode** | 跳过 | 上游已归档，不作为长期依赖参考。 |
 | **esbuild** | 跳过 | 保留 Vite 8 / Rolldown 构建链；改为将纯渲染端依赖移入 `devDependencies` 以瘦身 ASAR。 |
 
+### 4. AGY 风格概览面板、去模板化主题、会话隔离与流式稳定性（PR #163 / #164，已落地）
+- **概览面板与常驻活动栏（PR #163）**：右侧 `WorkspaceRail` 升级为常驻 38px 活动栏（含 2px `--accent` 指示条），新增 `OverviewPanel`（快捷入口：审查/文件/终端/插件；`Pull Request`、`子智能体`、`产物` 及 Git/工作区快照卡）；`SidebarFooterNav` 展开为 2×3 直达网格。
+- **非 Codex 主题体系与动效规范（PR #163 + 本轮）**：`light` 暖纸墨稿（Archival Atelier）、`dark` 暖炭黄铜（Obsidian Foundry）、`postdigital` 瑞士工图（Drafting Ledger）全面落地，补齐浅色代码块 WCAG-AA 配色与统一 `--accent-fg` 前景；建立 `--ease-out` / `--ease-in-out` / `--ease-drawer` 与 `--dur-*` 动效 token 及 origin-aware popover。
+- **跨会话子代理严格隔离（PR #164）**：主进程 `subagentSupervisor.js` 全量事件附带权威 `parentSessionId`/`childSessionId`；渲染端按会话分桶缓存并引入 `_selectSeq` 防快速切换错配；`deleteSession` 仅在 DB 删除成功后清理缓存与屏蔽延迟事件。
+- **流式空闲超时修复与 `start.bat` 自动重编（本轮）**：`chat-send.handler.js`、`responsesAdapter.js`、`openaiChatHandler.js` 全部切换为可重置 `createIdleTimeout`（默认 120s 空闲、30min 上限），`subagentSupervisor.js` `stallTimeoutMs` 默认升至 60s，杜绝 DeepSeek 官方长回复/推理模型被硬总时长误掐断；`start.bat` 记录 `dist\.build-sha` 实现 `git pull` 后自动重编。
+
 ## 明确不做（用户约束 + 评审共识）
 
 - ❌ 跨平台（macOS / Linux）— 只搞 Windows，官方定位不变

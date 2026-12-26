@@ -33,6 +33,14 @@
   --radius-md: 6px;
   --radius-lg: 10px;
   --radius-xl: 12px;
+  /* Unified motion tokens (GPU transform/opacity only, disabled under reduced-motion) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-press: 120ms;
+  --dur-fast: 150ms;
+  --dur-base: 200ms;
+  --dur-panel: 240ms;
   --shadow-sm: 0 1px 0 rgba(31,28,24,0.04);
   --shadow-card: 0 1px 0 rgba(31,28,24,0.06);
   --shadow-md: 0 4px 12px rgba(31,28,24,0.08);
@@ -707,7 +715,7 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 .animate-spring-up {
-  animation: modalSpringUp 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: modalSpringUp 160ms var(--ease-out) both;
 }
 
 @keyframes timelineNodeEnter {
@@ -716,20 +724,20 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 .timeline-node-enter {
-  animation: timelineNodeEnter 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: timelineNodeEnter 180ms var(--ease-out) both;
 }
 
 /* ── Interactive List & Icon Micro-Interactions ──────────────────────────── */
 .session-item-interactive {
-  transition: background-color 0.14s ease, box-shadow 0.14s ease !important;
+  transition: background-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out) !important;
 }
 
 .action-reveal-silky {
-  transition: opacity 0.14s ease, background-color 0.12s ease !important;
+  transition: opacity var(--dur-fast) var(--ease-out), background-color var(--dur-press) var(--ease-out) !important;
 }
 
 .icon-btn-silky {
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), color 0.14s ease, background-color 0.14s ease;
+  transition: transform var(--dur-press) var(--ease-out), color var(--dur-fast) ease, background-color var(--dur-fast) ease;
 }
 .icon-btn-silky:active {
   transform: scale(0.94);
@@ -739,7 +747,7 @@ div[style*="borderLeft: 2px solid"] {
 .modal-backdrop-fade {
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
-  animation: fadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: fadeIn var(--dur-base) var(--ease-out) both;
 }
 
 /* ── POST-DIGITAL Theme Engine ─────────────────────────────────────────── */
@@ -753,7 +761,7 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 [data-theme="postdigital"] ::-webkit-scrollbar-thumb:hover {
-  background: #001AFF !important;
+  background: var(--accent) !important;
 }
 
 /* Crisp Brutalist Borders & Mechanical Radius */
@@ -769,22 +777,32 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 @keyframes drawerSlideIn {
-  from { opacity: 0; transform: translateX(16px); }
+  from { opacity: 0; transform: translateX(14px); }
   to   { opacity: 1; transform: translateX(0); }
 }
 
 .drawer-slide-in {
-  animation: drawerSlideIn 0.2s cubic-bezier(0.32, 0.72, 0, 1) both;
+  animation: drawerSlideIn var(--dur-panel) var(--ease-drawer) both;
 }
 
 @keyframes popoverScaleUp {
-  from { opacity: 0; transform: translateY(4px) scale(0.97); }
+  from { opacity: 0; transform: translateY(4px) scale(0.96); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes popoverScaleDown {
+  from { opacity: 0; transform: translateY(-2px) scale(0.96); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .popover-scale-up {
   transform-origin: bottom right;
-  animation: popoverScaleUp 0.15s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: popoverScaleUp var(--dur-fast) var(--ease-out) both;
+}
+
+.popover-enter-tr {
+  transform-origin: top right;
+  animation: popoverScaleDown var(--dur-fast) var(--ease-out) both;
 }
 
 .popover-origin-tl {
@@ -796,17 +814,17 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 @keyframes inlineCardEnter {
-  from { opacity: 0; transform: translateY(6px) scale(0.99); }
+  from { opacity: 0; transform: translateY(6px) scale(0.985); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 .inline-card-enter {
   transform-origin: bottom center;
-  animation: inlineCardEnter 0.16s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: inlineCardEnter 160ms var(--ease-out) both;
 }
 
 .backdrop-fade-plain {
-  animation: fadeIn 0.16s cubic-bezier(0.23, 1, 0.32, 1) both;
+  animation: fadeIn 160ms var(--ease-out) both;
 }
 
 .no-scrollbar::-webkit-scrollbar {
