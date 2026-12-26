@@ -504,10 +504,11 @@ export default function ChatWindow() {
     if (!el) return
     if (pendingScrollRestoreRef.current) return
     const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
-    const rawAtBottom = distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
-    const scrollingDown = el.scrollTop > lastScrollTopRef.current + 1
+    const hasOverflow = el.scrollHeight > el.clientHeight + 1
+    const rawAtBottom = !hasOverflow || distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
+    const scrollingDown = el.scrollTop > lastScrollTopRef.current
     lastScrollTopRef.current = el.scrollTop
-    if (scrollingDown && rawAtBottom) {
+    if (!hasOverflow || (scrollingDown && rawAtBottom)) {
       wheelYieldedRef.current = false
     }
     const atBottom = wheelYieldedRef.current ? false : rawAtBottom
@@ -522,23 +523,39 @@ export default function ChatWindow() {
   // Alma-style wheel-up yield: release sticky bottom-follow immediately on any
   // real upward wheel notch on the chat transcript (ignoring zoom & nested scrollers).
   const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.deltaY >= 0 || e.ctrlKey || e.metaKey) return
+    if (e.ctrlKey || e.metaKey) return
     const el = scrollRef.current
     if (!el || el.scrollHeight <= el.clientHeight + 1) return
     let node = e.target instanceof HTMLElement ? e.target : null
     while (node && node !== el) {
-      if (node.scrollHeight > node.clientHeight + 1 && node.scrollTop > 0) {
-        const oy = window.getComputedStyle(node).overflowY
-        if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return
+      if (node.scrollHeight > node.clientHeight + 1) {
+        const cs = window.getComputedStyle(node)
+        const isScrollable = cs.overflowY === 'auto' || cs.overflowY === 'scroll' || cs.overflowY === 'overlay'
+        if (isScrollable && (cs.overscrollBehaviorY === 'contain' || cs.overscrollBehaviorY === 'none' || node.scrollTop > 0)) {
+          return
+        }
       }
       node = node.parentElement
     }
+    const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+    if (e.deltaY > 0) {
+      if (wheelYieldedRef.current && distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD) {
+        wheelYieldedRef.current = false
+        setIsAtBottom(true)
+        const sid = useStore.getState().currentSessionId
+        if (sid != null) {
+          saveSessionScrollPosition(sid, { distanceFromBottom, atBottom: true }, { persist: false })
+          scheduleScrollFlush()
+        }
+      }
+      return
+    }
+    if (e.deltaY === 0) return
     lastScrollTopRef.current = el.scrollTop
     wheelYieldedRef.current = true
     setIsAtBottom(false)
     const sid = useStore.getState().currentSessionId
     if (sid != null) {
-      const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
       saveSessionScrollPosition(sid, { distanceFromBottom, atBottom: false }, { persist: false })
       scheduleScrollFlush()
     }
