@@ -271,7 +271,7 @@ interface Window {
       pin: (id: number, pinned: number) => Promise<void>
       archive: (id: number, archived: number | boolean) => Promise<{ ok: boolean; id?: number; archived?: number; error?: string }>
       fork: (params: { sessionId: number; title?: string }) => Promise<{ id: number; title: string }>
-      delete: (id: number) => Promise<void>
+      delete: (id: number) => Promise<{ ok: boolean; shadowRemoved?: boolean; error?: string } | void>
       touch: (id: number) => Promise<void>
       getConfig: (id: number) => Promise<{ providerId: number | null; modelId: number | null; personaId: number | null } | null>
       setConfig: (id: number, config: any) => Promise<void>

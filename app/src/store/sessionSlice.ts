@@ -7,6 +7,7 @@ import { clearSessionSubagents, restoreSessionSubagents, snapshotSessionSubagent
 
 let _navigating = false
 let _isForking = false
+let _selectSeq = 0
 
 export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState>> = (set, get) => ({
   sessions: [],
@@ -66,6 +67,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
     const sid = result.session.id
     const sessionCfg = result.config
 
+    ++_selectSeq
     set((s) => {
       if (s.currentSessionId != null && s.currentSessionId !== sid) {
         snapshotSessionSubagents(s.currentSessionId, s.subagentsByMessage)
@@ -132,6 +134,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
     try {
       return await get().createSession()
     } catch {
+      ++_selectSeq
       const prev = get()
       if (prev.currentSessionId != null) snapshotSessionSubagents(prev.currentSessionId, prev.subagentsByMessage)
       set({ currentSessionId: null, messages: [], subagentsByMessage: {} })
@@ -140,6 +143,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
   },
 
   selectSession: async (id) => {
+    const seq = ++_selectSeq
     if (!_navigating) {
       const { sessionHistory, sessionHistoryIdx } = get()
       const truncated = sessionHistory.slice(0, sessionHistoryIdx + 1)
@@ -154,6 +158,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       msgs = await window.electronAPI.message.list(id)
       msgsLoaded = true
     } catch (e) { log.error("preload", e) }
+    if (seq !== _selectSeq) return
     const thinkingBlocks: Record<number, string> = {}
     const thinkingDurations: Record<number, number> = {}
     const loadedMemoryHits: Record<number, any> = {}
@@ -179,6 +184,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       }
     }
     set((s) => {
+      if (seq !== _selectSeq) return s
       const activeStreamingMsgIds = new Set(
         Object.values(s.streamingBySession || {})
           .map((b) => b?.messageId)
@@ -220,19 +226,21 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         window.electronAPI.session.setConfig(id, cfg).catch(() => {})
       }
       set((s) => ({
-        currentSessionId: id,
         sessionConfigs: { ...s.sessionConfigs, [id]: cfg },
+        ...(seq === _selectSeq ? { currentSessionId: id } : {}),
       }))
+      if (seq !== _selectSeq) return
       const savedCfg = get().sessionConfigs[id]
       const sess = get().sessions.find((s) => s.id === id)
       const currentCwd = sess?.cwd || savedCfg?.workspace || null
       if (currentCwd) {
         try { await window.electronAPI.agent.setWorkspace({ dir: currentCwd, sessionId: id }) } catch {}
       }
+      if (seq !== _selectSeq) return
       if (cfg.providerId) get().loadModels(cfg.providerId)
       get().loadWorkspaceSoul(currentCwd)
     } catch {
-      set({ currentSessionId: id })
+      if (seq === _selectSeq) set({ currentSessionId: id })
     }
   },
 
@@ -268,8 +276,13 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
   },
 
   deleteSession: async (id) => {
-    await window.electronAPI.session.delete(id)
+    const res = await window.electronAPI.session.delete(id)
+    if (res && typeof res === 'object' && 'ok' in res && res.ok === false) {
+      get().triggerToast(res.error || 'Failed to delete session', 'error')
+      return
+    }
     const { currentSessionId } = get()
+    if (currentSessionId === id) ++_selectSeq
     set((s) => {
       const nextStream = { ...s.streamingBySession }
       delete nextStream[id]
