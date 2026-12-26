@@ -1,4 +1,6 @@
+import { useRef } from 'react'
 import { useStore } from '@/store'
+import { usePresence } from '@/utils/usePresence'
 import { ShieldAlert, FileText, Globe, FileEdit, Terminal, ShieldCheck, RotateCcw, FileDiff, Check } from 'lucide-react'
 import { t } from '@/utils/i18n'
 
@@ -59,8 +61,12 @@ export default function PermissionDialog() {
   const requests = useStore((s) => s.permissionRequests)
   const currentSessionId = useStore((s) => s.currentSessionId)
   const resolve = useStore((s) => s.resolvePermission)
-  const req = requests.find((r) => r.sessionId == null || r.sessionId === currentSessionId) || null
-  if (!req) return null
+  const activeReq = requests.find((r) => r.sessionId == null || r.sessionId === currentSessionId) || null
+  const lastReqRef = useRef(activeReq)
+  if (activeReq) lastReqRef.current = activeReq
+  const { mounted, state } = usePresence(Boolean(activeReq), 150)
+  const req = activeReq || (mounted ? lastReqRef.current : null)
+  if (!mounted || !req) return null
   const meta = TOOL_META[req.name] || { icon: ShieldAlert, labelKey: 'tool.unknown' }
   const Icon = meta.icon
   const impact = (req as any).impact as { summary?: string; severity?: string; affectedFiles?: string[]; command?: string; riskTags?: string[]; rollback?: string; alternatives?: string } | undefined
@@ -78,9 +84,9 @@ export default function PermissionDialog() {
   const handleAllowOnce = () => resolve(req.reqId, true, false)
 
   return (
-    <div className="fixed inset-0 z-[101] flex items-center justify-center p-4">
-      <div className="absolute inset-0 bg-black/40 modal-backdrop-fade" onClick={() => resolve(req.reqId, false)} />
-      <div className="relative w-full max-w-lg rounded-lg border shadow-xl p-5 animate-spring-up"
+    <div className="fixed inset-0 z-[101] flex items-center justify-center p-4" inert={state === 'exiting'}>
+      <div className="absolute inset-0 bg-black/40 presence-backdrop" data-state={state} onClick={() => resolve(req.reqId, false)} />
+      <div className="relative w-full max-w-lg rounded-lg border shadow-xl p-5 presence-dialog" data-state={state}
         style={{ backgroundColor: 'var(--bg-primary)', borderColor: isTainted ? 'var(--error)' : 'var(--border)' }}>
         <div className="flex items-center gap-2.5 mb-3">
           <div className="w-8 h-8 rounded-md flex items-center justify-center shrink-0" style={{ backgroundColor: isTainted ? 'rgba(239,68,68,0.15)' : 'rgba(220,38,38,0.1)' }}>

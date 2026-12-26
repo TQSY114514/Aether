@@ -10,6 +10,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { useUI } from '@/components/ui/feedback'
+import { usePresence } from '@/utils/usePresence'
 import {
   History,
   X,
@@ -186,14 +187,17 @@ export default function CheckpointTimelineDrawer() {
     })
   }, [checkpoints, search])
 
-  if (!open) return null
+  const { mounted, state } = usePresence(open, 160)
+  if (!mounted) return null
 
   return (
     <aside
       role="dialog"
       aria-modal="true"
       aria-label={t('checkpoints.title', '检查点时光机')}
-      className="fixed top-0 bottom-0 end-0 w-[380px] z-[110] flex flex-col animate-blur-fade shadow-2xl"
+      data-state={state}
+      inert={state === 'exiting'}
+      className="presence-drawer-right fixed top-0 bottom-0 end-0 w-[380px] z-[110] flex flex-col shadow-2xl"
       style={{
         backgroundColor: 'var(--bg-primary)',
         borderInlineStart: '1px solid var(--border)',

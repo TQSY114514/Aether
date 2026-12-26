@@ -12,6 +12,7 @@ import { useStore, taskApi, ensureTaskListeners, type TaskInfo, type TaskStatus 
 import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
 import { t } from '@/utils/i18n'
 import { showToast } from '@/components/ui/feedback'
+import { usePresence } from '@/utils/usePresence'
 import SubagentDetailView from './SubagentDetailView'
 import {
   getSubagentApi, mergeSubagentSources, groupSubagents,
@@ -328,24 +329,15 @@ export default function AgentsTasksPanel({
   }, [storeTasks])
   const activeTaskCount = useMemo(() => sortedTasks.filter((tk) => tk.status === 'running' || tk.status === 'paused' || tk.status === 'queued' || tk.status === 'pending' || tk.status === 'plan').length + cronJobs.filter((c) => c.running).length, [sortedTasks, cronJobs])
 
-  if (effectiveSelectedId && activeTab === 'subagents') {
-    if (selectedSubagent) return <SubagentDetailView subagent={selectedSubagent} onBack={() => selectSubagent(null)} onSubagentUpdated={handleSubagentUpdated} />
-    return (
-      <div className="flex flex-col h-full bg-[var(--bg-primary)] text-[var(--text-primary)]">
-        <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 flex items-center gap-2">
-          <button type="button" onClick={() => selectSubagent(null)} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium ${BTN_SURFACE}`}>
-            <ArrowLeft size={12} /><span>{tl(t, 'common.back', 'Back')}</span>
-          </button>
-          <span className="text-xs font-medium text-[var(--text-secondary)] truncate">{effectiveSelectedId}</span>
-        </div>
-        <div className="p-4 text-center text-xs text-[var(--text-muted)] space-y-2">
-          {subagentsLoading
-            ? <div className="inline-flex items-center gap-2"><Loader2 size={13} className="animate-spin motion-reduce:animate-none" /><span>{tl(t, 'subagent.loading_transcript', 'Loading subagent details...')}</span></div>
-            : <p>{tl(t, 'subagent.not_found', 'Subagent record was not found or has already expired.')}</p>}
-        </div>
-      </div>
-    )
+  const detailOpen = Boolean(effectiveSelectedId && activeTab === 'subagents')
+  const lastDetailRef = useRef<{ id: string; record: SubagentRecord | null }>({ id: '', record: null })
+  if (detailOpen && effectiveSelectedId) {
+    lastDetailRef.current = { id: effectiveSelectedId, record: selectedSubagent || null }
   }
+  const { mounted: detailMounted, state: detailState } = usePresence(detailOpen, 180)
+  const detailVisible = detailOpen && detailState !== 'exiting'
+  const shownDetailId = detailOpen ? effectiveSelectedId : lastDetailRef.current.id
+  const shownDetailRecord = detailOpen ? selectedSubagent : lastDetailRef.current.record
 
   const isRefreshing = activeTab === 'subagents' ? subagentsLoading : (tasksLoading || cronLoading)
   const handleTabKeyDown = (e: React.KeyboardEvent) => {
@@ -353,7 +345,13 @@ export default function AgentsTasksPanel({
   }
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-[var(--bg-primary)] text-[var(--text-primary)]">
+    <div className="relative h-full min-h-0 overflow-hidden bg-[var(--bg-primary)] text-[var(--text-primary)]">
+      <div
+        className="parallax-base flex flex-col h-full min-h-0 bg-[var(--bg-primary)] text-[var(--text-primary)]"
+        data-covered={detailVisible ? 'true' : 'false'}
+        aria-hidden={detailVisible}
+        inert={detailVisible}
+      >
       {/* Top Segmented Switcher */}
       <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 space-y-2">
         <div className="flex items-center justify-between gap-2">
@@ -536,6 +534,36 @@ export default function AgentsTasksPanel({
           </div>
         )}
       </div>
+      </div>
+      {detailMounted && shownDetailId && (
+        <div
+          className="parallax-detail absolute inset-0 z-10 flex flex-col bg-[var(--bg-primary)] text-[var(--text-primary)]"
+          data-open={detailState === 'open' ? 'true' : 'false'}
+          inert={detailState === 'exiting'}
+        >
+          {shownDetailRecord ? (
+            <SubagentDetailView
+              subagent={shownDetailRecord}
+              onBack={() => selectSubagent(null)}
+              onSubagentUpdated={handleSubagentUpdated}
+            />
+          ) : (
+            <div className="flex flex-col h-full bg-[var(--bg-primary)] text-[var(--text-primary)]">
+              <div className="shrink-0 border-b border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 flex items-center gap-2">
+                <button type="button" onClick={() => selectSubagent(null)} className={`inline-flex items-center gap-1 px-2 py-1 text-[11px] font-medium ${BTN_SURFACE}`}>
+                  <ArrowLeft size={12} /><span>{tl(t, 'common.back', 'Back')}</span>
+                </button>
+                <span className="text-xs font-medium text-[var(--text-secondary)] truncate">{shownDetailId}</span>
+              </div>
+              <div className="p-4 text-center text-xs text-[var(--text-muted)] space-y-2">
+                {subagentsLoading
+                  ? <div className="inline-flex items-center gap-2"><Loader2 size={13} className="animate-spin motion-reduce:animate-none" /><span>{tl(t, 'subagent.loading_transcript', 'Loading subagent details...')}</span></div>
+                  : <p>{tl(t, 'subagent.not_found', 'Subagent record was not found or has already expired.')}</p>}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

@@ -10,6 +10,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { renderMarkdown } from '@/utils/markdown'
+import { usePresence } from '@/utils/usePresence'
 import {
   HelpCircle,
   X,
@@ -202,14 +203,17 @@ export default function BtwDrawer() {
     setTurnsBySession((prev) => ({ ...prev, [currentSessionId]: [] }))
   }
 
-  if (!open) return null
+  const { mounted, state } = usePresence(open, 160)
+  if (!mounted) return null
 
   return (
     <aside
       role="dialog"
       aria-modal="true"
       aria-label={t('btw.title', '旁支提问 (BTW)')}
-      className="fixed top-0 bottom-0 end-0 w-[440px] max-w-full z-[110] flex flex-col animate-blur-fade shadow-[var(--shadow-modal,var(--shadow-lg))]"
+      data-state={state}
+      inert={state === 'exiting'}
+      className="presence-drawer-right fixed top-0 bottom-0 end-0 w-[440px] max-w-full z-[110] flex flex-col shadow-[var(--shadow-modal,var(--shadow-lg))]"
       style={{
         backgroundColor: 'var(--bg-primary)',
         borderInlineStart: '1px solid var(--border)',

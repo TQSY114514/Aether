@@ -56,6 +56,12 @@
 - 按钮与列表项提供克制的按压反馈（`active:scale-[0.95~0.985]`），拖拽缩放期间切为 `transition-none`。
 - 高频键盘操作（切 tab / 快捷键触发）不做装饰性动画；所有动画在 `prefers-reduced-motion: reduce` 下必须停用位移/缩放（`motion-reduce:transform-none`）。
 - 禁止"所有区块同一个 fade-up 入场"、禁止到处微交互。
+- **桌面端流体转场（Fluid Transitions，零新依赖）**：
+  - **空间景深舞台（Spatial Depth Stage）**：低频浮层/抽屉（`BtwDrawer`、`CheckpointTimelineDrawer`、`HandoffModal`、`PermissionDialog`）打开时，主工作区容器（`.spatial-stage`）克制退后至 `scale(0.988)`、`opacity: 0.88`、`border-radius: 10px`（`var(--dur-panel) var(--ease-drawer)`）；所有 `position: fixed` 浮层必须挂载在 `.spatial-stage` 之外，严禁被祖先 `transform` 捕获包含块。
+  - **非对称退场挂载（Presence）**：用 `usePresence(open, exitMs)` 让关闭中的浮层保持挂载并按更快节奏退出（入场 `200–240ms`，退场 `150–160ms`，退出期加 `inert` 与 `pointer-events: none`）；若退场中途重开则直接打断回正，不重置动画。
+  - **0.3× 视差钻入 / 返回**：列表 ↔ 详情（如 `AgentsTasksPanel` ↔ `SubagentDetailView`）保留底层列表挂载与滚动位置，详情从右侧 `translateX(14%)` 滑入，底层同步轻退 `-12px` 并微暗（`opacity: 0.72`）。
+  - **高频键盘操作零动画豁免**：`CommandPalette`（`Ctrl+K`）与快捷键面板保持瞬开瞬关，不参与景深舞台缩放。
+  - **克制型环境微动**：侧栏未选中行启用 Magpie 式指针光扫（`.sidebar-row-torch`，仅 `@media (hover: hover) and (pointer: fine)` 且 `prefers-reduced-motion` 关闭）；可滚动列表启用上下 24px `mask-image` 边缘渐隐（`.sidebar-edge-fade`）；窗口失焦时暂停 `.thinking-shimmer`。
 
 ## 八、文案
 
