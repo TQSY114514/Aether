@@ -915,7 +915,7 @@ export default function ChatInput() {
                     <button
                       type="button"
                       onClick={() => handleSubmit()}
-                      className="h-6.5 px-2 rounded-[6px] bg-[var(--accent)] text-white hover:opacity-90 transition-opacity active:scale-[0.97] text-[11px] flex items-center gap-1 font-medium cursor-pointer"
+                      className="h-6.5 px-2 rounded-[6px] bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-opacity active:scale-[0.97] text-[11px] flex items-center gap-1 font-medium cursor-pointer"
                       title={t('inject.send_hint', '立即插队到当前回合')}
                       aria-label={t('inject.send_hint', '立即插队到当前回合')}
                     >
@@ -928,7 +928,7 @@ export default function ChatInput() {
                 <button
                   onClick={() => handleSubmit()}
                   disabled={(!input.trim() && pending.length === 0 && snippets.length === 0) || (chatMode === 'arena' && arenaModelIds.length < 2)}
-                  className="shrink-0 h-6.5 w-6.5 flex items-center justify-center rounded-[6px] bg-[var(--accent)] text-white hover:opacity-90 transition-opacity active:scale-[0.96] disabled:opacity-25 cursor-pointer"
+                  className="shrink-0 h-6.5 w-6.5 flex items-center justify-center rounded-[6px] bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-opacity active:scale-[0.96] disabled:opacity-25 cursor-pointer"
                   title={t('chat.send')}
                   aria-label={t('chat.send')}
                 >

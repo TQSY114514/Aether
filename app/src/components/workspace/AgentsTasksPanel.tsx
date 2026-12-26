@@ -30,6 +30,7 @@ export interface AgentsTasksPanelProps {
   onSelectSubagent?: (id: string | null) => void
   onRunningCountChange?: (count: number) => void
   initialSection?: 'subagents' | 'tasks'
+  sectionNonce?: number
 }
 
 const FOCUS_ACCENT = 'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]'
@@ -127,7 +128,7 @@ function SubagentCard({ item, now, cancelling, onSelect, onCancel }: {
 }
 
 export default function AgentsTasksPanel({
-  sessionId, selectedSubagentId, onSelectSubagent, onRunningCountChange, initialSection,
+  sessionId, selectedSubagentId, onSelectSubagent, onRunningCountChange, initialSection, sectionNonce,
 }: AgentsTasksPanelProps) {
   const storeSessionId = useStore((s) => s.currentSessionId)
   const subagentsByMessage = useStore((s) => s.subagentsByMessage)
@@ -164,7 +165,7 @@ export default function AgentsTasksPanel({
   const mountedRef = useRef(true)
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
 
-  useEffect(() => { if (initialSection) setActiveTab(initialSection) }, [initialSection])
+  useEffect(() => { if (initialSection) setActiveTab(initialSection) }, [initialSection, sectionNonce])
   useEffect(() => { if (selectedSubagentId) setActiveTab('subagents') }, [selectedSubagentId])
   useEffect(() => {
     const onOpenTasks = () => setActiveTab('tasks')

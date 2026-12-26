@@ -65,38 +65,18 @@ export default function SidebarFooterNav({ currentView, compact = false, onSelec
   }
 
   return (
-    <nav aria-label={tr('sidebar.nav.label', 'Workbench navigation', '工作台导航')} className="p-1.5 shrink-0 border-t border-[var(--border)] space-y-1">
-      <div className="grid grid-cols-3 gap-1">
-        {primaryItems.slice(0, 3).map(({ id, icon: ItemIcon, label }) => {
+    <nav aria-label={t('sidebar.nav.label')} className="p-1.5 shrink-0 border-t border-[var(--border)]">
+      <div className="grid grid-cols-2 gap-1">
+        {primaryItems.map(({ id, icon: ItemIcon, label }) => {
           const active = currentView === id || (id === 'chat' && currentView === 'workspace')
           return (
             <button
               key={id}
               type="button"
+              title={label}
               onClick={() => onSelect(id)}
               aria-current={active ? 'page' : undefined}
-              className={`flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-[6px] border cursor-pointer active:opacity-80 ${FOCUS_RING} ${
-                active
-                  ? 'bg-[var(--elevated-bg,var(--content-bg))] border-[var(--accent)] text-[var(--text-primary)]'
-                  : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:text-[var(--text-primary)]'
-              }`}
-            >
-              <ItemIcon size={13} className="shrink-0" style={active ? { color: 'var(--accent)' } : undefined} />
-              <span className="truncate">{label}</span>
-            </button>
-          )
-        })}
-      </div>
-      <div className="grid grid-cols-3 gap-1">
-        {primaryItems.slice(3).map(({ id, icon: ItemIcon, label }) => {
-          const active = currentView === id
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => onSelect(id)}
-              aria-current={active ? 'page' : undefined}
-              className={`flex items-center justify-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-[6px] border cursor-pointer active:opacity-80 ${FOCUS_RING} ${
+              className={`flex items-center gap-1.5 px-2 py-1.5 text-[11px] font-medium rounded-[6px] border min-w-0 cursor-pointer active:opacity-80 ${FOCUS_RING} ${
                 active
                   ? 'bg-[var(--elevated-bg,var(--content-bg))] border-[var(--accent)] text-[var(--text-primary)]'
                   : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:text-[var(--text-primary)]'

@@ -268,7 +268,7 @@ export default function QuestionDialog() {
           type="button"
           onClick={() => submitWith()}
           disabled={req.questions.some((_, i) => !selections[i] || (selections[i] === '__other__' && !(custom[i] || '').trim()))}
-          className="px-3 py-1 text-xs rounded-[6px] text-white font-medium hover:opacity-90 active:scale-[0.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity cursor-pointer"
+          className="px-3 py-1 text-xs rounded-[6px] text-[var(--accent-fg)] font-medium hover:opacity-90 active:scale-[0.98] disabled:opacity-40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity cursor-pointer"
           style={{ backgroundColor: 'var(--accent)' }}
         >
           {t('agent.question.submit')}

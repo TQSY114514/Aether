@@ -402,7 +402,7 @@ export default function BtwDrawer() {
               type="button"
               onClick={handleSend}
               disabled={!input.trim() || !currentSessionId}
-              className="shrink-0 p-1.5 rounded-md bg-[var(--accent)] text-white hover:opacity-90 transition-all press-scale disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+              className="shrink-0 p-1.5 rounded-md bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-all press-scale disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
               title={t('chat.send', '发送')}
               aria-label={t('chat.send', '发送')}
             >

@@ -404,7 +404,7 @@ function PromptHost({ state, onSubmit }: { state: PromptState; onSubmit: (val: s
           </button>
           <button
             type="submit"
-            className="px-3.5 py-1.5 text-xs rounded-[6px] text-white transition-opacity motion-reduce:transition-none hover:opacity-90 font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="px-3.5 py-1.5 text-xs rounded-[6px] text-[var(--accent-fg)] transition-opacity motion-reduce:transition-none hover:opacity-90 font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
             style={{ backgroundColor: 'var(--accent)' }}
           >
             {state.confirmText || t('common.confirm', '确定')}

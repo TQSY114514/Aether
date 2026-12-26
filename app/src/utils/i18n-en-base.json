@@ -1905,5 +1905,9 @@
   "workspace.overview.artifacts_empty": "HTML, SVG, Mermaid, CSV, and Markdown docs from this session appear here.",
   "workspace.overview.more_artifacts": "Show all {0}",
   "workspace.overview.empty": "Workspace summary, pull requests, subagents, and artifacts appear here.",
-  "workspace.overview.no_repo": "No repo"
+  "workspace.overview.no_repo": "No repo",
+  "workspace.overview.msgs": "{0} msgs",
+  "projects.overview.path_copied": "Workspace path copied",
+  "common.copy_failed": "Copy failed",
+  "workspace.overview.pr_draft": "Draft"
 }

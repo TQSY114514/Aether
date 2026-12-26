@@ -82,6 +82,7 @@ export default function WorkspaceRail({
   const [dragging, setDragging] = useState(false)
   const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null)
   const dragCleanupRef = useRef<(() => void) | null>(null)
+  const tabBtnRefs = useRef<Array<HTMLButtonElement | null>>([])
 
   const clampedWidth = clampRailWidth(width)
   const isWide = wideMode !== undefined ? wideMode : clampedWidth >= 560
@@ -167,8 +168,13 @@ export default function WorkspaceRail({
   }, [open, activeTab, onHide, onTabChange])
 
   const handleTabKeyDown = useCallback((e: React.KeyboardEvent, idx: number) => {
-    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') { e.preventDefault(); onTabChange(TAB_ORDER[(idx + 1) % TAB_ORDER.length]) }
-    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') { e.preventDefault(); onTabChange(TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length]) }
+    let nextIdx: number | null = null
+    if (e.key === 'ArrowDown' || e.key === 'ArrowRight') nextIdx = (idx + 1) % TAB_ORDER.length
+    else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') nextIdx = (idx - 1 + TAB_ORDER.length) % TAB_ORDER.length
+    if (nextIdx === null) return
+    e.preventDefault()
+    onTabChange(TAB_ORDER[nextIdx])
+    tabBtnRefs.current[nextIdx]?.focus()
   }, [onTabChange])
 
   const isTabMounted = (tab: WorkspaceTab) => mountedTabs[tab] || (open && activeTab === tab)
@@ -222,15 +228,15 @@ export default function WorkspaceRail({
   )
 
   return (
-    <div className={`relative flex shrink-0 h-full min-h-0 ${className}`}>
+    <div className={`relative flex shrink-0 h-full min-h-0 max-w-full ${className}`}>
       {keepPanesAlive && (
         <aside
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
-          className={`${open ? 'relative flex shrink-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${
+          className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${
             dragging ? 'transition-none' : 'transition-[width] duration-150 motion-reduce:transition-none'
           }`}
-          style={{ width: clampedWidth }}
+          style={{ width: clampedWidth, maxWidth: 'calc(100vw - 320px)' }}
         >
           <div
             role="separator"
@@ -356,14 +362,16 @@ export default function WorkspaceRail({
       >
         {tabs.map((tab, idx) => {
           const selected = open && activeTab === tab.id
+          const a11yLabel = tab.count !== undefined ? `${tab.label} (${tab.count})` : tab.label
           return (
             <button
               key={tab.id}
+              ref={(el) => { tabBtnRefs.current[idx] = el }}
               type="button"
               role="tab"
               aria-selected={selected}
-              aria-label={tab.label}
-              title={tab.label}
+              aria-label={a11yLabel}
+              title={a11yLabel}
               tabIndex={selected || (!open && idx === 0) ? 0 : -1}
               onClick={() => handleActivityClick(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
@@ -376,6 +384,7 @@ export default function WorkspaceRail({
               {tab.icon}
               {tab.count !== undefined ? (
                 <span
+                  aria-hidden="true"
                   className="absolute -top-1 -right-1 min-w-[14px] h-[14px] px-0.5 inline-flex items-center justify-center rounded-full text-[9px] font-mono font-semibold tabular-nums"
                   style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
                 >
@@ -402,6 +411,15 @@ export default function WorkspaceRail({
               className={HEADER_BTN}
             >
               <PanelRightClose size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={handleExplicitClose}
+              title={tr('workspace.rail.close', 'Close panel')}
+              aria-label={tr('workspace.rail.close', 'Close panel')}
+              className={HEADER_BTN}
+            >
+              <X size={13} />
             </button>
           </div>
         )}

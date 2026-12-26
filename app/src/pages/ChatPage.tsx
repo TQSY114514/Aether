@@ -97,6 +97,7 @@ export default function ChatPage() {
   const [rail, setRail] = useState<WorkspaceRailState>(() => loadRailState())
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null)
   const [agentsSection, setAgentsSection] = useState<'subagents' | 'tasks'>('subagents')
+  const [agentsSectionNonce, setAgentsSectionNonce] = useState(0)
   const [panelRunningSubagents, setPanelRunningSubagents] = useState<number | null>(null)
   const [browseDirOverride, setBrowseDirOverride] = useState<string | null>(null)
   const [viewFilePath, setViewFilePath] = useState<string | null>(null)
@@ -574,11 +575,12 @@ export default function ChatPage() {
               activeTab={rail.activeTab}
               wideMode={rail.wideMode}
               onSelectTab={openRailTab}
-              onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); openRailTab('agents') }}
-              onInspectSubagent={(id) => { setSelectedSubagentId(id); setAgentsSection('subagents'); openRailTab('agents') }}
+              onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); setAgentsSectionNonce((n) => n + 1); openRailTab('agents') }}
+              onInspectSubagent={(id) => { setSelectedSubagentId(id); setAgentsSection('subagents'); setAgentsSectionNonce((n) => n + 1); openRailTab('agents') }}
               onOpenArtifact={handleOpenPreview}
               onOpenPlugins={() => setCurrentView('skills')}
               onToggleWideMode={() => setRail((prev) => toggleRailWideMode(prev))}
+              onClose={handleCloseRail}
             />
           )}
           changesNode={(
@@ -604,6 +606,7 @@ export default function ChatPage() {
               onSelectSubagent={setSelectedSubagentId}
               onRunningCountChange={setPanelRunningSubagents}
               initialSection={agentsSection}
+              sectionNonce={agentsSectionNonce}
             />
           )}
           filesNode={(

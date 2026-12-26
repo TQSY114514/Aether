@@ -9,6 +9,7 @@
 // revert commit — no force, no reset --hard. If no checkpoint exists we refuse
 // with an explanation instead of falling back to anything destructive.
 
+const fs = require('fs')
 const path = require('path')
 const { execFile } = require('child_process')
 const gitAutoCommit = require('../llm/gitAutoCommit')
@@ -179,11 +180,39 @@ function registerGitHandlers(ipcMain, db) {
   // Uses `gh pr list` asynchronously with shell:false; degrades gracefully if
   // `gh` is unavailable, unauthenticated, or the workspace has no GitHub remote.
   const VALID_PR_STATES = new Set(['open', 'closed', 'merged', 'all'])
+  const SAFE_GH_PR_URL_RE = /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/pull\/\d+(?:[/?#].*)?$/i
+
+  function resolveTrustedGhBinary() {
+    const rawPath = process.env.PATH || process.env.Path || ''
+    const names = process.platform === 'win32' ? ['gh.exe', 'gh.com'] : ['gh']
+    for (const dir of rawPath.split(path.delimiter)) {
+      const trimmed = dir.trim().replace(/^"(.*)"$/, '$1')
+      // Never resolve relative entries (e.g. "." or repo CWD) from PATH.
+      if (!trimmed || !path.isAbsolute(trimmed)) continue
+      for (const name of names) {
+        const candidate = path.join(trimmed, name)
+        try {
+          if (!fs.statSync(candidate).isFile()) continue
+          if (process.platform !== 'win32') fs.accessSync(candidate, fs.constants.X_OK)
+          return candidate
+        } catch {}
+      }
+    }
+    return null
+  }
+
   ipcMain.handle('git:prs', async (_e, opts = {}) => {
     const resolved = resolveAuthorizedRoot(opts)
     if (!resolved.ok) return { success: false, available: false, prs: [], error: resolved.error }
     const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
     if (!gitRoot) return { success: true, available: false, prs: [] }
+    if (!isAuthorizedWorkspace(db, gitRoot)) {
+      return { success: false, available: false, prs: [], error: 'unauthorized repository root' }
+    }
+    const ghBin = resolveTrustedGhBinary()
+    if (!ghBin) {
+      return { success: false, available: false, prs: [], error: 'gh CLI not found in PATH' }
+    }
     const o = opts || {}
     const rawState = typeof o.state === 'string' ? o.state.trim().toLowerCase() : 'all'
     const state = VALID_PR_STATES.has(rawState) ? rawState : 'all'
@@ -192,7 +221,7 @@ function registerGitHandlers(ipcMain, db) {
 
     return new Promise((resolve) => {
       execFile(
-        'gh',
+        ghBin,
         ['pr', 'list', '--state', state, '--limit', String(limit), '--json', 'number,title,state,url,headRefName,updatedAt,isDraft'],
         { cwd: gitRoot, timeout: 6000, maxBuffer: 512 * 1024, windowsHide: true },
         (err, stdout, stderr) => {
@@ -210,7 +239,7 @@ function registerGitHandlers(ipcMain, db) {
                   number: p.number,
                   title: String(p.title).slice(0, 240),
                   state: String(p.state || 'OPEN').toUpperCase(),
-                  url: typeof p.url === 'string' && /^https:\/\/github\.com\//i.test(p.url) ? p.url : '',
+                  url: typeof p.url === 'string' && SAFE_GH_PR_URL_RE.test(p.url.trim()) ? p.url.trim() : '',
                   headRefName: typeof p.headRefName === 'string' ? p.headRefName : undefined,
                   updatedAt: typeof p.updatedAt === 'string' ? p.updatedAt : undefined,
                   isDraft: Boolean(p.isDraft),

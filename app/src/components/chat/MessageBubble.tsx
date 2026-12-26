@@ -325,7 +325,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
                   <button
                     onClick={submitEdit}
                     disabled={!draft.trim() || sending}
-                    className="px-2.5 py-1 text-xs rounded-md text-white disabled:opacity-40 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                    className="px-2.5 py-1 text-xs rounded-md text-[var(--accent-fg)] disabled:opacity-40 transition-opacity focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                     style={{ backgroundColor: 'var(--accent)' }}
                   >
                     {t('chat.edit.submit')}

@@ -389,7 +389,7 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
             type="button"
             onClick={handleExecuteCommit}
             disabled={crafting || committing || !commitMsg.trim()}
-            className="px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--accent)] text-white hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0"
+            className="px-2.5 py-1 rounded-[4px] text-[11px] font-medium bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-50 transition-opacity shrink-0"
           >
             {committing ? t('filesummary.committing') : t('filesummary.commit_confirm')}
           </button>

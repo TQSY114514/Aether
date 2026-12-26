@@ -175,7 +175,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
               <div className="flex items-center gap-2 flex-wrap">
                 <PresetButtons onPick={(p) => { setNewProvider({ name: p.name, api_url: p.api_url, api_key: '', api_format: p.api_format }); setShowAdd(true) }} />
                 <button onClick={detectOllama} disabled={ollamaBusy}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md text-white disabled:opacity-50 transition-opacity"
+                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs rounded-md text-[var(--accent-fg)] disabled:opacity-50 transition-opacity"
                   style={{ backgroundColor: 'var(--accent)' }}>
                   <Bot size={13} /> {ollamaBusy ? t('models.detecting_ollama') : t('models.detect_ollama')}
                 </button>
@@ -209,7 +209,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
               </select>
             </div>
             <div className="flex gap-2">
-              <button onClick={handleAddProvider} className="px-4 py-2 bg-[var(--accent)] text-white text-xs font-medium rounded-md hover:opacity-90 transition-opacity">{t('models.save')}</button>
+              <button onClick={handleAddProvider} className="px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] text-xs font-medium rounded-md hover:opacity-90 transition-opacity">{t('models.save')}</button>
               <button onClick={() => setShowAdd(false)} className="px-4 py-2 text-xs rounded-md border hover:bg-[var(--bg-secondary)] transition-colors" style={{ borderColor: 'var(--border)' }}>{t('models.cancel')}</button>
             </div>
           </div>

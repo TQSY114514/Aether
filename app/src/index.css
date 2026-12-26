@@ -101,6 +101,30 @@ pre.code-block.collapsed .code-fold::after { content: " … " attr(data-lines) "
 pre.code-block code { display: block; padding: 12px 14px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; overflow-x: auto; color: var(--code-fg, var(--text-primary)); }
 /* highlight.js inherits theme code surface */
 pre.code-block code.hljs { background: transparent; padding: 12px 14px; color: var(--code-fg, var(--text-primary)); }
+/* Atom One Dark token colors are loaded globally by markdown.ts; override for light themes so contrast stays >= WCAG AA */
+html:not([data-theme="dark"]) pre.code-block code.hljs { color: var(--code-fg, var(--text-primary)); }
+html:not([data-theme="dark"]) pre.code-block .hljs-comment,
+html:not([data-theme="dark"]) pre.code-block .hljs-quote { color: var(--code-muted, #5C5248); font-style: italic; }
+html:not([data-theme="dark"]) pre.code-block .hljs-keyword,
+html:not([data-theme="dark"]) pre.code-block .hljs-selector-tag,
+html:not([data-theme="dark"]) pre.code-block .hljs-doctag { color: #7C2D12; }
+html:not([data-theme="dark"]) pre.code-block .hljs-string,
+html:not([data-theme="dark"]) pre.code-block .hljs-regexp,
+html:not([data-theme="dark"]) pre.code-block .hljs-addition,
+html:not([data-theme="dark"]) pre.code-block .hljs-template-variable { color: #245736; }
+html:not([data-theme="dark"]) pre.code-block .hljs-number,
+html:not([data-theme="dark"]) pre.code-block .hljs-literal,
+html:not([data-theme="dark"]) pre.code-block .hljs-built_in,
+html:not([data-theme="dark"]) pre.code-block .hljs-variable { color: #7A4414; }
+html:not([data-theme="dark"]) pre.code-block .hljs-title,
+html:not([data-theme="dark"]) pre.code-block .hljs-section,
+html:not([data-theme="dark"]) pre.code-block .hljs-function .hljs-title,
+html:not([data-theme="dark"]) pre.code-block .hljs-type { color: #1B4978; }
+html:not([data-theme="dark"]) pre.code-block .hljs-attr,
+html:not([data-theme="dark"]) pre.code-block .hljs-attribute,
+html:not([data-theme="dark"]) pre.code-block .hljs-selector-class,
+html:not([data-theme="dark"]) pre.code-block .hljs-selector-id { color: #6E3B0F; }
+html:not([data-theme="dark"]) pre.code-block .hljs-deletion { color: #8F251E; }
 .mc code:not([class*="language-"]) { background: var(--code-bg, var(--bg-secondary)); color: var(--code-fg, var(--text-primary)); border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.86em; }
 
 ::-webkit-scrollbar { width: 6px; }

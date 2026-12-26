@@ -909,7 +909,7 @@ export default function ChatWindow() {
                   </p>
                   {h.reason && <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>{h.reason}</p>}
                   <div className="flex gap-2 mt-2">
-                    <button onClick={() => resolveHabit(h.key, true)} className="px-3 py-1 text-xs rounded-lg text-white" style={{ backgroundColor: 'var(--accent)' }}>{t('habit.proposed.accept')}</button>
+                    <button onClick={() => resolveHabit(h.key, true)} className="px-3 py-1 text-xs rounded-lg text-[var(--accent-fg)]" style={{ backgroundColor: 'var(--accent)' }}>{t('habit.proposed.accept')}</button>
                     <button onClick={() => resolveHabit(h.key, false)} className="px-3 py-1 text-xs rounded-lg border" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>{t('habit.proposed.dismiss')}</button>
                   </div>
                 </div>

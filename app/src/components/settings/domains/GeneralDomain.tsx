@@ -167,7 +167,7 @@ export default function GeneralDomain() {
                 onClick={() => setLanguage(l.code as any)}
                 className={`px-3 py-2 text-xs rounded-md border text-center transition-colors transition-transform active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
                   language === l.code
-                    ? 'border-[var(--accent)] bg-[var(--accent)] text-white font-medium shadow-xs'
+                    ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] font-medium shadow-xs'
                     : 'hover:bg-[var(--bg-secondary)]'
                 }`}
                 style={language !== l.code ? { borderColor: 'var(--border)', color: 'var(--text-primary)' } : {}}
@@ -197,7 +197,7 @@ export default function GeneralDomain() {
                   onClick={() => setLanguage(l.code as any)}
                   className={`px-2 py-1.5 text-xs rounded-md border text-center transition-colors cursor-pointer ${
                     language === l.code
-                      ? 'border-[var(--accent)] bg-[var(--accent)] text-white font-medium shadow-xs'
+                      ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] font-medium shadow-xs'
                       : 'hover:bg-[var(--bg-secondary)]'
                   }`}
                   style={language !== l.code ? { borderColor: 'var(--border)', color: 'var(--text-secondary)' } : {}}
