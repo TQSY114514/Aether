@@ -147,7 +147,7 @@ export default function AgentRunTimeline({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 md:p-6 lg:p-8 animate-fade-in">
       {/* Backdrop — covers the entire screen including sidebar */}
       <div
-        className="absolute inset-0 bg-black/60 backdrop-blur-xs transition-opacity duration-200"
+        className="absolute inset-0 bg-black/60 transition-opacity duration-200"
         onClick={onClose}
       />
 

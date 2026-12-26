@@ -219,14 +219,14 @@ export default function ArenaPage() {
 
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-[var(--bg-primary)] overflow-y-auto">
-      {/* Industrial Monochrome Header */}
+      {/* Header */}
       <div
         className="px-6 py-4 border-b shrink-0 flex items-center justify-between"
         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
       >
         <div className="flex items-center gap-3">
           <div
-            className="w-8 h-8 rounded-md flex items-center justify-center border font-mono text-xs font-semibold"
+            className="w-8 h-8 rounded-md flex items-center justify-center border text-xs font-semibold"
             style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
           >
             <FlaskConical size={16} />
@@ -235,7 +235,7 @@ export default function ArenaPage() {
             <h1 className="text-sm font-semibold tracking-tight" style={{ color: 'var(--text-primary)' }}>
               {t('arena.page.title')}
             </h1>
-            <p className="text-[11px] font-mono" style={{ color: 'var(--text-muted)' }}>
+            <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
               {t('arena.page.subtitle')}
             </p>
           </div>
@@ -243,7 +243,7 @@ export default function ArenaPage() {
 
         {/* Tab Switcher */}
         <div
-          className="flex items-center p-0.5 rounded-md border text-xs font-medium font-mono"
+          className="flex items-center p-0.5 rounded-md border text-xs font-medium"
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
         >
           <button
@@ -264,7 +264,7 @@ export default function ArenaPage() {
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {t('arena.tab.benchmark')} ({leaderboard.length})
+            {t('arena.tab.benchmark')} (<span className="font-mono tabular-nums">{leaderboard.length}</span>)
           </button>
         </div>
       </div>
@@ -277,13 +277,13 @@ export default function ArenaPage() {
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
           >
             <div className="md:col-span-5 flex items-center gap-2">
-              <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
                 Model A
               </span>
               <select
                 value={modelAId ?? ''}
                 onChange={(e) => setModelAId(Number(e.target.value) || null)}
-                className="flex-1 h-7.5 text-xs font-mono px-2.5 rounded-md border outline-none bg-[var(--bg-secondary)] hover:bg-[var(--content-bg)] transition-colors cursor-pointer"
+                className="flex-1 h-7.5 text-xs px-2.5 rounded-md border outline-none bg-[var(--bg-secondary)] hover:bg-[var(--content-bg)] transition-colors cursor-pointer"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               >
                 <option value="" disabled>{t('arena.select_model_a')}</option>
@@ -295,18 +295,18 @@ export default function ArenaPage() {
               </select>
             </div>
 
-            <div className="md:col-span-2 text-center text-xs font-mono font-bold text-[var(--text-muted)]">
+            <div className="md:col-span-2 text-center text-xs font-bold text-[var(--text-muted)]">
               VS
             </div>
 
             <div className="md:col-span-5 flex items-center gap-2">
-              <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
+              <span className="text-[11px] font-semibold px-2 py-0.5 rounded border border-[var(--border)] bg-[var(--bg-secondary)] text-[var(--text-secondary)]">
                 Model B
               </span>
               <select
                 value={modelBId ?? ''}
                 onChange={(e) => setModelBId(Number(e.target.value) || null)}
-                className="flex-1 h-7.5 text-xs font-mono px-2.5 rounded-md border outline-none bg-[var(--bg-secondary)] hover:bg-[var(--content-bg)] transition-colors cursor-pointer"
+                className="flex-1 h-7.5 text-xs px-2.5 rounded-md border outline-none bg-[var(--bg-secondary)] hover:bg-[var(--content-bg)] transition-colors cursor-pointer"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
               >
                 <option value="" disabled>{t('arena.select_model_b')}</option>
@@ -329,17 +329,17 @@ export default function ArenaPage() {
               onChange={(e) => setPrompt(e.target.value)}
               placeholder={t('arena.prompt_placeholder')}
               rows={3}
-              className="w-full text-xs font-mono leading-relaxed bg-transparent outline-none resize-y placeholder:text-[var(--text-muted)]"
+              className="w-full text-xs leading-relaxed bg-transparent outline-none resize-y placeholder:text-[var(--text-muted)]"
               style={{ color: 'var(--text-primary)' }}
             />
             <div className="flex items-center justify-between pt-1 border-t border-[var(--border)]">
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
                 {t('arena.prompt_meta', prompt.length)}
               </span>
               <button
                 onClick={running ? handleStopCompare : handleRunCompare}
                 disabled={!running && (!prompt.trim() || !modelAId || !modelBId)}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium font-mono bg-[var(--text-primary)] text-[var(--bg-primary)] hover:opacity-90 active:opacity-80 focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition-opacity disabled:opacity-30 cursor-pointer"
+                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium bg-[var(--text-primary)] text-[var(--bg-primary)] hover:opacity-90 active:opacity-80 focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition-opacity disabled:opacity-30 cursor-pointer"
               >
                 {running ? <Square size={12} className="fill-current" /> : <Play size={12} className="fill-current" />}
                 <span>{running ? t('arena.stop_battle') : t('arena.start_battle')}</span>
@@ -364,16 +364,16 @@ export default function ArenaPage() {
                     style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
                   >
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-xs font-semibold font-mono truncate" style={{ color: 'var(--text-primary)' }}>
+                      <span className="text-xs font-semibold font-heading truncate" style={{ color: 'var(--text-primary)' }}>
                         {label}
                       </span>
                       {slot.latency_ms != null && slot.done && (
-                        <span className="text-[10px] font-mono text-[var(--text-muted)] flex items-center gap-1 shrink-0">
+                        <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)] flex items-center gap-1 shrink-0">
                           <Clock size={10} /> {slot.latency_ms}ms
                         </span>
                       )}
                       {slot.tokens != null && slot.tokens > 0 && (
-                        <span className="text-[10px] font-mono text-[var(--text-muted)] shrink-0">
+                        <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)] shrink-0">
                           {slot.tokens} tok
                         </span>
                       )}
@@ -395,7 +395,7 @@ export default function ArenaPage() {
                         <span className="break-all">{slot.error}</span>
                       </div>
                     ) : !slot.done && !slot.content ? (
-                      <div className="text-xs font-mono text-[var(--text-muted)] animate-pulse">
+                      <div className="text-xs text-[var(--text-muted)] animate-pulse">
                         {t('arena.generating')}
                       </div>
                     ) : slot.content ? (
@@ -405,7 +405,7 @@ export default function ArenaPage() {
                         }}
                       />
                     ) : (
-                      <div className="text-xs font-mono text-[var(--text-muted)]">
+                      <div className="text-xs text-[var(--text-muted)]">
                         {t('arena.empty_response')}
                       </div>
                     )}
@@ -421,14 +421,14 @@ export default function ArenaPage() {
               className="p-3 rounded-lg border flex flex-wrap items-center justify-between gap-2"
               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
             >
-              <div className="text-xs font-mono" style={{ color: 'var(--text-secondary)' }}>
+              <div className="text-xs" style={{ color: 'var(--text-secondary)' }}>
                 {votedWinner ? t('arena.vote_done') : t('arena.vote_prompt')}
               </div>
               <div className="flex items-center gap-2">
                 <button
                   onClick={() => handleVote('a')}
                   disabled={!!votedWinner || running}
-                  className={`px-3 py-1 rounded text-xs font-mono border transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded text-xs border transition-colors cursor-pointer ${
                     votedWinner === 'a'
                       ? 'bg-[var(--text-primary)] text-[var(--bg-primary)] font-semibold'
                       : 'hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] disabled:opacity-40'
@@ -440,7 +440,7 @@ export default function ArenaPage() {
                 <button
                   onClick={() => handleVote('b')}
                   disabled={!!votedWinner || running}
-                  className={`px-3 py-1 rounded text-xs font-mono border transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded text-xs border transition-colors cursor-pointer ${
                     votedWinner === 'b'
                       ? 'bg-[var(--text-primary)] text-[var(--bg-primary)] font-semibold'
                       : 'hover:bg-[var(--bg-secondary)] text-[var(--text-primary)] disabled:opacity-40'
@@ -452,7 +452,7 @@ export default function ArenaPage() {
                 <button
                   onClick={() => handleVote('tie')}
                   disabled={!!votedWinner || running}
-                  className={`px-3 py-1 rounded text-xs font-mono border transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded text-xs border transition-colors cursor-pointer ${
                     votedWinner === 'tie'
                       ? 'bg-[var(--text-primary)] text-[var(--bg-primary)] font-semibold'
                       : 'hover:bg-[var(--bg-secondary)] text-[var(--text-muted)] disabled:opacity-40'
@@ -464,7 +464,7 @@ export default function ArenaPage() {
                 <button
                   onClick={() => handleVote('bad')}
                   disabled={!!votedWinner || running}
-                  className={`px-3 py-1 rounded text-xs font-mono border transition-colors cursor-pointer ${
+                  className={`px-3 py-1 rounded text-xs border transition-colors cursor-pointer ${
                     votedWinner === 'bad'
                       ? 'bg-[var(--text-primary)] text-[var(--bg-primary)] font-semibold'
                       : 'hover:bg-[var(--bg-secondary)] text-[var(--text-muted)] disabled:opacity-40'
@@ -491,16 +491,16 @@ export default function ArenaPage() {
             >
               <div className="flex items-center gap-2">
                 <Trophy size={14} className="text-[var(--accent)]" />
-                <h2 className="text-xs font-semibold font-mono" style={{ color: 'var(--text-primary)' }}>
+                <h2 className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
                   {t('arena.elo.title')}
                 </h2>
               </div>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              <span className="text-[10px] text-[var(--text-muted)]">
                 {t('arena.elo.subtitle')}
               </span>
             </div>
 
-            <table className="w-full text-left text-xs font-mono">
+            <table className="w-full text-left text-xs">
               <thead>
                 <tr className="border-b" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
                   <th className="py-2.5 px-4 font-medium w-16">{t('arena.elo.col_rank')}</th>
@@ -519,16 +519,16 @@ export default function ArenaPage() {
                 ) : (
                   leaderboard.map((item, idx) => (
                     <tr key={`${item.model_id}-${(item as { intent?: string }).intent || idx}`} className="hover:bg-[var(--bg-secondary)]/50 transition-colors">
-                      <td className="py-2.5 px-4 font-semibold text-[var(--text-muted)]">
+                      <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-[var(--text-muted)]">
                         #{idx + 1}
                       </td>
                       <td className="py-2.5 px-4 font-medium text-[var(--text-primary)]">
                         {item.model_name}
                       </td>
-                      <td className="py-2.5 px-4 font-semibold text-[var(--accent)]">
+                      <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-[var(--accent)]">
                         {Math.round(item.score)}
                       </td>
-                      <td className="py-2.5 px-4 text-[var(--text-muted)]">
+                      <td className="py-2.5 px-4 font-mono tabular-nums text-[var(--text-muted)]">
                         {item.total_count ? `${Math.round(((item.win_count || 0) / item.total_count) * 100)}% (${item.win_count}/${item.total_count})` : '-'}
                       </td>
                     </tr>
@@ -547,17 +547,17 @@ export default function ArenaPage() {
               className="px-4 py-2.5 border-b flex items-center justify-between"
               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
             >
-              <span className="text-xs font-semibold font-mono" style={{ color: 'var(--text-primary)' }}>
+              <h2 className="text-xs font-semibold" style={{ color: 'var(--text-primary)' }}>
                 {t('arena.bench.title')}
-              </span>
-              <span className="text-[10px] font-mono text-[var(--text-muted)]">
+              </h2>
+              <span className="text-[10px] text-[var(--text-muted)]">
                 {t('arena.bench.hint')}
               </span>
             </div>
 
             <div className="p-4 grid grid-cols-1 md:grid-cols-2 gap-3">
               {templates.length === 0 ? (
-                <div className="col-span-2 py-4 text-center text-xs text-[var(--text-muted)] font-mono">
+                <div className="col-span-2 py-4 text-center text-xs text-[var(--text-muted)]">
                   {loadingTemplates ? t('arena.bench.loading') : t('arena.bench.empty')}
                 </div>
               ) : (
@@ -578,7 +578,7 @@ export default function ArenaPage() {
                     </p>
                     <button
                       onClick={() => handleReplayTemplate(tpl)}
-                      className="flex items-center gap-1 text-[11px] font-mono text-[var(--accent)] hover:underline pt-1 cursor-pointer"
+                      className="flex items-center gap-1 text-[11px] text-[var(--accent)] hover:underline pt-1 cursor-pointer"
                     >
                       <span>{t('arena.bench.load')}</span>
                       <ArrowRight size={11} />

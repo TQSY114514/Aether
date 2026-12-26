@@ -336,8 +336,8 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
 
           <div className="h-1.5 w-full rounded-[4px] overflow-hidden mb-2.5" style={{ backgroundColor: 'var(--bg-secondary)' }}>
             <div
-              className="h-full rounded-[4px] transition-[width] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
-              style={{ width: `${pct}%`, backgroundColor: ringColor }}
+              className="h-full w-full origin-left rtl:origin-right rounded-[4px] transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`, backgroundColor: ringColor }}
             />
           </div>
 

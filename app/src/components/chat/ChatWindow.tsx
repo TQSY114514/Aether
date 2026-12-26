@@ -420,8 +420,8 @@ export default function ChatWindow() {
   const virtualizer = useVirtualizer({
     count: virtualMessages.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 120,
-    overscan: 6,
+    estimateSize: () => 220,
+    overscan: 4,
     getItemKey: (index) => virtualMessages[index].id,
   })
 
@@ -930,6 +930,7 @@ export default function ChatWindow() {
                       width: '100%',
                       transform: `translateY(${vi.start}px)`,
                       paddingBottom: '14px',
+                      contain: 'layout style',
                     }}
                   >
                     <MessageBubble message={msg} searchHighlight={messageSearchQuery} active={msg.id === activeMsgId} />

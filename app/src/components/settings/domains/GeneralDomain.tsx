@@ -500,8 +500,8 @@ export function WindowsIntegrationCard() {
             style={{ backgroundColor: autoLaunch ? 'var(--accent)' : 'var(--border)' }}
           >
             <span
-              className="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform motion-reduce:transition-none shadow-xs"
-              style={{ transform: autoLaunch ? 'translateX(20px)' : 'translateX(0)' }}
+              className={`absolute top-0.5 left-0.5 w-4 h-4 rounded-full transition-transform motion-reduce:transition-none shadow-xs ${autoLaunch ? 'translate-x-5' : 'translate-x-0'}`}
+              style={{ backgroundColor: autoLaunch ? 'var(--accent-fg)' : 'var(--toggle-knob, var(--elevated-bg))' }}
             />
           </button>
         </div>

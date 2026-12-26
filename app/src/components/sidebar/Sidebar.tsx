@@ -345,7 +345,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-[var(--dur-panel)] ease-[var(--ease-drawer)] motion-reduce:transition-none'}`}
+      className="relative h-full flex flex-col shrink-0 select-none overflow-hidden"
       style={{ width: sidebarOpen ? prefs.width : SIDEBAR_COLLAPSED_WIDTH, backgroundColor: 'var(--bg-secondary)', borderRight: '1px solid var(--border)' }}
     >
       <div className="h-12 flex items-center justify-between px-3 shrink-0 app-drag border-b border-[var(--border)]">
@@ -459,28 +459,43 @@ export default function Sidebar() {
           </div>
 
           <style>{`.sidebar-quiet-scroll{scrollbar-gutter:stable}.sidebar-quiet-scroll::-webkit-scrollbar-thumb{background:transparent}.sidebar-quiet-scroll:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text-muted) 42%,transparent)}`}</style>
-          <div
-            ref={listScrollRef}
-            onScroll={updateScrollEdges}
-            data-top={scrollEdges.top ? 'true' : 'false'}
-            data-bottom={scrollEdges.bottom ? 'true' : 'false'}
-            className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1 scroll-bounce sidebar-quiet-scroll sidebar-edge-fade"
-            style={{ scrollbarGutter: 'stable' }}
-          >
-            {flatRows.length === 0 && ftsState.hits.length === 0 && (
-              <div className="text-center py-8 px-3 text-xs" style={{ color: 'var(--text-muted)' }}>
-                {searchQuery
-                  ? (ftsState.loading ? t('sidebar.searching') : ftsState.failed ? t('sidebar.search_failed') : t('sidebar.no_match'))
-                  : (archivedCount > 0 && !prefs.showArchived ? tr('sidebar.all_archived', 'All conversations are archived', '所有会话均已归档') : t('sidebar.no_sessions'))}
-              </div>
-            )}
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-6 z-10 transition-opacity duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none"
+              style={{
+                background: 'linear-gradient(to bottom, var(--bg-secondary), transparent)',
+                opacity: scrollEdges.top ? 1 : 0,
+              }}
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 bottom-0 h-6 z-10 transition-opacity duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none"
+              style={{
+                background: 'linear-gradient(to top, var(--bg-secondary), transparent)',
+                opacity: scrollEdges.bottom ? 1 : 0,
+              }}
+            />
+            <div
+              ref={listScrollRef}
+              onScroll={updateScrollEdges}
+              className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1 scroll-bounce sidebar-quiet-scroll"
+              style={{ scrollbarGutter: 'stable' }}
+            >
+              {flatRows.length === 0 && ftsState.hits.length === 0 && (
+                <div className="text-center py-8 px-3 text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {searchQuery
+                    ? (ftsState.loading ? t('sidebar.searching') : ftsState.failed ? t('sidebar.search_failed') : t('sidebar.no_match'))
+                    : (archivedCount > 0 && !prefs.showArchived ? tr('sidebar.all_archived', 'All conversations are archived', '所有会话均已归档') : t('sidebar.no_sessions'))}
+                </div>
+              )}
 
-            {flatRows.length > 0 && (
-              <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
-                {rowVirtualizer.getVirtualItems().map((vi) => {
-                  const row = flatRows[vi.index]
-                  return (
-                    <div key={row.key} data-index={vi.index} ref={rowVirtualizer.measureElement} style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vi.start}px)` }}>
+              {flatRows.length > 0 && (
+                <div style={{ height: rowVirtualizer.getTotalSize(), position: 'relative', width: '100%' }}>
+                  {rowVirtualizer.getVirtualItems().map((vi) => {
+                    const row = flatRows[vi.index]
+                    return (
+                      <div key={row.key} data-index={vi.index} ref={rowVirtualizer.measureElement} style={{ position: 'absolute', top: 0, left: 0, width: '100%', transform: `translateY(${vi.start}px)`, contain: 'layout style' }}>
                       {row.type === 'header' ? (
                         <div className="session-date flex items-center justify-between">
                           <span className="flex items-center gap-1.5 truncate" style={row.kind === 'needs_input' ? { color: 'var(--warning)' } : row.kind === 'running' || row.kind === 'attention' ? { color: 'var(--accent)' } : undefined}>
@@ -571,6 +586,7 @@ export default function Sidebar() {
                 ))}
               </div>
             )}
+            </div>
           </div>
 
           {selectionMode && (
