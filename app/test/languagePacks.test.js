@@ -565,6 +565,15 @@ describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented
     writeFile(csBoth, 'App.csproj', '<Project></Project>')
     expect(toolchain.resolveToolchain(csBoth, { language: 'csharp' }).test).toBe('dotnet test App.sln')
 
+    const csSingleSpace = makeTempDir()
+    writeFile(csSingleSpace, 'My App.csproj', '<Project></Project>')
+    expect(toolchain.resolveToolchain(csSingleSpace, { language: 'csharp' }).test).toBe('dotnet test')
+
+    const csBothSpace = makeTempDir()
+    writeFile(csBothSpace, 'My App.sln', '')
+    writeFile(csBothSpace, 'My App.csproj', '<Project></Project>')
+    expect(toolchain.resolveToolchain(csBothSpace, { language: 'csharp' }).test).toBe('dotnet test "My App.sln"')
+
     const goSpaces = makeTempDir()
     writeFile(goSpaces, 'go.work', 'go 1.22\nuse (\n  "./svc one"\n)\n')
     writeFile(goSpaces, 'svc one/go.mod', 'module ex/one\n')

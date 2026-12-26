@@ -152,9 +152,10 @@ function findCsharpTarget(rootDir) {
       .map((e) => e.name)
     const slns = entries.filter((n) => n.toLowerCase().endsWith('.sln'))
     const csprojs = entries.filter((n) => n.toLowerCase().endsWith('.csproj'))
+    // Only pass an explicit target when both .sln and .csproj coexist (avoids MSB1011).
     if (slns.length > 0 && csprojs.length > 0) return slns[0]
-    if (slns.length === 1) return slns[0]
-    if (csprojs.length === 1) return csprojs[0]
+    if (slns.length > 1) return slns[0]
+    if (csprojs.length > 1) return csprojs[0]
   } catch {}
   return null
 }
@@ -225,15 +226,18 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
       }
     }
     if (pack.id === 'csharp' && csharpTarget && /^dotnet\s+(?:test|build)\b/.test(cmd) && !cmd.includes(csharpTarget)) {
-      rawOut.push(`${cmd} ${csharpTarget}`)
+      const formattedTarget = /\s/.test(csharpTarget) ? `"${csharpTarget}"` : csharpTarget
+      rawOut.push(`${cmd} ${formattedTarget}`)
+    } else if (pack.id === 'java' && cmd.startsWith('./gradlew') && process.platform === 'win32' && existsFile(path.join(rootDir, 'gradlew.bat'))) {
+      rawOut.push(cmd.replace(/^\.\/gradlew\b/, 'gradlew.bat'))
     } else {
       rawOut.push(cmd)
     }
   }
   // Prefer checked-in Gradle wrapper over global `gradle` when present.
   if (pack.id === 'java' && hasGradleWrapper) {
-    const wrappers = rawOut.filter((c) => c.startsWith('./gradlew'))
-    const rest = rawOut.filter((c) => !c.startsWith('./gradlew'))
+    const wrappers = rawOut.filter((c) => c.startsWith('./gradlew') || c.startsWith('gradlew.bat'))
+    const rest = rawOut.filter((c) => !c.startsWith('./gradlew') && !c.startsWith('gradlew.bat'))
     return [...rest.filter((c) => !c.startsWith('gradle ')), ...wrappers, ...rest.filter((c) => c.startsWith('gradle '))]
   }
   return rawOut
