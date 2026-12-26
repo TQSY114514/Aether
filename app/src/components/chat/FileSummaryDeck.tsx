@@ -1,4 +1,5 @@
 import { useState, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import type { TurnFileSummary, FileChangeEntry } from '@/store/types'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
@@ -543,8 +544,8 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
       </div>
       )}
 
-      {/* Full Diff Modal */}
-      {modalDiffFile && (
+      {/* Full Diff Modal — portaled to body so .spatial-stage transform never traps fixed positioning */}
+      {modalDiffFile && typeof document !== 'undefined' && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -609,7 +610,8 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
               </pre>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   )

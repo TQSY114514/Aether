@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { useStore } from '@/store'
 import { usePresence } from '@/utils/usePresence'
 import { ShieldAlert, FileText, Globe, FileEdit, Terminal, ShieldCheck, RotateCcw, FileDiff, Check } from 'lucide-react'
@@ -63,7 +63,9 @@ export default function PermissionDialog() {
   const resolve = useStore((s) => s.resolvePermission)
   const activeReq = requests.find((r) => r.sessionId == null || r.sessionId === currentSessionId) || null
   const lastReqRef = useRef(activeReq)
-  if (activeReq) lastReqRef.current = activeReq
+  useEffect(() => {
+    if (activeReq) lastReqRef.current = activeReq
+  }, [activeReq])
   const { mounted, state } = usePresence(Boolean(activeReq), 150)
   const req = activeReq || (mounted ? lastReqRef.current : null)
   if (!mounted || !req) return null

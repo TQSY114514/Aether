@@ -157,7 +157,7 @@ export default function Sidebar() {
     const ro = new ResizeObserver(updateScrollEdges)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [sidebarOpen, flatRows.length, updateScrollEdges])
+  }, [sidebarOpen, flatRows.length, ftsState.hits.length, updateScrollEdges])
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => listScrollRef.current,
@@ -345,7 +345,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-[320ms] ease-[cubic-bezier(0.42,0,0.58,1)] motion-reduce:transition-none'}`}
+      className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-[var(--dur-panel)] ease-[var(--ease-drawer)] motion-reduce:transition-none'}`}
       style={{ width: sidebarOpen ? prefs.width : SIDEBAR_COLLAPSED_WIDTH, backgroundColor: 'var(--bg-secondary)', borderRight: '1px solid var(--border)' }}
     >
       <div className="h-12 flex items-center justify-between px-3 shrink-0 app-drag border-b border-[var(--border)]">
@@ -414,8 +414,8 @@ export default function Sidebar() {
               <div role="group" aria-label={tr('sidebar.view.group_label', 'Grouping mode', '分组方式')} className="relative inline-grid grid-cols-2 items-center p-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-primary)] shrink-0">
                 <span
                   aria-hidden="true"
-                  className="seg-thumb pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-[4px] bg-[var(--bg-secondary)]"
-                  style={{ transform: prefs.groupMode === 'project' ? 'translateX(100%)' : 'translateX(0%)' }}
+                  data-pos={prefs.groupMode === 'project' ? '1' : '0'}
+                  className="seg-thumb pointer-events-none absolute top-0.5 bottom-0.5 start-0.5 w-[calc(50%-2px)] rounded-[4px] bg-[var(--bg-secondary)]"
                 />
                 {([{ id: 'time' as const, label: tr('sidebar.view.recent', 'Recent', '最近') }, { id: 'project' as const, label: tr('sidebar.view.project', 'Projects', '项目') }]).map((opt) => {
                   const active = prefs.groupMode === opt.id

@@ -35,14 +35,20 @@ export default function BtwDrawer() {
   const open = useStore((s) => s.btwOpen)
   const setOpen = useStore((s) => s.setBtwOpen)
   const currentSessionId = useStore((s) => s.currentSessionId)
+  const { mounted, state } = usePresence(open, 160)
+  const lastSessionIdRef = useRef<number | null>(currentSessionId)
+  useEffect(() => {
+    if (open) lastSessionIdRef.current = currentSessionId
+  }, [open, currentSessionId])
 
   const [input, setInput] = useState('')
   const [turnsBySession, setTurnsBySession] = useState<Record<number, BtwTurn[]>>({})
   const [streamingBySession, setStreamingBySession] = useState<Record<number, boolean>>({})
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  const turns = (currentSessionId && turnsBySession[currentSessionId]) || []
-  const isStreaming = Boolean(currentSessionId && streamingBySession[currentSessionId])
+  const displaySessionId = state === 'exiting' ? lastSessionIdRef.current : currentSessionId
+  const turns = (displaySessionId && turnsBySession[displaySessionId]) || []
+  const isStreaming = Boolean(displaySessionId && streamingBySession[displaySessionId])
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -203,7 +209,6 @@ export default function BtwDrawer() {
     setTurnsBySession((prev) => ({ ...prev, [currentSessionId]: [] }))
   }
 
-  const { mounted, state } = usePresence(open, 160)
   if (!mounted) return null
 
   return (

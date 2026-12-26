@@ -77,6 +77,10 @@ export default function CheckpointTimelineDrawer() {
   const currentSessionRef = useRef(currentSessionId)
   currentSessionRef.current = currentSessionId
 
+  const openRef = useRef(open)
+  useEffect(() => { openRef.current = open }, [open])
+  const { mounted, state } = usePresence(open, 160)
+
   const loadCheckpoints = useCallback(async () => {
     const sid = currentSessionId
     if (!sid) {
@@ -86,16 +90,16 @@ export default function CheckpointTimelineDrawer() {
     setLoading(true)
     try {
       const list = await window.electronAPI.agentCheckpoint.list({ sessionId: sid })
-      if (currentSessionRef.current !== sid) return
+      if (currentSessionRef.current !== sid || !openRef.current) return
       // Sort newest first
       const sorted = (list || []).slice().sort((a: any, b: any) => b.id - a.id)
       setCheckpoints(sorted)
     } catch {
-      if (currentSessionRef.current === sid) {
+      if (currentSessionRef.current === sid && openRef.current) {
         setCheckpoints([])
       }
     } finally {
-      if (currentSessionRef.current === sid) {
+      if (currentSessionRef.current === sid && openRef.current) {
         setLoading(false)
       }
     }
@@ -103,11 +107,11 @@ export default function CheckpointTimelineDrawer() {
 
   useEffect(() => {
     if (open) {
-      loadCheckpoints()
-    } else {
+      void loadCheckpoints()
+    } else if (!mounted) {
       setCheckpoints([])
     }
-  }, [open, currentSessionId, loadCheckpoints])
+  }, [open, mounted, currentSessionId, loadCheckpoints])
 
   useEffect(() => {
     if (!open) return
@@ -187,7 +191,6 @@ export default function CheckpointTimelineDrawer() {
     })
   }, [checkpoints, search])
 
-  const { mounted, state } = usePresence(open, 160)
   if (!mounted) return null
 
   return (

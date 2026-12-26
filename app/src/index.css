@@ -959,7 +959,7 @@ pre.code-block.mc-copy-sweep::after {
 /* Apple-style Spatial Depth Stage for low-frequency modals/drawers (desktop restrained 0.988x) */
 .spatial-stage {
   transform-origin: center center;
-  transition: transform 180ms var(--ease-out), opacity 180ms var(--ease-out), border-radius 180ms var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out), border-radius var(--dur-base) var(--ease-out);
 }
 .spatial-stage[data-recessed="true"] {
   transform: scale(0.988);
@@ -969,14 +969,14 @@ pre.code-block.mc-copy-sweep::after {
   transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer), border-radius var(--dur-panel) var(--ease-drawer);
 }
 
-/* Asymmetric Presence transitions (Alma motion.go: enter 200-240ms, exit 150-160ms, interruptible) */
+/* Asymmetric Presence transitions (Alma motion.go: enter --dur-base/--dur-panel, exit --dur-fast, interruptible) */
 .presence-backdrop {
   opacity: 0;
-  transition: opacity 150ms var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out);
 }
 .presence-backdrop[data-state="open"] {
   opacity: 1;
-  transition: opacity 200ms var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-out);
 }
 .presence-backdrop[data-state="exiting"] {
   opacity: 0;
@@ -986,12 +986,12 @@ pre.code-block.mc-copy-sweep::after {
 .presence-dialog {
   opacity: 0;
   transform: translateY(6px) scale(0.95);
-  transition: opacity 150ms var(--ease-out), transform 150ms var(--ease-out);
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out);
 }
 .presence-dialog[data-state="open"] {
   opacity: 1;
   transform: translateY(0) scale(1);
-  transition: opacity 200ms var(--ease-out), transform 200ms var(--ease-out);
+  transition: opacity var(--dur-base) var(--ease-out), transform var(--dur-base) var(--ease-out);
 }
 .presence-dialog[data-state="exiting"] {
   opacity: 0;
@@ -1002,22 +1002,29 @@ pre.code-block.mc-copy-sweep::after {
 .presence-drawer-right {
   opacity: 0;
   transform: translateX(100%);
-  transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out);
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
-.presence-drawer-right[data-state="open"] {
+[dir="rtl"] .presence-drawer-right {
+  transform: translateX(-100%);
+}
+.presence-drawer-right[data-state="open"],
+[dir="rtl"] .presence-drawer-right[data-state="open"] {
   opacity: 1;
   transform: translateX(0);
-  transition: transform var(--dur-panel) var(--ease-drawer), opacity 180ms var(--ease-out);
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-base) var(--ease-out);
 }
 .presence-drawer-right[data-state="exiting"] {
   opacity: 0;
   transform: translateX(100%);
   pointer-events: none;
 }
+[dir="rtl"] .presence-drawer-right[data-state="exiting"] {
+  transform: translateX(-100%);
+}
 
 /* 0.3x Parallax Drill-In / Return (Overview/List <-> SubagentDetailView) */
 .parallax-base {
-  transition: transform 200ms var(--ease-out), opacity 200ms var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
 }
 .parallax-base[data-covered="true"] {
   transform: translateX(-12px);
@@ -1029,12 +1036,12 @@ pre.code-block.mc-copy-sweep::after {
 .parallax-detail {
   opacity: 0;
   transform: translateX(14%);
-  transition: transform 180ms var(--ease-out), opacity 160ms var(--ease-out);
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
 }
 .parallax-detail[data-open="true"] {
   opacity: 1;
   transform: translateX(0);
-  transition: transform var(--dur-panel) var(--ease-drawer), opacity 180ms var(--ease-out);
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-base) var(--ease-out);
 }
 .parallax-detail[data-open="false"] {
   opacity: 0;
@@ -1042,9 +1049,16 @@ pre.code-block.mc-copy-sweep::after {
   pointer-events: none;
 }
 
-/* Shared segmented indicator thumb */
+/* Shared segmented indicator thumb (RTL-aware logical direction) */
 .seg-thumb {
-  transition: transform 180ms var(--ease-out);
+  transform: translateX(0%);
+  transition: transform var(--dur-base) var(--ease-out);
+}
+.seg-thumb[data-pos="1"] {
+  transform: translateX(100%);
+}
+[dir="rtl"] .seg-thumb[data-pos="1"] {
+  transform: translateX(-100%);
 }
 
 /* Accessibility: prefers-reduced-motion fallback */

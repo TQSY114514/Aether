@@ -331,10 +331,12 @@ export default function AgentsTasksPanel({
 
   const detailOpen = Boolean(effectiveSelectedId && activeTab === 'subagents')
   const lastDetailRef = useRef<{ id: string; record: SubagentRecord | null }>({ id: '', record: null })
-  if (detailOpen && effectiveSelectedId) {
-    lastDetailRef.current = { id: effectiveSelectedId, record: selectedSubagent || null }
-  }
-  const { mounted: detailMounted, state: detailState } = usePresence(detailOpen, 180)
+  useEffect(() => {
+    if (detailOpen && effectiveSelectedId) {
+      lastDetailRef.current = { id: effectiveSelectedId, record: selectedSubagent || null }
+    }
+  }, [detailOpen, effectiveSelectedId, selectedSubagent])
+  const { mounted: detailMounted, state: detailState } = usePresence(detailOpen, 180, { animateOnMount: true })
   const detailVisible = detailOpen && detailState !== 'exiting'
   const shownDetailId = detailOpen ? effectiveSelectedId : lastDetailRef.current.id
   const shownDetailRecord = detailOpen ? selectedSubagent : lastDetailRef.current.record
@@ -543,6 +545,7 @@ export default function AgentsTasksPanel({
         >
           {shownDetailRecord ? (
             <SubagentDetailView
+              key={shownDetailId}
               subagent={shownDetailRecord}
               onBack={() => selectSubagent(null)}
               onSubagentUpdated={handleSubagentUpdated}
