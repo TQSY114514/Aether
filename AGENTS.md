@@ -53,6 +53,11 @@ disk. It is a chat client, an agent workbench, and an extensibility platform
   contract `execute/status/terminate/pause/resume`), `localBackend.js` (spawn),
   `dockerBackend.js` (docker CLI sandbox), `sshBackend.js` (remote). Assembled
   once in `exec/index.js`; unknown ids fall back to `local`.
+- **Language packs** `app/electron/languages/` — zero-dep, Electron-free
+  registry (`registry.js` / `detect.js` / `toolchain.js` / `outputParsers/` +
+  9 packs under `packs/`). Included in `app/package.json` `files`. Extended
+  native-bridge tools (`python_exec`, `wasm_plugin_run`, `gateway_sidecar`)
+  stay outside `CORE_10_TOOLS` and default off behind feature flags.
 - **Tools** `app/electron/tools/registry.js` (built-in tools, `risk: safe|dangerous`).
 - **MCP** `app/electron/mcp/`: `client.js` + `manager.js` — external stdio tool
   servers; their tools merge with built-ins via `getMergedTool(s)`.
@@ -145,6 +150,11 @@ disk. It is a chat client, an agent workbench, and an extensibility platform
 - 文本行号与引用断言陷阱：依据内容计算文件总行数时（如 `findingsLedger` 的 `verifyCitation`），使用 `split(/\r?\n/)` 必须处理文件尾部换行（`content.endsWith('\n')` 时扣减 1），避免末尾空串引发 off-by-one 导致有效行被拒或伪造行越界通过。
 - 全屏模态与祖先包含块陷阱：具有 `position: fixed; inset: 0` 的模态浮层/全屏灯箱严禁直接挂载在带有 CSS `transform`、`animation`（如 `message-enter`）或 `filter` 的组件容器内（祖先变换会创建 Containing Block 导致 `fixed` 视口脱轨），必须通过 `createPortal(..., document.body)` 传送到顶层挂载。
 - 画布缩放与手势交互铁律：图片/画布检视器缩放必须以光标为物理锚点（Focal-Point Zoom），原生挂载 `{ passive: false }` 隔离底层滚轮；拖拽与连续滚轮期间必须切为 `transition: none` 以免产生 75ms 输入延迟；平移判定须通过 Ref 绝对坐标过滤（位移 > 3px 屏蔽 click 冒泡），并动态计算视口安全边界防止图片被甩出屏幕。
+- 主题切换过渡抑制：`applyTheme()`（`app/src/utils/theme.ts`）通过 `.theme-switching` 屏蔽过渡；强制 style flush（`getComputedStyle`）必须在写入 `data-theme` 与新 CSS 变量**之后**、双 `requestAnimationFrame` 移除类之前执行，且连续切换需取消上一轮 pending rAF。
+- New built-in tools & feature flags: every tool in `app/electron/tools/registry.js` MUST have a `TOOL_AXIS` entry in `app/electron/llm/capabilityPolicy.js` (`test/capabilityAxisContract.test.js` enforces this); new feature-flag descriptions need `settings.flags.desc.<key>` in `i18n-en-base.json` AND `zh-CN`/`zh-TW` entries in `i18n-translations.json` before running `node src/utils/gen-i18n.js` (`prompt-perf-i18n.test.ts` fails otherwise).
+- Extended-tool feature-flag gating must cover all 4 surfaces: `call_extended_tool` dispatcher, `toolsPayload()`, `mcp/manager.js:getMergedToolsPayload()`, and the tool's own `run()` (while still permitting `stop` for an already-running sidecar after toggling its flag off).
+- Mode & trust fail-closed traps: `normalizeAgentMode('auto')` returns `'act'` (same as `'ask'`/`'act'`), so Docker/auto-only checks must inspect raw `String(ctx?.agentMode || 'act').toLowerCase()`. `isWorkspaceTrusted(db, root)` returns `true` when `db` is absent (`sandbox.js:284-287`); repo-controlled executable/override loaders (`.aether/config.json` `toolchain`/`lsp`) must explicitly fail closed when `!db || typeof db.getSetting !== 'function'`.
+- Runtime/store traps from PR #170/#171: inside `ipc/toolLoopCallbacks.js` `applyPreset`, check `persistedRules.has(ruleId)` (there is no `this.list()` method; an empty `catch` silently lets `INSERT OR REPLACE` clobber `deny`/`ask` rules). `goGateway.js` `GoGatewayHandleV2` rejects extra fields like `child` (TS2353) — keep liveness in a `WeakMap` and check `child.signalCode === null` alongside `child.exitCode === null`. Keep `**/test/fixtures/**` excluded in `app/vite.config.ts` so `node:test` fixtures are not collected as Vitest suites.
 
 ## Before changing X, read Y
 
@@ -174,7 +184,7 @@ artifact.
   = `check-ipc` (handler / `preload.js` / `env.d.ts` three-file contract) →
   `check-deps` (main-process externals declared) → `check-architecture`
   (SDK/TUI Electron-free, mutating tool risks, middleware, SQLite storage, CJS purity) →
-  `check-ui-tokens` (anti-AI-slop gradients, legacy `hsl(var())`, 650-line component ratchet) →
+  `check-ui-tokens` (anti-AI-slop gradients, legacy `hsl(var())`, 650-line component ratchet, no `transition-all`) →
   `check-hygiene` (zero orphaned UI components, renderer contextBridge isolation, zero token leak) →
   `tsc --noEmit`.
 - **Full build** `cd app && npm run build` runs those same five gates, then
