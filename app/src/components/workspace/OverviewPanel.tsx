@@ -320,7 +320,7 @@ export default function OverviewPanel({
             disabled={prsLoading || subsLoading}
             aria-label={t('common.refresh')}
             title={t('common.refresh')}
-            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 disabled:opacity-40 cursor-pointer ${FOCUS_RING}`}
+            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
           >
             <RefreshCw size={12} className={prsLoading || subsLoading ? 'animate-spin motion-reduce:animate-none' : ''} />
           </button>
@@ -332,14 +332,14 @@ export default function OverviewPanel({
               aria-haspopup="menu"
               aria-expanded={menuOpen}
               aria-label={t('workspace.overview.more')}
-              className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 cursor-pointer ${FOCUS_RING}`}
+              className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
             >
               <MoreVertical size={13} />
             </button>
             {menuOpen && (
               <div
                 role="menu"
-                className="absolute right-0 top-7 z-40 min-w-[168px] py-1 rounded-[10px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))]"
+                className="popover-enter-tr absolute right-0 top-7 z-40 min-w-[168px] py-1 rounded-[10px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))]"
                 style={{ boxShadow: 'var(--shadow-md)' }}
               >
                 {onToggleWideMode && (
@@ -452,7 +452,7 @@ export default function OverviewPanel({
                 <button
                   type="button"
                   onClick={() => setPrsExpanded((v) => !v)}
-                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 cursor-pointer ${FOCUS_RING}`}
+                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
                 >
                   {prsExpanded
                     ? tr('sidebar.show_less', 'Show less', '收起')
@@ -480,7 +480,7 @@ export default function OverviewPanel({
               <button
                 type="button"
                 onClick={onOpenAgents}
-                className={`text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--accent)] active:scale-[0.98] active:opacity-80 px-1 rounded-[4px] cursor-pointer ${FOCUS_RING}`}
+                className={`text-[10.5px] font-medium text-[var(--text-muted)] hover:text-[var(--accent)] active:scale-[0.98] active:opacity-80 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed px-1 rounded-[4px] cursor-pointer ${FOCUS_RING}`}
               >
                 {tr('workspace.quick.see_all', 'See all', '查看全部')}
               </button>
@@ -519,7 +519,7 @@ export default function OverviewPanel({
                 <button
                   type="button"
                   onClick={onOpenAgents}
-                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 cursor-pointer ${FOCUS_RING}`}
+                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
                 >
                   {t('workspace.overview.more_subagents', mergedSubagents.length)}
                 </button>
@@ -565,7 +565,7 @@ export default function OverviewPanel({
                 <button
                   type="button"
                   onClick={() => setArtifactsExpanded((v) => !v)}
-                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 cursor-pointer ${FOCUS_RING}`}
+                  className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] active:opacity-80 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`}
                 >
                   {artifactsExpanded
                     ? tr('sidebar.show_less', 'Show less', '收起')

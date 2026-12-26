@@ -28,6 +28,7 @@ const codeUnderstanding = require('../context/codeUnderstanding')
 const { orchestrate } = require('../llm/orchestrator')
 const { isComplexRequest } = require('../llm/planning')
 const featureFlags = require('../featureFlags')
+const { DEFAULT_STREAM_IDLE_TIMEOUT_MS, createIdleTimeout } = require('../llm/streamTimeout')
 
 // ── Overflow self-heal (P0): bounded compact → retry ───────────────────────
 const OVERFLOW_MAX_RETRIES = 2            // OpenClaw 同款有界重试
@@ -35,7 +36,7 @@ const OVERFLOW_RETRY_COOLDOWN_MS = 10000  // 冷却：压缩无效时不无限�
 const _lastOverflowCompactAt = new Map()  // sessionId -> ts，进程级即可
 
 const DEFAULT_CTX_BUDGET = 32000
-const DEFAULT_FALLBACK_TIMEOUT_MS = 30000
+const DEFAULT_FALLBACK_TIMEOUT_MS = DEFAULT_STREAM_IDLE_TIMEOUT_MS
 const _memoryFileMtimeCache = new Map() // wsRoot -> last seen MEMORY.md mtimeMs
 
 // Shared with the token estimator used elsewhere (same 6-range CJK coverage).
@@ -566,6 +567,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
     }
 
     const timeoutMs = parseInt(_s['fallback_timeout_ms'] ?? String(DEFAULT_FALLBACK_TIMEOUT_MS), 10)
+    const effectiveIdleMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_STREAM_IDLE_TIMEOUT_MS
     let lastError = null
 
     // Phase 1: Unconstrained CWD execution - do not lock session into sandbox workspace root
@@ -708,7 +710,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
           const runIdx = runCount++
           return runToolLoop({
             provider, model, messages: toolMessages, signal: controller.signal,
-            options: mergedOpts,
+            options: { ...mergedOpts, idleTimeoutMs: effectiveIdleMs },
             agentMode: agentMode || 'act',
             maxIterations: parseInt(_s['agent_max_iterations'] ?? '100', 10),
             sessionId, messageId: msgId, db,
@@ -969,7 +971,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
 
       const controller = new AbortController()
       abortControllers.set(msgId, controller)
-      const timeout = setTimeout(() => controller.abort(), timeoutMs)
+      const idle = createIdleTimeout(controller.signal, { idleMs: effectiveIdleMs })
 
       // Declared outside the try so the abort/error catch can preserve whatever
       // content accumulated before the stream stopped (scoping bug: referencing
@@ -994,11 +996,13 @@ ipcMain.handle('chat:complete', handleChatComplete)
           provider: p,
           model: m,
           messages: compacted,
-          signal: controller.signal,
+          signal: idle.signal,
           options: {
             ...mergedOpts,
+            idleTimeoutMs: effectiveIdleMs,
             onThinkingDelta: (delta) => {
               if (delta) {
+                idle.touch()
                 streamThinkingContent += delta
                 if (!hasThinking) {
                   hasThinking = true
@@ -1012,6 +1016,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
         })
         const streamStart = Date.now()
         for await (const delta of stream) {
+          idle.touch()
           if (delta) {
             fullContent += delta
             // Signal thinking is complete as soon as main content tokens start flowing
@@ -1031,7 +1036,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
           const durationMs = thinkingStartedAt ? Date.now() - thinkingStartedAt : 0; streamThinkingDurationMs += durationMs
           try { wc?.send('chat:thinking-end', { messageId: msgId, sessionId, durationMs }) } catch {}
         }
-        clearTimeout(timeout)
+        idle.cleanup()
         abortControllers.delete(msgId)
 
         // Log usage. Prefer server-reported (stream.usage, when the provider
@@ -1115,7 +1120,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
 
       } catch (err) {
         try { directThinkingBatcher?.flush(); directStreamBatcher?.flush() } catch {}
-        clearTimeout(timeout)
+        idle.cleanup()
         abortControllers.delete(msgId)
         providerHealth.recordResult(p.id, false)
         if (err.status === 429) providerHealth.setCooldown(p.id)
@@ -1126,7 +1131,10 @@ ipcMain.handle('chat:complete', handleChatComplete)
           streamThinkingDurationMs += durationMs
           try { getWebContents()?.send('chat:thinking-end', { messageId: msgId, sessionId, durationMs }) } catch {}
         }
-        if (err.name === 'AbortError') {
+        const timeoutCode = err?.code || idle.signal.reason?.code || ''
+        const isMaxTimeout = timeoutCode === 'STREAM_MAX_TIMEOUT'
+        const isIdleTimeout = err?.name === 'TimeoutError' || idle.signal.reason?.name === 'TimeoutError'
+        if (err.name === 'AbortError' && !isIdleTimeout) {
           // Preserve accumulated content so the user sees what was produced before stop.
           // Update the message with whatever fullContent was accumulated.
           db.updateMessage(msgId, {
@@ -1139,9 +1147,13 @@ ipcMain.handle('chat:complete', handleChatComplete)
           getWebContents()?.send('chat:stream-chunk', { messageId: msgId, delta: '', done: true, sessionId })
           return { messageId: msgId, aborted: true }
         }
-        lastError = err.message
+        lastError = isMaxTimeout
+          ? `Stream reached max duration cap (${err.message || idle.signal.reason?.message || '30m'}) — please split the task or retry.`
+          : isIdleTimeout
+            ? `Stream idle timeout (${Math.round(effectiveIdleMs / 1000)}s without new chunks) — retry or increase Stream idle timeout in Settings.`
+            : (err.message || String(err))
         db.updateMessage(msgId, {
-          content: '',
+          content: fullContent,
           status: 'error',
           error_message: lastError,
           thinking_content: streamThinkingContent || null,

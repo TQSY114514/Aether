@@ -31,7 +31,7 @@ Aether 是一个基于 Electron、React/TypeScript 与 SQLite 构建的本地优
 它围绕五项互补核心能力构建：
 
 1. **任务驱动的模型评测（Arena 2.0）**：让多个模型同屏并排处理同一编码任务，检查各自流式输出，并基于意图分类积累本地 ELO 战力榜与基准；支持胜者补丁一键写入磁盘（`arena:apply-patch`）。
-2. **类终端 Soft-CWD、跨目录自由跳转与智能输入台**：告别强绑定工作区牢笼，保留轻量当前起点目录并支持任意用户目录浏览与消息内文件路径直达跳转；侧栏按「待确认 → 运行中 → 待处理/未读 → 置顶」智能排序，内置 CodeMirror 6 行内灰字补全、流式实时子代理与计划展开，以及可选侧栏桌面伙伴 **Aether 娘**（`ux.mascotCompanion`）—— 一级导航收敛为 `Chat`、`Arena`、`Settings` 三项主线。
+2. **Soft-CWD 工作台、AGY 风格概览面板与常驻活动栏**：类终端 Soft-CWD 轻量起点目录并支持跨目录自由跳转；左侧栏按优先级智能排序并提供 2×3 底部直达导航（`对话 / 竞技场 / 模型 / 记忆 / 插件 / 设置`）；右侧常驻 38px 活动栏（`概览 / 变更 / 子智能体 / 文件 / 预览 / 终端`），内置 AGY 风格概览面板（审查/文件/终端/插件快捷入口、异步 `gh` Pull Request、严格按会话隔离的子智能体、产物列表与 Git 快照卡）；升级三套去模板化主题（**暖纸墨稿** / **暖炭黄铜** / **瑞士工图**）与统一动效规范；流式回复采用可重置空闲超时（默认 120s，适配 DeepSeek 官方及推理模型长输出）；内置 CodeMirror 6 行内灰字补全与可选桌面伙伴 **Aether 娘**（`ux.mascotCompanion`）。
 3. **前缀缓存安全（Prefix-Cache-Safe）双层工具路由**：固定 10 个顶层常驻工具 Schema（`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`），杜绝阶段切换导致的 API Prompt Prefix-Cache 抖动（缓存命中率 ~100%）；解耦子代理专属工具池，非核心工具经 `call_extended_tool` 安全网关转发。
 4. **Plan / Act / YOLO 执行门禁、Soft-CWD 与写前快照回退**：砍掉繁琐的 6 轴权限矩阵与频繁弹窗，提供清晰的 `Plan`（只读规划）、`Act`（Soft-CWD 解除文件夹硬牢笼，工作区与常规用户目录默认自动执行，仅在敏感凭证 `.env*`/`*.pem`/`*.key` 与高危 Shell 时确认）与 `YOLO`（全自动免确认但保留系统擦除与推送守卫）三态切换；每次写操作前捕获轻量 Git 树对象 / 增量快照，内联红绿 Diff 卡片并支持一键安全回滚。
 5. **AutoMemory 零打扰隐形化与技能蒸馏**：SQLite WAL + FTS5 `< 2ms` 零轮次消耗即时预取。对话头部极简黑白胶囊展示 `[Memory · X hits]`，点击弹出轻量 Popover 查看注入原因（Why Injected），支持一键移除与「Pin 固定到 AGENTS.md」（符号链接防穿越校验）；自动检测重复模式并在对话底部内联提示生成 `SKILL.md`。
@@ -104,7 +104,7 @@ git clone https://github.com/TQSY114514/Aether.git
 cd Aether
 
 # Windows：自动安装依赖、编译前端并启动 Electron
-start.bat
+.\start.bat          # PowerShell（检测到 git HEAD 变更会自动重编前端；加 --build 强制重编）
 
 # macOS / Linux：默认进入终端 TUI；附加 --desktop 参数启动桌面 GUI
 ./start.sh

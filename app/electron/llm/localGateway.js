@@ -176,33 +176,62 @@ function start(db, port = DEFAULT_PORT) {
           res.end(JSON.stringify({ error: { message: 'invalid JSON body', type: 'invalid_request_error', code: 400 } }))
           return
         }
+        const reqAbort = new AbortController()
+        const onClientClose = () => { if (!res.writableEnded) reqAbort.abort() }
+        res.on('close', onClientClose)
         try {
           const openaiHandler = require('./openaiChatHandler')
           const providerAdapter = require('./providerAdapter')
           const out = await openaiHandler.handleChatCompletions({
             db: _db,
             body: parsed,
+            signal: reqAbort.signal,
             completeChatMessage: (args) => providerAdapter.completeChatMessage(args),
             streamChat: (args) => providerAdapter.streamChat(args),
           })
+          if (reqAbort.signal.aborted) return
           if (out.status !== 200) { res.writeHead(out.status); res.end(JSON.stringify(out.json)); return }
           if (out.stream) {
+            const it = out.stream[Symbol.asyncIterator]()
+            const first = await it.next()
+            if (reqAbort.signal.aborted || res.destroyed) {
+              try { await it.return?.() } catch {}
+              return
+            }
             res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-            for await (const line of out.stream) res.write(line + '\n\n')
-            res.end()
+            if (!first.done) res.write(first.value + '\n\n')
+            while (!first.done) {
+              if (reqAbort.signal.aborted || res.destroyed) {
+                try { await it.return?.() } catch {}
+                break
+              }
+              const step = await it.next()
+              if (step.done) break
+              res.write(step.value + '\n\n')
+            }
+            if (!res.writableEnded && !res.destroyed) res.end()
             return
           }
           res.writeHead(200)
           res.end(JSON.stringify(out.json))
         } catch (e) {
+          if (reqAbort.signal.aborted || res.destroyed) return
           // 不向客户端暴露内部错误细节（CodeQL js/stack-trace-exposure）：
           // 异常消息可能携带内部路径/模块信息，回环 + token 鉴权下攻击面小，
           // 但 127.0.0.1 上的恶意网页/进程仍可读取——统一返回通用文案，
           // 详细错误只进服务端日志。
           const detail = e && e.stack ? e.stack : (e && e.message ? e.message : String(e))
           try { console.error(`[localGateway] /v1/chat/completions failed: ${detail}`) } catch {}
-          res.writeHead(500)
-          res.end(JSON.stringify({ error: { message: 'Internal server error', type: 'internal_error', code: 500 } }))
+          const errPayload = JSON.stringify({ error: { message: 'Internal server error', type: 'internal_error', code: 500 } })
+          if (!res.headersSent) {
+            res.writeHead(500)
+            res.end(errPayload)
+          } else if (!res.writableEnded) {
+            res.write(`data: ${errPayload}\n\n`)
+            res.end()
+          }
+        } finally {
+          res.removeListener('close', onClientClose)
         }
       })
       return

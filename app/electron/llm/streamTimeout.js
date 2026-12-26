@@ -26,10 +26,11 @@ function createIdleTimeout(parentSignal, opts = {}) {
   let maxTimer = null
   let cleaned = false
 
-  const abortWithTimeout = (message) => {
+  const abortWithTimeout = (message, code) => {
     if (cleaned || ctrl.signal.aborted) return
     const err = new Error(message)
     err.name = 'TimeoutError'
+    err.code = code
     ctrl.abort(err)
   }
 
@@ -51,7 +52,7 @@ function createIdleTimeout(parentSignal, opts = {}) {
   const armIdle = () => {
     if (cleaned || ctrl.signal.aborted) return
     if (idleTimer) clearTimeout(idleTimer)
-    idleTimer = setTimeout(() => abortWithTimeout(`Stream idle timeout after ${idleMs}ms`), idleMs)
+    idleTimer = setTimeout(() => abortWithTimeout(`Stream idle timeout after ${idleMs}ms`, 'STREAM_IDLE_TIMEOUT'), idleMs)
     if (typeof idleTimer.unref === 'function') idleTimer.unref()
   }
 
@@ -65,7 +66,7 @@ function createIdleTimeout(parentSignal, opts = {}) {
   }
 
   armIdle()
-  maxTimer = setTimeout(() => abortWithTimeout(`Stream max duration exceeded (${maxMs}ms)`), maxMs)
+  maxTimer = setTimeout(() => abortWithTimeout(`Stream max duration exceeded (${maxMs}ms)`, 'STREAM_MAX_TIMEOUT'), maxMs)
   if (typeof maxTimer.unref === 'function') maxTimer.unref()
 
   return {
