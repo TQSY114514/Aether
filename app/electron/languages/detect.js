@@ -130,19 +130,40 @@ function parseCargoWorkspaceMembers(rootDir) {
 function parseGoWorkUses(rootDir) {
   const text = readTextSafe(path.join(rootDir, 'go.work'))
   if (!text) return []
-  const out = []
-  const block = text.match(/use\s*\(([\s\S]*?)\)/)
-  if (block) {
-    for (const rawLine of block[1].split(/\r?\n/)) {
-      const line = rawLine.replace(/\/\/.*$/, '').trim().replace(/^["']|["']$/g, '')
-      if (line) out.push(line)
+  const seen = new Set()
+  const add = (val) => {
+    const clean = String(val || '').trim().replace(/^["']|["']$/g, '')
+    if (clean && !clean.includes('..')) seen.add(clean)
+  }
+
+  let inUseBlock = false
+  for (const rawLine of text.split(/\r?\n/)) {
+    const line = rawLine.replace(/\/\/.*$/, '').trim()
+    if (!line) continue
+    if (inUseBlock) {
+      if (line.startsWith(')')) {
+        inUseBlock = false
+        continue
+      }
+      const token = line.split(/\s+/)[0]
+      add(token)
+      continue
+    }
+    if (/^use\s*\(\s*$/.test(line)) {
+      inUseBlock = true
+      continue
+    }
+    if (/^use\s+/.test(line)) {
+      const rest = line.slice(3).trim()
+      if (rest.startsWith('(') && rest.endsWith(')')) {
+        const inner = rest.slice(1, -1).trim()
+        if (inner) add(inner.split(/\s+/)[0])
+      } else if (!rest.startsWith('(')) {
+        add(rest.split(/\s+/)[0])
+      }
     }
   }
-  for (const rawLine of text.split(/\r?\n/)) {
-    const m = rawLine.match(/^\s*use\s+(?!\()(["']?)([^\s"'/]+(?:\/[^\s"']+)*)\1/)
-    if (m && m[2]) out.push(m[2])
-  }
-  return out
+  return Array.from(seen)
 }
 
 function parseMavenModules(rootDir) {
@@ -179,16 +200,33 @@ function parsePnpmWorkspacePackages(rootDir) {
   return out
 }
 
+function isInsideRealDir(candidate, realRoot) {
+  try {
+    const realCand = fs.realpathSync(candidate)
+    const rel = path.relative(realRoot, realCand)
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+  } catch {
+    return false
+  }
+}
+
 /**
- * Resolve simple workspace member globs (e.g. `apps/*`, `crates/core`) into existing dirs.
+ * Resolve simple workspace member globs (e.g. `apps/*`, `crates/core`) into existing dirs
+ * strictly contained inside `rootDir` (symlink-safe).
  */
 function expandSimpleMemberDir(rootDir, pattern) {
   const norm = String(pattern || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
-  if (!norm || norm.includes('..')) return []
+  if (!norm || norm.includes('..') || path.isAbsolute(norm)) return []
+  let realRoot
+  try {
+    realRoot = fs.realpathSync(rootDir)
+  } catch {
+    return []
+  }
   if (!norm.includes('*')) {
     const full = path.resolve(rootDir, norm)
     try {
-      return fs.statSync(full).isDirectory() ? [full] : []
+      return fs.statSync(full).isDirectory() && isInsideRealDir(full, realRoot) ? [full] : []
     } catch {
       return []
     }
@@ -196,6 +234,7 @@ function expandSimpleMemberDir(rootDir, pattern) {
   // Only handle single trailing `/*` safely without pulling in a glob dependency.
   if (norm.endsWith('/*')) {
     const base = path.resolve(rootDir, norm.slice(0, -2))
+    if (!isInsideRealDir(base, realRoot) && path.resolve(base) !== path.resolve(rootDir)) return []
     let entries
     try {
       entries = fs.readdirSync(base, { withFileTypes: true })
@@ -205,6 +244,7 @@ function expandSimpleMemberDir(rootDir, pattern) {
     return entries
       .filter((e) => e.isDirectory() && !e.isSymbolicLink() && !IGNORE_DIRS.has(e.name))
       .map((e) => path.join(base, e.name))
+      .filter((d) => isInsideRealDir(d, realRoot))
   }
   return []
 }

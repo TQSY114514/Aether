@@ -105,20 +105,31 @@ function getAllWrappers() {
     const wrappers = pack.sandbox?.wrappers
     if (!wrappers) continue
     for (const [cmd, rule] of Object.entries(wrappers)) {
-      out[cmd] = rule
+      if (!out[cmd]) {
+        out[cmd] = {
+          subcommandPrefix: Array.from(new Set(rule.subcommandPrefix || [])),
+          allowedTargets: Array.from(new Set(rule.allowedTargets || [])),
+        }
+      } else {
+        out[cmd] = {
+          subcommandPrefix: Array.from(new Set([...out[cmd].subcommandPrefix, ...(rule.subcommandPrefix || [])])),
+          allowedTargets: Array.from(new Set([...out[cmd].allowedTargets, ...(rule.allowedTargets || [])])),
+        }
+      }
     }
   }
   return out
 }
 
 /**
- * @returns {Array<{ re: RegExp, msg: string, packId: string }>}
+ * @returns {Array<{ re: RegExp, msg: string, packId: string, commands: string[] }>}
  */
 function getAllDangerousPatterns() {
   const out = []
   for (const pack of PACKS) {
+    const cmds = Array.from(new Set((pack.sandbox?.allow || []).map((c) => String(c).toLowerCase())))
     for (const entry of pack.sandbox?.dangerous || []) {
-      out.push({ ...entry, packId: pack.id })
+      out.push({ ...entry, packId: pack.id, commands: entry.commands || cmds })
     }
   }
   return out

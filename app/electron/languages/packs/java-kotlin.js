@@ -50,7 +50,7 @@ module.exports = Object.freeze({
     dangerous: [
       { re: /\bmvn\s+(?:[^\n]*\s)?deploy\b/i, msg: 'mvn deploy is blocked by sandbox' },
       { re: /\bmvn\s+(?:[^\n]*\s)?release:(?:prepare|perform)\b/i, msg: 'mvn release is blocked by sandbox' },
-      { re: /\bgradle(?:w)?\s+(?:[^\n]*\s)?publish\b/i, msg: 'gradle publish is blocked by sandbox' },
+      { re: /\bgradle(?:w)?\s+(?:[^\n]*\s)?publish[a-z0-9_:-]*\b/i, msg: 'gradle publish is blocked by sandbox' },
     ],
   },
   trust: {

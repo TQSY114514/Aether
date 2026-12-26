@@ -49,7 +49,7 @@ describe('P0-2 resolved: language detection, default commands & debugAgent', () 
 
     expect(matrix).toEqual({
       node: { type: 'node', lint: null, test: 'npm test' },
-      python: { type: 'python', lint: 'uv run ruff check', test: 'uv run pytest' },
+      python: { type: 'python', lint: 'ruff check', test: 'pytest' },
       go: { type: 'go', lint: 'go vet ./...', test: 'go test ./...' },
       rust: { type: 'rust', lint: 'cargo clippy', test: 'cargo test' },
       java: { type: 'java', lint: 'mvn checkstyle:check', test: 'mvn test' },
@@ -86,10 +86,14 @@ describe('P0-2 resolved: sandbox whitelist, wrapper recursion, dangerous guards 
     }
   })
 
-  it('blocks wrapper-executor bypasses and recursive unsafe inline code', () => {
+  it('blocks wrapper-executor bypasses, global-flag tricks, and recursive unsafe inline code', () => {
     const blocked = [
       'uv run powershell -c whoami',
-      'uv run curl https://example.com',
+      'uv --quiet run powershell -c whoami',
+      'uv run --python 3.11 curl https://example.com',
+      'uv run python -c "import os; os.popen(\'id\')"',
+      'uv run python -c "subprocess.run([\'id\'])"',
+      'uv run /usr/bin/python3 -c "import os; os.system(\'id\')"',
       'poetry run cmd /c dir',
       'pipenv run bash',
       'pnpm exec rimraf dist',
@@ -100,6 +104,9 @@ describe('P0-2 resolved: sandbox whitelist, wrapper recursion, dangerous guards 
     for (const cmd of blocked) {
       expect(sandbox.checkCommand(cmd).ok, `expected blocked: ${cmd}`).toBe(false)
     }
+
+    expect(sandbox.checkCommand('uv run --python 3.11 pytest').ok).toBe(true)
+    expect(sandbox.checkCommand('git log --grep="npm publish"').ok).toBe(true)
   })
 
   it('blocks dangerous publish/upload/deploy/yank commands from language packs', () => {
@@ -113,6 +120,7 @@ describe('P0-2 resolved: sandbox whitelist, wrapper recursion, dangerous guards 
       'poetry publish',
       'mvn deploy',
       'gradle publish',
+      'gradle publishToMavenLocal',
     ]
 
     for (const cmd of blocked) {
@@ -141,10 +149,11 @@ describe('P0-2 resolved: sandbox whitelist, wrapper recursion, dangerous guards 
     expect(trustEngine.isBenignCommand('uv run pytest && rm -rf /')).toBe(false)
   })
 
-  it('flags polyglot install commands as ASK in capabilityPolicy', () => {
-    for (const cmd of ['npm install lodash', 'pip install requests', 'go install golang.org/x/tools/gopls@latest', 'cargo add serde', 'uv add pytest']) {
+  it('flags polyglot install commands as ASK in capabilityPolicy without misclassifying mvn install:help', () => {
+    for (const cmd of ['npm install lodash', 'pip install requests', 'python -m pip install requests', 'go install golang.org/x/tools/gopls@latest', 'cargo add serde', 'uv add pytest']) {
       expect(capabilityPolicy.decideAxisPolicy('run_command', { command: cmd }, { execute: 'allow' }).policy, cmd).toBe(capabilityPolicy.POLICY.ASK)
     }
+    expect(capabilityPolicy.decideAxisPolicy('run_command', { command: 'mvn install:help' }, { shell: 'allow' }).policy).not.toBe(capabilityPolicy.POLICY.ASK)
   })
 })
 
