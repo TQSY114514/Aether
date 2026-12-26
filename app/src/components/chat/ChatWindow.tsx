@@ -507,6 +507,20 @@ export default function ChatWindow() {
     }
   }, [])
 
+  // Alma-style wheel-up yield: release sticky bottom-follow immediately on any
+  // upward wheel notch even while still within the bottom snap threshold.
+  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY >= 0) return
+    const el = scrollRef.current
+    if (!el || el.scrollHeight <= el.clientHeight + 1) return
+    setIsAtBottom(false)
+    const sid = useStore.getState().currentSessionId
+    if (sid != null) {
+      const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      saveSessionScrollPosition(sid, { distanceFromBottom, atBottom: false }, { persist: false })
+    }
+  }, [])
+
   useEffect(() => () => {
     if (scrollPersistTimerRef.current) {
       clearTimeout(scrollPersistTimerRef.current)
@@ -843,7 +857,7 @@ export default function ChatWindow() {
         </div>
       )}
 
-      <div ref={scrollRef} onScroll={handleScroll} className={isEmptyChat ? 'scroll-bounce flex-1 overflow-y-auto px-4 py-4 flex flex-col relative z-[1]' : 'scroll-bounce flex-1 overflow-y-auto px-4 py-6 relative z-[1]'}>
+      <div ref={scrollRef} onScroll={handleScroll} onWheel={handleWheel} className={isEmptyChat ? 'scroll-bounce flex-1 overflow-y-auto px-4 py-4 flex flex-col relative z-[1]' : 'scroll-bounce flex-1 overflow-y-auto px-4 py-6 relative z-[1]'}>
         <div className={isEmptyChat ? 'max-w-3xl mx-auto w-full my-auto' : 'max-w-3xl mx-auto w-full chat-gap'}>
           {isEmptyChat && (
             <EmptyState />

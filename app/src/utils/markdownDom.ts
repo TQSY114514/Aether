@@ -307,9 +307,16 @@ export function handleMarkdownContainerClick(
     const prev = copyBtn.textContent
     copyBtn.textContent = 'Copied!'
     copyBtn.classList.add('copied')
+    const pre = copyBtn.closest('pre.code-block') as HTMLElement | null
+    if (pre) {
+      pre.classList.remove('mc-copy-sweep')
+      void pre.offsetWidth
+      pre.classList.add('mc-copy-sweep')
+    }
     setTimeout(() => {
       copyBtn.textContent = prev
       copyBtn.classList.remove('copied')
+      pre?.classList.remove('mc-copy-sweep')
     }, 1200)
     return true
   }

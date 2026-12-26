@@ -118,16 +118,16 @@ function SidebarSessionRow({
           handleActivate()
         }
       }}
-      className={`group flex items-center gap-2 px-2.5 py-2 rounded-lg cursor-pointer text-sm mb-px session-item-interactive motion-reduce:transition-none outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
+      className={`group flex items-center gap-2 px-2.5 py-1.5 rounded-[8px] cursor-pointer text-sm mb-px session-item-interactive motion-reduce:transition-none outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
         selectionMode && isSelected
           ? 'border border-[var(--accent)] bg-[var(--content-bg)]'
           : isActive
-            ? 'shadow-soft border border-transparent'
+            ? 'border border-[var(--border)] bg-[var(--elevated-bg,var(--content-bg))]'
             : 'border border-transparent hover:bg-[var(--content-bg)]/60 active:bg-[var(--content-bg)]'
       } ${isArchived && !isActive ? 'opacity-75 hover:opacity-100' : ''}`}
       style={
         !selectionMode && isActive
-          ? { background: 'var(--content-bg)', boxShadow: 'inset 2px 0 0 var(--accent), var(--shadow-card)' }
+          ? { boxShadow: 'var(--shadow-card)' }
           : undefined
       }
     >
@@ -249,10 +249,9 @@ function SidebarSessionRow({
               {workspaceHint && (
                 <span
                   title={workspaceFullPath || workspaceHint}
-                  className="inline-flex items-center gap-1 px-1 py-px rounded-[4px] border text-[10px] font-mono max-w-[104px] shrink-0"
+                  className="inline-flex items-center gap-1 px-1 py-px rounded-[4px] text-[10px] font-mono max-w-[104px] shrink-0 opacity-80"
                   style={{
-                    borderColor: 'var(--border)',
-                    backgroundColor: 'var(--bg-primary)',
+                    backgroundColor: 'color-mix(in srgb, var(--text-muted) 9%, transparent)',
                     color: 'var(--text-muted)',
                   }}
                 >

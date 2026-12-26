@@ -73,17 +73,32 @@ export default function ThinkingBlock({
   const contentRef = useRef<HTMLPreElement | null>(null)
   const followingRef = useRef<boolean>(true)
   const prevStreamingRef = useRef<boolean>(streaming)
+  const userToggledRef = useRef<boolean>(false)
+  const autoCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // Auto-expand on streaming start, auto-collapse on streaming finish if initialCollapsed
+  // Auto-expand on streaming start, auto-collapse 1s after streaming finish (Alma w5_reasoning style)
   useEffect(() => {
     if (streaming) {
-      setOpen(true)
+      if (autoCloseTimerRef.current) {
+        clearTimeout(autoCloseTimerRef.current)
+        autoCloseTimerRef.current = null
+      }
+      if (!userToggledRef.current) setOpen(true)
     } else if (prevStreamingRef.current && !streaming) {
-      if (initialCollapsed) {
-        setOpen(false)
+      if (initialCollapsed && !userToggledRef.current) {
+        autoCloseTimerRef.current = setTimeout(() => {
+          autoCloseTimerRef.current = null
+          if (!userToggledRef.current) setOpen(false)
+        }, 1000)
       }
     }
     prevStreamingRef.current = streaming
+    return () => {
+      if (autoCloseTimerRef.current) {
+        clearTimeout(autoCloseTimerRef.current)
+        autoCloseTimerRef.current = null
+      }
+    }
   }, [streaming, initialCollapsed])
 
   // Live timer during streaming
@@ -174,33 +189,44 @@ export default function ThinkingBlock({
     showPreview = res.hasMore
   }
 
+  const expanded = open || showPreview
+
   return (
     <div
-      className="mb-2 text-xs transition-colors"
+      className="mb-2 text-xs transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none"
       style={{
         borderLeft: `2px solid ${streaming ? 'var(--accent)' : 'var(--border)'}`,
         paddingLeft: '10px',
-        opacity: streaming ? 1 : 0.85,
+        opacity: streaming ? 1 : 0.88,
       }}
     >
       <button
         type="button"
-        onClick={() => setOpen(!open)}
-        className="w-full flex items-center gap-1.5 py-1 text-xs hover:opacity-85 transition-opacity select-none text-left"
+        onClick={() => {
+          userToggledRef.current = true
+          if (autoCloseTimerRef.current) {
+            clearTimeout(autoCloseTimerRef.current)
+            autoCloseTimerRef.current = null
+          }
+          setOpen((v) => !v)
+        }}
+        className="w-full flex items-center gap-1.5 py-1 text-xs rounded-[5px] hover:opacity-85 active:opacity-75 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none select-none text-left cursor-pointer"
         aria-expanded={open}
       >
         <ChevronRight
           size={12}
-          className={cn('shrink-0 transition-transform duration-200', open && 'rotate-90')}
+          aria-hidden="true"
+          className={cn('shrink-0 transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)] motion-reduce:transition-none', open && 'rotate-90')}
           style={{ color: 'var(--text-muted)' }}
         />
         <Brain
           size={12}
-          className={cn('shrink-0', streaming && 'animate-pulse text-[var(--accent)]')}
+          aria-hidden="true"
+          className={cn('shrink-0', streaming && 'text-[var(--accent)]')}
           style={!streaming ? { color: 'var(--text-muted)' } : {}}
         />
         <span
-          className={cn('font-medium text-[11px] truncate', streaming && 'animate-pulse')}
+          className={cn('font-medium text-[11px] truncate', streaming && 'thinking-shimmer')}
           style={{ color: streaming ? 'var(--text-primary)' : 'var(--text-secondary)' }}
         >
           {statusLabel}
@@ -212,13 +238,11 @@ export default function ThinkingBlock({
 
       {/* Smooth height transition */}
       <div
-        className="transition-[grid-template-rows] duration-200 ease-out"
-        style={{
-          display: 'grid',
-          gridTemplateRows: open || showPreview ? '1fr' : '0fr',
-        }}
+        className="disclosure-grid"
+        data-open={expanded ? 'true' : 'false'}
+        aria-hidden={!expanded}
       >
-        <div className="overflow-hidden">
+        <div style={{ visibility: expanded ? 'visible' : 'hidden' }}>
           <pre
             ref={contentRef}
             onScroll={handleScroll}
@@ -227,17 +251,16 @@ export default function ThinkingBlock({
               color: 'var(--text-secondary)',
               maxHeight: open ? '18rem' : '4.5rem',
               overflowY: open ? 'auto' : 'hidden',
-              transition: 'max-height 0.2s ease-out',
             }}
           >
             {open ? cleanText : previewText}
-            {streaming && <span className="animate-pulse font-bold ml-0.5" style={{ color: 'var(--accent)' }}>▋</span>}
+            {streaming && <span className="animate-pulse motion-reduce:animate-none font-bold ml-0.5" style={{ color: 'var(--accent)' }}>▋</span>}
           </pre>
           {showPreview && (
             <button
               type="button"
-              onClick={() => setOpen(true)}
-              className="text-[10px] font-mono pb-1 hover:opacity-75 transition-opacity"
+              onClick={() => { userToggledRef.current = true; setOpen(true) }}
+              className="text-[10px] font-mono pb-1 hover:opacity-75 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-[4px] transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none cursor-pointer"
               style={{ color: 'var(--accent)' }}
             >
               {t('thinking.expand', '展开完整思考过程')} ({countLines(cleanText)} {t('thinking.lines', '行')})
