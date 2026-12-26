@@ -350,7 +350,7 @@ export default function MemoryPage({ embedded = false }: { embedded?: boolean } 
               <button
                 onClick={handleSyncFromFile}
                 disabled={syncing}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded border hover:bg-[var(--content-bg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] enabled:active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none transition-[background-color,border-color,color,opacity,scale,transform] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded border hover:bg-[var(--content-bg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] enabled:active:scale-[0.98] motion-reduce:enabled:active:scale-100 motion-reduce:transform-none motion-reduce:transition-none transition-[background-color,border-color,color,opacity,scale,transform] disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
                 title={t('memory.sync_from_file_tip')}
               >
@@ -360,7 +360,7 @@ export default function MemoryPage({ embedded = false }: { embedded?: boolean } 
               <button
                 onClick={handleProjectWorkspace}
                 disabled={syncing}
-                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded border hover:bg-[var(--content-bg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] enabled:active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none transition-[background-color,border-color,color,opacity,scale,transform] disabled:opacity-50 disabled:cursor-not-allowed"
+                className="flex items-center gap-1 px-2.5 py-1 text-xs rounded border hover:bg-[var(--content-bg)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] enabled:active:scale-[0.98] motion-reduce:enabled:active:scale-100 motion-reduce:transform-none motion-reduce:transition-none transition-[background-color,border-color,color,opacity,scale,transform] disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
                 title={t('memory.project_to_file_tip')}
               >

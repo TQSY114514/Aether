@@ -107,10 +107,9 @@ export default function MessageNav({
             aria-label={`跳转至第 ${turnNum} 条提问`}
           >
             <span
-              className="rounded-full transition-[width,height,background-color,opacity] duration-150 motion-reduce:transition-none"
+              className="w-[13px] h-[2.5px] origin-left rounded-full transition-[transform,background-color,opacity] duration-150 motion-reduce:transition-none"
               style={{
-                width: isActive || isHovered ? '13px' : '7px',
-                height: isActive || isHovered ? '2.5px' : '2px',
+                transform: isActive || isHovered ? 'scale(1, 1)' : 'scale(0.538, 0.8)',
                 backgroundColor: isActive || isHovered ? 'var(--accent)' : 'var(--text-muted)',
                 opacity: isActive ? 1 : isHovered ? 0.9 : 0.4,
               }}

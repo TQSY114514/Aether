@@ -431,7 +431,7 @@ export default function ImageLightboxModal({ images, initialIndex = 0, onClose }
             e.stopPropagation()
             handlePrev()
           }}
-          className={`absolute left-6 z-20 p-2.5 rounded-[8px] border shadow-lg transition-[opacity,background-color,scale,transform] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:transform-none active:scale-95 hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+          className={`absolute left-6 z-20 p-2.5 rounded-[8px] border shadow-lg transition-[opacity,background-color,scale,transform] motion-reduce:transition-none motion-reduce:active:scale-100 motion-reduce:transform-none active:scale-95 hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
             isHudIdle ? 'opacity-20 hover:opacity-100' : 'opacity-100'
           }`}
           style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
@@ -483,7 +483,7 @@ export default function ImageLightboxModal({ images, initialIndex = 0, onClose }
             e.stopPropagation()
             handleNext()
           }}
-          className={`absolute right-6 z-20 p-2.5 rounded-[8px] border shadow-lg transition-[opacity,background-color,scale,transform] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:transform-none active:scale-95 hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+          className={`absolute right-6 z-20 p-2.5 rounded-[8px] border shadow-lg transition-[opacity,background-color,scale,transform] motion-reduce:transition-none motion-reduce:active:scale-100 motion-reduce:transform-none active:scale-95 hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
             isHudIdle ? 'opacity-20 hover:opacity-100' : 'opacity-100'
           }`}
           style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}

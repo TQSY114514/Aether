@@ -70,7 +70,7 @@ export default function SettingPage({ initialDomain = 'general' }: { initialDoma
                 key={tab.key}
                 type="button"
                 onClick={() => setActiveDomain(tab.key)}
-                className={`flex items-center gap-2 px-3 py-1.5 text-xs rounded-md border font-medium transition-[background-color,border-color,color,scale,transform] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:transform-none enabled:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+                className={`flex items-center gap-2 px-3 py-1.5 text-xs rounded-md border font-medium transition-[background-color,border-color,color,scale,transform] motion-reduce:transition-none motion-reduce:enabled:active:scale-100 motion-reduce:transform-none enabled:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
                   active
                     ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] shadow-xs'
                     : 'hover:bg-[var(--bg-secondary)]'
