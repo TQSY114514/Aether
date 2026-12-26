@@ -593,7 +593,20 @@ describe('P2: C/C++, C#, Ruby, PHP guards & test paths', () => {
     expect(sandbox.checkCommand('php -r "echo 1;"').ok).toBe(true)
     expect(sandbox.checkCommand('php -r "shell_exec(\'id\');"').ok).toBe(false)
     expect(sandbox.checkCommand('composer test').ok).toBe(true)
-    expect(sandbox.checkCommand('ctest --output-on-failure').ok).toBe(true)
+    expect(sandbox.checkCommand('ctest --no-tests=error --output-on-failure').ok).toBe(true)
+  })
+
+  it('uses ctest --no-tests=error for C++, skips bare clang-tidy, and picks Minitest when Ruby has no RSpec', () => {
+    const cppTc = toolchain.resolveToolchain(fixture('cpp'), { language: 'cpp' })
+    expect(cppTc.test).toBe('ctest --no-tests=error --output-on-failure')
+    expect(cppTc.lint).toBeNull()
+
+    expect(toolchain.resolveToolchain(fixture('ruby'), { language: 'ruby' }).test).toBe('bundle exec rspec')
+
+    const minitestDir = makeTempDir()
+    writeFile(minitestDir, 'Gemfile', "source 'https://rubygems.org'\ngem 'minitest'\n")
+    writeFile(minitestDir, 'Gemfile.lock', '')
+    expect(toolchain.resolveToolchain(minitestDir, { language: 'ruby' }).test).toBe('bundle exec rake test')
   })
 
   it('resolves P2 test paths and manifestExtensions lookup', () => {

@@ -15,8 +15,9 @@ module.exports = Object.freeze({
   },
   monorepoMarkers: [],
   toolchain: {
-    test: ['ctest --output-on-failure', 'make test'],
-    lint: ['clang-tidy'],
+    test: ['ctest --no-tests=error --output-on-failure', 'make test'],
+    // clang-tidy requires source paths / compile_commands.json; leave default empty instead of running a guaranteed-failing bare command.
+    lint: [],
     format: ['clang-format -i'],
     typecheck: ['cmake --build build'],
     build: ['cmake --build build', 'ninja -C build', 'make'],

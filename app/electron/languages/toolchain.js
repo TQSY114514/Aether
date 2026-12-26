@@ -191,6 +191,16 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
     existsFile(path.join(rootDir, 'gradlew.bat'))
   )
   const csharpTarget = pack.id === 'csharp' ? findCsharpTarget(rootDir) : null
+  const isRubyRspec = pack.id === 'ruby' && (() => {
+    try {
+      if (fs.statSync(path.join(rootDir, 'spec')).isDirectory()) return true
+    } catch {}
+    try {
+      return /\brspec\b/i.test(fs.readFileSync(path.join(rootDir, 'Gemfile'), 'utf8'))
+    } catch {
+      return false
+    }
+  })()
 
   const rawOut = []
   for (const cmd of ordered) {
@@ -233,6 +243,12 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
     } else {
       rawOut.push(cmd)
     }
+  }
+  // Prefer Minitest/Rake in Ruby repos that do not use RSpec.
+  if (pack.id === 'ruby' && !isRubyRspec) {
+    const rake = rawOut.filter((c) => c.includes('rake test'))
+    const rest = rawOut.filter((c) => !c.includes('rake test'))
+    return [...rake, ...rest]
   }
   // Prefer checked-in Gradle wrapper over global `gradle` when present.
   if (pack.id === 'java' && hasGradleWrapper) {
