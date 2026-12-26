@@ -531,7 +531,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
                 />
               </div>
             )}
-            {renderedContent}
+            {!(isError && message.error_message && (message.content.trim() === message.error_message.trim() || /^\[agent error:/i.test(message.content.trim()))) && renderedContent}
             {fileSummary && (
               <FileSummaryDeck
                 summary={fileSummary}

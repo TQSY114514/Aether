@@ -28,14 +28,22 @@ export function parseErrorMessage(raw: string): ParsedErrorInfo {
         parsed?.message
       if (msg) headline = String(msg).trim()
     } catch {
-      const msgMatch = candidate.match(/"message"\s*:\s*"([^"]+)"/)
-      if (msgMatch?.[1]) headline = msgMatch[1].trim()
+      const msgMatch = candidate.match(/"message"\s*:\s*"((?:\\.|[^"\\])*)/)
+      if (msgMatch?.[1]) {
+        try {
+          headline = JSON.parse(`"${msgMatch[1]}"`).trim()
+        } catch {
+          headline = msgMatch[1].replace(/\\"/g, '"').replace(/\\\\/g, '\\').trim()
+        }
+      }
     }
   }
 
   let hint: string | null = null
   if (/no available channel|get_channel_fail/i.test(unwrapped)) {
     hint = t('chat.error.hint_channel', '中转上游暂无可用通道，可稍后重试或切换直连模型。')
+  } else if (/insufficient_quota|quota[_ ]exceeded|billing/i.test(unwrapped)) {
+    hint = null
   } else if (statusCode === '429' || /rate[_ ]?limit/i.test(unwrapped)) {
     hint = t('chat.error.hint_rate_limit', '请求频率受限，稍等片刻后重试。')
   } else if (statusCode && Number(statusCode) >= 500) {
@@ -72,11 +80,11 @@ export default function MessageErrorCard({ errorMessage, onRetry, showRetry = fa
         borderColor: 'color-mix(in srgb, var(--error) 28%, var(--border))',
       }}
     >
-      <div className="flex items-start justify-between gap-2.5">
+      <div className="flex items-start justify-between gap-2.5 min-w-0">
         <div className="flex items-start gap-2 min-w-0 flex-1">
           <AlertCircle size={15} className="shrink-0 mt-0.5" style={{ color: 'var(--error)' }} aria-hidden="true" />
           <div className="min-w-0 flex-1 space-y-0.5">
-            <div className="flex items-center gap-1.5 flex-wrap">
+            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
               {info.statusBadge && (
                 <span
                   className="font-mono text-[10px] font-medium tabular-nums px-1.5 py-0.5 rounded-[4px] border shrink-0"
@@ -89,7 +97,7 @@ export default function MessageErrorCard({ errorMessage, onRetry, showRetry = fa
                   {info.statusBadge}
                 </span>
               )}
-              <span className="text-[12.5px] leading-snug font-medium break-words" style={{ color: 'var(--text-primary)' }}>
+              <span className="min-w-0 text-[12.5px] leading-snug font-medium break-words" style={{ color: 'var(--text-primary)' }}>
                 {info.headline}
               </span>
             </div>
@@ -135,7 +143,7 @@ export default function MessageErrorCard({ errorMessage, onRetry, showRetry = fa
       </button>
 
       <div className="disclosure-grid" data-open={expanded ? 'true' : 'false'} aria-hidden={!expanded}>
-        <div>
+        <div style={{ visibility: expanded ? 'visible' : 'hidden' }}>
           <pre
             className="text-[11px] leading-relaxed font-mono whitespace-pre-wrap break-all rounded-[6px] border p-2.5 overflow-x-auto max-h-48"
             style={{

@@ -922,7 +922,7 @@ Reply in this format:
 
     let msg
     let hasStreamedThinking = false
-    const MAX_TRANSIENT_RETRIES = 2
+    const MAX_TRANSIENT_RETRIES = 1
     try {
       for (let attempt = 0; ; attempt++) {
         let sawVisibleOutput = false
@@ -952,9 +952,12 @@ Reply in this format:
           const isAbort = Boolean(signal?.aborted) || attemptErr?.name === 'AbortError'
           const errMsg = String(attemptErr?.message || '')
           const status = Number(attemptErr?.status || 0)
+          const isQuota = /insufficient_quota|quota[_ ]exceeded|billing/i.test(errMsg)
           const isTransient =
             !isAbort &&
+            !isQuota &&
             !sawVisibleOutput &&
+            !hasStreamedThinking &&
             attempt < MAX_TRANSIENT_RETRIES &&
             (status === 429 ||
               status === 500 ||
@@ -963,9 +966,9 @@ Reply in this format:
               status === 504 ||
               /no available channel|get_channel_fail|overloaded|bad gateway|service unavailable/i.test(errMsg))
           if (!isTransient) throw attemptErr
-          const delayMs = attempt === 0 ? 1000 : 2500
+          const delayMs = 1200
           const codeLabel = status ? `HTTP ${status}` : 'upstream'
-          try { onStatus?.({ kind: 'transient_retry', text: `上游临时异常 (${codeLabel})，正在重试 (${attempt + 1}/${MAX_TRANSIENT_RETRIES})...` }) } catch {}
+          try { onStatus?.({ kind: 'transient_retry', text: `Retrying (${attempt + 1}/${MAX_TRANSIENT_RETRIES}) after ${codeLabel}...` }) } catch {}
           await new Promise((resolve, reject) => {
             const timer = setTimeout(() => {
               if (signal) signal.removeEventListener('abort', onAbort)
@@ -982,6 +985,9 @@ Reply in this format:
               signal.addEventListener('abort', onAbort, { once: true })
             }
           })
+          if (typeof opts?.waitIfPaused === 'function') {
+            await opts.waitIfPaused()
+          }
         }
       }
       // Only emit accumulated msg.reasoning as fallback when no streaming deltas were received
@@ -1004,6 +1010,7 @@ Reply in this format:
       }
     } catch (e) {
       try { onThinkingEnd?.() } catch {}
+      if (Boolean(signal?.aborted) || e?.name === 'AbortError') throw e
       // 上下文超长：不在本层吞成字符串——带上完整 convo 快照抛给上层
       // 溢出自愈（chat-send runWithOverflowHeal）做 force 压缩后重试，
       // 已执行的工具历史得以保留（否则非幂等工具会被重复执行）。
