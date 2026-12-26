@@ -42,6 +42,8 @@ const THEMES: Record<string, Record<string, string>> = {
     '--link': '#D6AB5E',
     '--link-hover': '#E5C07B',
     '--error': '#CF5B4F',
+    '--error-fg': '#141311',
+    '--toggle-knob': '#EDE8DF',
     '--success': '#5FA374',
     '--warning': '#D49A3A',
     '--code-bg': '#0F0E0C',
@@ -49,7 +51,7 @@ const THEMES: Record<string, Record<string, string>> = {
     '--code-border': '#2A2621',
     '--code-head-bg': '#191714',
     '--code-muted': '#9A9082',
-    '--heading-font': '-apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif',
+    '--heading-font': 'Georgia, "Noto Serif SC", "Songti SC", serif',
     '--glass-bg': 'rgba(27,25,22,0.92)',
     '--glass-border': 'rgba(48,44,38,0.75)',
     '--content-bg-trans': 'rgba(20,19,17,0.92)',
@@ -208,6 +210,7 @@ const THEMES: Record<string, Record<string, string>> = {
 // down when switching away from 'auto'. setCleanup is a setter provided
 // by the caller (store) to register the cleanup fn for later disposal.
 let _autoCleanup: (() => void) | null = null
+let _appliedThemeKeys: string[] = []
 let _themeTransitionRaf1: number | null = null
 let _themeTransitionRaf2: number | null = null
 
@@ -266,7 +269,12 @@ export function applyTheme(theme: string, hasBackground = false, setCleanup?: (f
   const prevTheme = root.getAttribute('data-theme')
   const suppressing = prevTheme !== resolved && beginThemeTransitionSuppression(root)
   root.setAttribute('data-theme', resolved)
-  Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v))
+  for (const prevKey of _appliedThemeKeys) {
+    if (!(prevKey in vars)) root.style.removeProperty(prevKey)
+  }
+  const nextKeys = Object.keys(vars)
+  for (const k of nextKeys) root.style.setProperty(k, vars[k])
+  _appliedThemeKeys = nextKeys
   // When a custom background image is active, make content surfaces translucent
   // so the image shows through; otherwise use the solid surface color.
   const solid = vars['--bg-primary']

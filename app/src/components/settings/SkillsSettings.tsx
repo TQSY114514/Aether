@@ -322,7 +322,7 @@ export default function SkillsSettings() {
                         </div>
                         <div className="mt-1 h-1.5 rounded-full overflow-hidden" style={{ backgroundColor: 'var(--bg-primary)' }}>
                           <div
-                            className="h-full w-full origin-left rounded-full transition-transform motion-reduce:transition-none"
+                            className="h-full w-full origin-left rtl:origin-right rounded-full transition-transform motion-reduce:transition-none"
                             style={{ transform: `scaleX(${Math.max(0, Math.min(1, barW / 100))})`, backgroundColor: barColor }}
                           />
                         </div>

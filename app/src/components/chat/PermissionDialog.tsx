@@ -95,7 +95,7 @@ export default function PermissionDialog() {
             <Icon size={16} style={{ color: 'var(--error)' }} />
           </div>
           <div>
-            <h3 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{t('agent.permission.title')}</h3>
+            <h3 className="text-sm font-semibold font-heading" style={{ color: 'var(--text-primary)' }}>{t('agent.permission.title')}</h3>
             <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t(meta.labelKey)} · {t('tool.risk.high')}</p>
           </div>
         </div>

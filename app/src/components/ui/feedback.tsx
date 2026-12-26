@@ -279,7 +279,7 @@ function ConfirmHost({ state, onConfirm, onCancel }: { state: ConfirmState; onCo
         className="relative w-full max-w-sm rounded-lg border shadow-2xl p-5 animate-spring-up"
         style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
       >
-        <h3 id="confirm-dialog-title" className="text-sm font-semibold mb-1.5" style={{ color: 'var(--text-primary)' }}>
+        <h3 id="confirm-dialog-title" className="text-sm font-semibold font-heading mb-1.5" style={{ color: 'var(--text-primary)' }}>
           {state.title || t('common.confirm', '确认')}
         </h3>
         {desc && (
@@ -377,7 +377,7 @@ function PromptHost({ state, onSubmit }: { state: PromptState; onSubmit: (val: s
         className="relative w-full max-w-md rounded-lg border shadow-2xl p-5 animate-spring-up motion-reduce:animate-none"
         style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
       >
-        <h3 id="prompt-dialog-title" className="text-sm font-semibold mb-1.5" style={{ color: 'var(--text-primary)' }}>
+        <h3 id="prompt-dialog-title" className="text-sm font-semibold font-heading mb-1.5" style={{ color: 'var(--text-primary)' }}>
           {state.title || t('common.confirm', '确认')}
         </h3>
         {state.description && (

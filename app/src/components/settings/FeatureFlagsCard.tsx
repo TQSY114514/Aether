@@ -210,8 +210,8 @@ export default function FeatureFlagsCard() {
                 style={{ backgroundColor: flag.enabled ? 'var(--accent)' : 'var(--border)' }}
               >
                 <span
-                  className="absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full bg-white transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none shadow-xs"
-                  style={{ transform: flag.enabled ? 'translateX(18px)' : 'translateX(0px)' }}
+                  className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none shadow-xs ${flag.enabled ? 'translate-x-[1.125rem]' : 'translate-x-0'}`}
+                  style={{ backgroundColor: flag.enabled ? 'var(--accent-fg)' : 'var(--toggle-knob, var(--elevated-bg))' }}
                 />
               </button>
             </div>

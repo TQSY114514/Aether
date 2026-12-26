@@ -251,9 +251,7 @@ export default function WorkspaceRail({
         <aside
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
-          className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${
-            dragging ? 'transition-none' : 'transition-[width] duration-[var(--dur-panel)] ease-[var(--ease-drawer)] motion-reduce:transition-none'
-          }`}
+          className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]`}
           style={{ width: clampedWidth, maxWidth: 'calc(100vw - 320px)' }}
         >
           <div
