@@ -241,6 +241,7 @@ export default function ThinkingBlock({
         className="disclosure-grid"
         data-open={expanded ? 'true' : 'false'}
         aria-hidden={!expanded}
+        inert={!expanded}
       >
         <div>
           <pre

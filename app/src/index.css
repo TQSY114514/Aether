@@ -872,12 +872,6 @@ div[style*="borderLeft: 2px solid"] {
 .disclosure-grid > div {
   overflow: hidden;
   min-height: 0;
-  visibility: hidden;
-  transition: visibility 0s linear var(--dur-base);
-}
-.disclosure-grid[data-open="true"] > div {
-  visibility: visible;
-  transition: visibility 0s linear 0s;
 }
 
 /* Alma-inspired luminance shimmer via CSS mask-image (keeps theme text color intact) */

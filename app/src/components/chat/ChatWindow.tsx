@@ -507,7 +507,7 @@ export default function ChatWindow() {
     const rawAtBottom = distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
     const scrollingDown = el.scrollTop > lastScrollTopRef.current + 1
     lastScrollTopRef.current = el.scrollTop
-    if (distanceFromBottom <= 4 || (scrollingDown && rawAtBottom)) {
+    if (scrollingDown && rawAtBottom) {
       wheelYieldedRef.current = false
     }
     const atBottom = wheelYieldedRef.current ? false : rawAtBottom
@@ -533,6 +533,7 @@ export default function ChatWindow() {
       }
       node = node.parentElement
     }
+    lastScrollTopRef.current = el.scrollTop
     wheelYieldedRef.current = true
     setIsAtBottom(false)
     const sid = useStore.getState().currentSessionId
@@ -646,6 +647,7 @@ export default function ChatWindow() {
         if (el) {
           const restored = computeRestoredScrollTop(el.scrollHeight, el.clientHeight, pending.saved)
           el.scrollTop = restored.scrollTop
+          lastScrollTopRef.current = el.scrollTop
           setIsAtBottom(restored.atBottom)
         }
         raf2 = requestAnimationFrame(() => {
@@ -653,6 +655,7 @@ export default function ChatWindow() {
           if (el2) {
             const restored = computeRestoredScrollTop(el2.scrollHeight, el2.clientHeight, pending.saved)
             el2.scrollTop = restored.scrollTop
+            lastScrollTopRef.current = el2.scrollTop
             setIsAtBottom(restored.atBottom)
           }
           if (pendingScrollRestoreRef.current === pending) {
