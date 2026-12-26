@@ -58,16 +58,35 @@ function findChromeBinary() {
   return null
 }
 
+function indexStaticFiles(rootDir) {
+  const map = new Map()
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+      } else if (entry.isFile()) {
+        const rel = '/' + path.relative(rootDir, full).split(path.sep).join('/')
+        map.set(rel, full)
+      }
+    }
+  }
+  walk(rootDir)
+  return map
+}
+
 function startStaticServer(rootDir) {
+  const fileMap = indexStaticFiles(rootDir)
+  const indexFile = fileMap.get('/index.html')
   return new Promise((resolve, reject) => {
     const server = http.createServer((req, res) => {
-      const cleanUrl = (req.url || '/').split('?')[0]
-      let filePath = path.join(rootDir, cleanUrl === '/' ? 'index.html' : cleanUrl)
-      if (!filePath.startsWith(rootDir)) {
-        res.writeHead(403); res.end('Forbidden'); return
-      }
-      if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-        filePath = path.join(rootDir, 'index.html')
+      const rawPath = (req.url || '/').split('?')[0]
+      let cleanUrl = '/'
+      try { cleanUrl = decodeURIComponent(rawPath) } catch { cleanUrl = '/' }
+      const key = cleanUrl === '/' ? '/index.html' : cleanUrl
+      const filePath = fileMap.get(key) || indexFile
+      if (!filePath) {
+        res.writeHead(404); res.end('Not found'); return
       }
       const ext = path.extname(filePath)
       res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' })
@@ -126,11 +145,19 @@ class CdpClient {
       }
     })
   }
-  send(method, params = {}, sessionId = undefined) {
+  send(method, params = {}, sessionId = undefined, timeoutMs = 30000) {
     const id = ++this.seq
     const payload = sessionId ? { id, method, params, sessionId } : { id, method, params }
     return new Promise((resolve, reject) => {
-      this.pending.set(id, { resolve, reject })
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`CDP command timed out after ${timeoutMs}ms: ${method}`))
+      }, timeoutMs)
+      if (typeof timer.unref === 'function') timer.unref()
+      this.pending.set(id, {
+        resolve: (val) => { clearTimeout(timer); resolve(val) },
+        reject: (err) => { clearTimeout(timer); reject(err) },
+      })
       this.ws.send(JSON.stringify(payload))
     })
   }
@@ -140,6 +167,10 @@ class CdpClient {
     this.listeners.set(method, list)
   }
   close() {
+    for (const [, entry] of this.pending) {
+      entry.reject(new Error('CDP client closed'))
+    }
+    this.pending.clear()
     try { this.ws.close() } catch {}
   }
 }
