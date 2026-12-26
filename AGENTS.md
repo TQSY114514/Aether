@@ -157,8 +157,8 @@ disk. It is a chat client, an agent workbench, and an extensibility platform
   `src/env.d.ts` (see hard rules).
 - Before changing themes/background or writing UI → read `utils/theme.ts` (it
   sets CSS vars including `--content-bg`) AND `App.tsx` (background layer +
-  main container) AND `docs/ui-design.md` (anti-AI-slop design rules — binding
-  for all `app/src` UI).
+  main container) AND `DESIGN.md` + `docs/ui-design.md` (Fluent 2 / Carbon
+  spacing & anti-AI-slop rules; built-in skill `app/skills/ui-design/SKILL.md`).
 - Before changing DB schema → read `database.js` `initDatabase` (CREATE TABLE)
   AND the `addCol` migration block. Add new columns there so old DBs upgrade.
 - Before reviewing any change (自审或评审别人的改动) → read `docs/review-checklist.md`. The checklist lists the complexity
@@ -180,12 +180,14 @@ artifact.
 - **Full build** `cd app && npm run build` runs those same five gates, then
   `vite build` + `build-icons.js` + `electron-builder` (it produces an
   installer — minutes, not seconds; do not reach for it to check a type error).
-- **Unit / smoke:** `npm test` (vitest), `npm run smoke:boot`, `npm run smoke:rpc`,
+- **Unit / smoke / visual audit:** `npm test` (vitest), `npm run smoke:boot`, `npm run smoke:rpc`,
   `npm run test:e2e` (spawns the real Electron against `app/dist` on a throwaway
-  user-data dir; needs a build present, otherwise it SKIPs).
-- **Not covered by any gate:** visual hierarchy, spacing, contrast, and whether
+  user-data dir; needs a build present, otherwise it SKIPs), `npm run audit:ui`
+  (headless Chrome multi-theme screenshot audit over `app/dist`).
+- **Not covered by static gates:** visual hierarchy, spacing, contrast, and whether
   an interaction state actually renders. `check-ui-tokens` is a string matcher,
-  not a renderer. Say "静态闸门通过，视觉未验收" rather than implying otherwise.
+  not a renderer. Unless you actually inspected `npm run audit:ui` screenshots,
+  say "静态闸门通过，视觉未验收" rather than implying otherwise.
 - `node -e "require('./electron/ipc/<file>')"` from `app/` to sanity-check a
   main-process file loads (catches undefined refs like the `logTitle` crash).
 - After a renderer change, restart is not required (dev server / rebuild). After

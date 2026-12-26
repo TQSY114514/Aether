@@ -121,6 +121,7 @@
     "test:security": "vitest run test/securityRegression.test.js",
     "test:watch": "vitest",
     "test:e2e": "node e2e/launch.test.js",
+    "audit:ui": "node scripts/ui-screenshot-audit.mjs",
     "prepublishOnly": "node -e \"if (!process.env.CI) { console.error('publishing from local is blocked; use npm run publish:npm in CI (see .github/workflows/npm-publish.yml)'); process.exit(1) }\" && npm run smoke:boot && npm run smoke:rpc && npm test",
     "publish:npm": "npm publish --provenance --access public",
     "postinstall": "node scripts/patch-brace-expansion.js & electron-rebuild -f -w better-sqlite3 || (echo [Aether] electron-rebuild unavailable ^(no Visual Studio build tools^) - using prebuilt better-sqlite3 & exit /b 0)"

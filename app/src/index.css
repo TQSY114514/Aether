@@ -41,6 +41,20 @@
   --dur-fast: 150ms;
   --dur-base: 200ms;
   --dur-panel: 240ms;
+  /* Fluent 2 4px grid + Carbon 2px micro-step (see DESIGN.md) */
+  --space-0-5: 2px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  /* Control height ladder */
+  --ctrl-h-xs: 24px;
+  --ctrl-h-sm: 28px;
+  --ctrl-h-md: 32px;
+  --ctrl-h-lg: 36px;
   --shadow-sm: 0 1px 0 rgba(31,28,24,0.04);
   --shadow-card: 0 1px 0 rgba(31,28,24,0.06);
   --shadow-md: 0 4px 12px rgba(31,28,24,0.08);
@@ -837,6 +851,22 @@ div[style*="borderLeft: 2px solid"] {
 
 .no-scrollbar {
   scrollbar-width: none;
+}
+
+/* Zero-dependency smooth expand/collapse (affectUI-inspired disclosure pattern) */
+.disclosure-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--dur-base) var(--ease-out), opacity var(--dur-fast) var(--ease-out);
+}
+.disclosure-grid[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.disclosure-grid > div {
+  overflow: hidden;
+  min-height: 0;
 }
 
 /* Accessibility: prefers-reduced-motion fallback */

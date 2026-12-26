@@ -272,7 +272,7 @@ export default function WorkspaceRail({
             style={{ backgroundColor: dragging ? 'var(--accent)' : 'transparent' }}
           />
 
-          <div className="flex-1 min-w-0 flex flex-col h-full overflow-hidden">
+          <div className="@container/rail flex-1 min-w-0 flex flex-col h-full overflow-hidden">
             {activeTab !== 'overview' && (
               <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-secondary))] shrink-0">
                 <div className="flex items-center gap-2 min-w-0">

@@ -83,6 +83,10 @@
 
 ## 参考
 
+- 定量间距 / 控件高度 / 容器查询断点 / 视觉截图验收：[`DESIGN.md`](../DESIGN.md)（配合内置 Skill [`app/skills/ui-design/SKILL.md`](../app/skills/ui-design/SKILL.md) 与 `npm run audit:ui`）
+- Microsoft Fluent 2（4px 网格与 Windows 桌面密度）: https://fluent2.microsoft.design/layout
+- IBM Carbon Design System（2px–64px 间距刻度）: https://carbondesignsystem.com/building-blocks/foundations/spacing/overview
+- affectUI（Trace Waterfall / Context Map / Container Queries 参考）: https://github.com/flohoeller/affectui
 - AI 味特征目录（本规范的直接依据）：`avoid-ai-design` skill 的 `references/ai-tells-catalog.md`
 - Anthropic 前端美学指引: https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics
 - 设计 slop 研究: https://adriankrebs.ch/blog/design-slop/
