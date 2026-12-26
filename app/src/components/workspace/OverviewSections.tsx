@@ -116,10 +116,11 @@ export function OverviewQuickActions({
   onSelectTab, onOpenPlugins,
 }: OverviewQuickActionsProps) {
   return (
-    <section aria-label={t('workspace.overview.actions')} className="space-y-1">
+    <section aria-label={t('workspace.overview.actions')} className="grid grid-cols-1 @[360px]/rail:grid-cols-2 gap-1">
       <button
         type="button"
         onClick={() => onSelectTab('changes')}
+        title={changesCount > 0 ? `+${totalAdded} -${totalRemoved} (${changesCount})` : undefined}
         className={`${QUICK_NAV_BTN} ${
           activeTab === 'changes'
             ? 'bg-[var(--elevated-bg,var(--bg-primary))] border-[var(--accent)] hover:border-[var(--accent)]'
@@ -134,8 +135,8 @@ export function OverviewQuickActions({
         </span>
         {changesCount > 0 ? (
           <span className="flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums shrink-0">
-            {totalAdded > 0 && <span style={{ color: 'var(--success)' }}>+{totalAdded}</span>}
-            {totalRemoved > 0 && <span style={{ color: 'var(--error)' }}>-{totalRemoved}</span>}
+            {totalAdded > 0 && <span className="@[360px]/rail:sr-only @[440px]/rail:not-sr-only" style={{ color: 'var(--success)' }}>+{totalAdded}</span>}
+            {totalRemoved > 0 && <span className="@[360px]/rail:sr-only @[440px]/rail:not-sr-only" style={{ color: 'var(--error)' }}>-{totalRemoved}</span>}
             <span className={COUNT_BADGE}>{changesCount}</span>
           </span>
         ) : hasRepo && isClean ? (
@@ -148,7 +149,7 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={() => onSelectTab('files')}
-        className={`${QUICK_NAV_BTN} bg-transparent border-transparent`}
+        className={`${QUICK_NAV_BTN} bg-transparent border-transparent @[360px]/rail:bg-[var(--elevated-bg,var(--bg-primary))] @[360px]/rail:border-[var(--border)] hover:border-[var(--accent)]`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <FolderOpen size={14} className="shrink-0 text-[var(--text-secondary)]" />
@@ -160,7 +161,7 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={() => onSelectTab('terminal')}
-        className={`${QUICK_NAV_BTN} bg-transparent border-transparent`}
+        className={`${QUICK_NAV_BTN} bg-transparent border-transparent @[360px]/rail:bg-[var(--elevated-bg,var(--bg-primary))] @[360px]/rail:border-[var(--border)] hover:border-[var(--accent)]`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <Terminal size={14} className="shrink-0 text-[var(--text-secondary)]" />
@@ -172,7 +173,7 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={onOpenPlugins}
-        className={`${QUICK_NAV_BTN} bg-transparent border-transparent`}
+        className={`${QUICK_NAV_BTN} bg-transparent border-transparent @[360px]/rail:bg-[var(--elevated-bg,var(--bg-primary))] @[360px]/rail:border-[var(--border)] hover:border-[var(--accent)]`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <Puzzle size={14} className="shrink-0 text-[var(--text-secondary)]" />

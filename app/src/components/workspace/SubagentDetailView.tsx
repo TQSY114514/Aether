@@ -13,6 +13,7 @@ import { useStore, taskApi } from '@/store'
 import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
 import { t } from '@/utils/i18n'
 import { showToast } from '@/components/ui/feedback'
+import TraceWaterfall from './TraceWaterfall'
 import {
   getSubagentApi, isSubagentActive, getSubagentStatusLabel, getSubagentStatusTone,
   truncateProviderName, getEndpointKindLabel, formatTtftMs, formatElapsedMs, formatIdleMs,
@@ -62,11 +63,16 @@ function MarkdownBody({ content }: { content: string }) {
   return <div className="mc text-xs leading-relaxed text-[var(--text-primary)] break-words" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
-function ToolCardRow({ card }: { card: NormalizedToolCard }) {
+function ToolCardRow({ card, selected, onToggle }: {
+  card: NormalizedToolCard
+  selected?: boolean
+  onToggle?: (id: string, nextOpen: boolean) => void
+}) {
   const [open, setOpen] = useState(card.status === 'error')
   const [copied, setCopied] = useState(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
+  useEffect(() => { if (selected) setOpen(true) }, [selected])
 
   const icon = card.kind === 'steer' ? <Compass size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
     : card.kind === 'hot_swap' ? <ArrowLeftRight size={12} style={{ color: 'var(--warning)' }} className="shrink-0" />
@@ -84,8 +90,13 @@ function ToolCardRow({ card }: { card: NormalizedToolCard }) {
   }
 
   return (
-    <div className="rounded-lg border border-[var(--border)] bg-[var(--bg-primary)] overflow-hidden">
-      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open}
+    <div
+      id={`sa-tool-${card.id}`}
+      className={`rounded-lg border bg-[var(--bg-primary)] overflow-hidden transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none ${
+        selected ? 'border-[var(--accent)]' : 'border-[var(--border)]'
+      }`}
+    >
+      <button type="button" onClick={() => setOpen((v) => { const next = !v; onToggle?.(card.id, next); return next })} aria-expanded={open}
         className={`w-full flex items-center gap-2 px-2.5 py-2 text-left text-xs hover:bg-[var(--bg-secondary)] active:opacity-85 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${TRANSITION} focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)]`}>
         {open ? <ChevronDown size={12} className="text-[var(--text-muted)] shrink-0" /> : <ChevronRight size={12} className="text-[var(--text-muted)] shrink-0" />}
         {icon}
@@ -93,37 +104,39 @@ function ToolCardRow({ card }: { card: NormalizedToolCard }) {
         <span className="text-[11px] text-[var(--text-secondary)] truncate flex-1 min-w-0" title={card.summary}>{card.summary !== card.toolName ? card.summary : ''}</span>
         {card.latencyMs != null && <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums shrink-0">{formatElapsedMs(card.latencyMs)}</span>}
       </button>
-      {open && (
-        <div className="border-t border-[var(--border)] px-2.5 py-2 space-y-2 bg-[var(--bg-secondary)] text-[11px]">
-          {card.argsPreview.length > 0 && (
-            <div className="space-y-1">
-              <div className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{tl(t, 'subagent.tool_args', 'Arguments')}</div>
-              {card.argsPreview.map((arg) => (
-                <div key={arg.key} className="flex items-start gap-1.5 font-mono text-[10px] bg-[var(--bg-primary)] border border-[var(--border)] rounded-md px-2 py-1">
-                  <span className="text-[var(--text-muted)] shrink-0">{arg.key}:</span>
-                  <span className="text-[var(--text-primary)] break-all">{arg.value}</span>
-                </div>
-              ))}
-            </div>
-          )}
-          {card.errorText && <div className="rounded-md border p-2 font-mono text-[11px] whitespace-pre-wrap break-words" style={toneBadgeStyle('error')}>{card.errorText}</div>}
-          {card.resultText && (
-            <div className="space-y-1">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{card.kind === 'tool' ? tl(t, 'subagent.tool_result', 'Result') : tl(t, 'subagent.details', 'Details')}</span>
-                <button type="button" onClick={handleCopy} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)] active:scale-95 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${TRANSITION} ${FOCUS_ACCENT}`}>
-                  {copied ? <Check size={10} style={{ color: 'var(--success)' }} /> : <Copy size={10} />}
-                  <span>{copied ? tl(t, 'common.copied', 'Copied') : tl(t, 'common.copy', 'Copy')}</span>
-                </button>
+      <div className="disclosure-grid" data-open={open ? 'true' : 'false'} aria-hidden={!open}>
+        <div style={{ visibility: open ? 'visible' : 'hidden' }}>
+          <div className="border-t border-[var(--border)] px-2.5 py-2 space-y-2 bg-[var(--bg-secondary)] text-[11px]">
+            {card.argsPreview.length > 0 && (
+              <div className="space-y-1">
+                <div className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{tl(t, 'subagent.tool_args', 'Arguments')}</div>
+                {card.argsPreview.map((arg) => (
+                  <div key={arg.key} className="flex items-start gap-1.5 font-mono text-[10px] bg-[var(--bg-primary)] border border-[var(--border)] rounded-md px-2 py-1">
+                    <span className="text-[var(--text-muted)] shrink-0">{arg.key}:</span>
+                    <span className="text-[var(--text-primary)] break-all">{arg.value}</span>
+                  </div>
+                ))}
               </div>
-              <pre className="max-h-56 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg-primary)] p-2 font-mono text-[10.5px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words">{card.resultText}</pre>
-            </div>
-          )}
-          {!card.argsPreview.length && !card.resultText && !card.errorText && (
-            <div className="text-[10.5px] text-[var(--text-muted)]">{card.status === 'running' ? tl(t, 'subagent.tool_running', 'Tool execution in progress...') : tl(t, 'subagent.tool_no_payload', 'No structured payload recorded.')}</div>
-          )}
+            )}
+            {card.errorText && <div className="rounded-md border p-2 font-mono text-[11px] whitespace-pre-wrap break-words" style={toneBadgeStyle('error')}>{card.errorText}</div>}
+            {card.resultText && (
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-medium uppercase tracking-wide text-[var(--text-muted)]">{card.kind === 'tool' ? tl(t, 'subagent.tool_result', 'Result') : tl(t, 'subagent.details', 'Details')}</span>
+                  <button type="button" onClick={handleCopy} className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer ${TRANSITION} ${FOCUS_ACCENT}`}>
+                    {copied ? <Check size={10} style={{ color: 'var(--success)' }} /> : <Copy size={10} />}
+                    <span>{copied ? tl(t, 'common.copied', 'Copied') : tl(t, 'common.copy', 'Copy')}</span>
+                  </button>
+                </div>
+                <pre className="max-h-56 overflow-auto rounded-md border border-[var(--border)] bg-[var(--bg-primary)] p-2 font-mono text-[10.5px] leading-relaxed text-[var(--text-secondary)] whitespace-pre-wrap break-words">{card.resultText}</pre>
+              </div>
+            )}
+            {!card.argsPreview.length && !card.resultText && !card.errorText && (
+              <div className="text-[10.5px] text-[var(--text-muted)]">{card.status === 'running' ? tl(t, 'subagent.tool_running', 'Tool execution in progress...') : tl(t, 'subagent.tool_no_payload', 'No structured payload recorded.')}</div>
+            )}
+          </div>
         </div>
-      )}
+      </div>
     </div>
   )
 }
@@ -132,6 +145,8 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
   const allModels = useStore((s) => s.allModels)
   const providers = useStore((s) => s.providers)
   const [activeTab, setActiveTab] = useState<DetailTab>('transcript')
+  const [selectedToolId, setSelectedToolId] = useState<string | null>(null)
+  const [scrollSeq, setScrollSeq] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [transcript, setTranscript] = useState<TranscriptState>(EMPTY_TRANSCRIPT)
@@ -243,7 +258,29 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
   }, [allModels, providerMap, modelSearch])
 
   const mergedStreamEvents = useMemo(() => mergeLiveStreamEvents(transcript.streamEvents, subagent.streamEvents, lastSnapshotAtRef.current), [transcript.streamEvents, subagent.streamEvents])
-  const toolCards = useMemo(() => normalizeToolEvents({ toolCalls: transcript.toolCalls, streamEvents: mergedStreamEvents, currentTool: active ? subagent.currentTool : null }), [transcript.toolCalls, mergedStreamEvents, active, subagent.currentTool])
+  const toolCards = useMemo(() => {
+    const raw = normalizeToolEvents({ toolCalls: transcript.toolCalls, streamEvents: mergedStreamEvents, currentTool: active ? subagent.currentTool : null })
+    if (active) return raw
+    return raw.map((card) => (card.status === 'running' ? { ...card, status: 'info' as const } : card))
+  }, [transcript.toolCalls, mergedStreamEvents, active, subagent.currentTool])
+
+  useEffect(() => {
+    if (activeTab !== 'tools' || !selectedToolId || scrollSeq === 0) return
+    const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const raf = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        document.getElementById(`sa-tool-${selectedToolId}`)?.scrollIntoView({
+          block: 'nearest',
+          behavior: reduced ? 'auto' : 'smooth',
+        })
+      }, reduced ? 0 : 210)
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      if (timer) clearTimeout(timer)
+    }
+  }, [selectedToolId, scrollSeq, activeTab])
   const visibleMessages = useMemo(() => transcript.messages.filter((m) => m.role !== 'system'), [transcript.messages])
   const liveOutput = mergeTailText(transcript.outputTail, subagent.liveOutputTail) || ''
   const liveThinking = mergeTailText(transcript.thinkingTail, subagent.liveThinkingTail) || ''
@@ -428,7 +465,28 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
 
         {activeTab === 'tools' && (
           <div className="space-y-2">
-            {toolCards.length > 0 ? toolCards.map((card) => <ToolCardRow key={card.id} card={card} />) : (
+            {toolCards.length > 0 ? (
+              <>
+                <TraceWaterfall
+                  cards={toolCards}
+                  selectedId={selectedToolId}
+                  onSelectCard={(id) => {
+                    setSelectedToolId(id)
+                    setScrollSeq((n) => n + 1)
+                  }}
+                />
+                {toolCards.map((card) => (
+                  <ToolCardRow
+                    key={card.id}
+                    card={card}
+                    selected={selectedToolId === card.id}
+                    onToggle={(id, nextOpen) => {
+                      if (!nextOpen && selectedToolId === id) setSelectedToolId(null)
+                    }}
+                  />
+                ))}
+              </>
+            ) : (
               <div className={EMPTY_CLS}>{tl(t, 'chat.subagent_no_events', 'No tool calls or intervention events recorded.')}</div>
             )}
           </div>
