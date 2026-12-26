@@ -146,7 +146,25 @@ function detectFrameworks(rootDir) {
     try { rootEntries = fs.readdirSync(rootDir) } catch {}
     const textCache = new Map()
     const getText = (rel) => {
-      if (!textCache.has(rel)) textCache.set(rel, readManifestSnippet(path.join(rootDir, rel)))
+      if (!textCache.has(rel)) {
+        const raw = readManifestSnippet(path.join(rootDir, rel))
+        if (rel.endsWith('.toml') || rel.endsWith('.txt') || rel === 'Gemfile') {
+          // Strip comment lines and pyproject prose fields (description/readme/authors) to avoid false matches.
+          const filtered = raw
+            .split(/\r?\n/)
+            .filter((line) => {
+              const t = line.trim()
+              if (!t || t.startsWith('#')) return false
+              if (rel.endsWith('.toml') && /^(?:description|readme|authors|license|keywords)\s*=/.test(t)) return false
+              return true
+            })
+            .map((line) => line.replace(/#.*$/, ''))
+            .join('\n')
+          textCache.set(rel, filtered)
+        } else {
+          textCache.set(rel, raw)
+        }
+      }
       return textCache.get(rel)
     }
 
@@ -205,6 +223,28 @@ function detectEntryPoints(rootDir, frameworks) {
     'Program.cs', 'config.ru', 'public/index.php',
   ]) {
     if (fs.existsSync(path.join(rootDir, p))) entries.push({ type: 'generic-entry', file: p })
+  }
+
+  // Packaged Java/Kotlin Spring Boot entry points: src/main/java/**/Application.(java|kt)
+  const javaSrcDir = path.join(rootDir, 'src', 'main', 'java')
+  if (fs.existsSync(javaSrcDir)) {
+    let scanned = 0
+    const walkJava = (dir, depth) => {
+      if (depth > 6 || scanned > 200) return
+      let list
+      try { list = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+      for (const ent of list) {
+        if (scanned++ > 200) return
+        if (ent.isSymbolicLink()) continue
+        const full = path.join(dir, ent.name)
+        if (ent.isDirectory()) walkJava(full, depth + 1)
+        else if (ent.isFile() && /^(?:Application|App)\.(?:java|kt)$/.test(ent.name)) {
+          const rel = path.relative(rootDir, full).replace(/\\/g, '/')
+          if (!entries.some((e) => e.file === rel)) entries.push({ type: 'java-entry', file: rel })
+        }
+      }
+    }
+    walkJava(javaSrcDir, 0)
   }
 
   return entries

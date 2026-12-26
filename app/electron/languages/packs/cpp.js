@@ -11,9 +11,7 @@ module.exports = Object.freeze({
   manifests: ['CMakeLists.txt', 'Makefile', 'meson.build', 'compile_commands.json'],
   lockfiles: {
     'CMakePresets.json': 'cmake',
-    'CMakeLists.txt': 'cmake',
     'meson.build': 'meson',
-    'Makefile': 'make',
   },
   monorepoMarkers: [],
   toolchain: {

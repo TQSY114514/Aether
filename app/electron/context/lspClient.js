@@ -30,9 +30,9 @@ const EXTS_TO_LANG = {
   '.py': 'python', '.pyi': 'python',
   '.rs': 'rust', '.go': 'go',
   '.java': 'java', '.kt': 'kotlin', '.kts': 'kotlin',
-  '.cs': 'csharp',
+  '.cs': 'csharp', '.csx': 'csharp',
   '.c': 'c', '.h': 'c', '.cpp': 'cpp', '.cc': 'cpp', '.cxx': 'cpp', '.hpp': 'cpp', '.hxx': 'cpp', '.hh': 'cpp',
-  '.rb': 'ruby', '.php': 'php', '.dart': 'dart',
+  '.rb': 'ruby', '.rake': 'ruby', '.php': 'php', '.phtml': 'php', '.dart': 'dart',
   '.sh': 'shell', '.bash': 'shell', '.zsh': 'shell',
 }
 
@@ -79,14 +79,19 @@ function getInstallHint(language) {
   return LANGUAGE_SERVER_CANDIDATES[language]?.[0]?.installHint || null
 }
 
-function getProjectLspOverride(root, language) {
+function getProjectLspOverride(root, language, db) {
   if (!root || !language) return null
+  // Fail closed: untrusted repos or read-only lookups without a trust store
+  // must not launch arbitrary repo-configured LSP executables.
+  if (!db || typeof db.getSetting !== 'function') return null
   try {
+    const { isWorkspaceTrusted } = require('../tools/sandbox')
+    if (!isWorkspaceTrusted(db, root)) return null
     const { loadProjectConfig } = require('../config/projectConfig')
     const cfg = loadProjectConfig(root)
     const entry = cfg?.lsp?.[String(language).toLowerCase()]
     if (entry && typeof entry.command === 'string' && entry.command.trim()) {
-      return { command: entry.command.trim(), args: Array.isArray(entry.args) ? entry.args : [] }
+      return { command: entry.command.trim(), args: Array.isArray(entry.args) ? entry.args : [], isProjectOverride: true }
     }
   } catch {}
   return null
@@ -740,7 +745,8 @@ class LspClient {
         return false
       }
       const parser = new MessageParser()
-      const proc = childProcess.spawn(invocation.file, invocation.args, invocation.options)
+      const spawnOpts = this.root ? { ...invocation.options, cwd: invocation.options?.cwd || this.root } : invocation.options
+      const proc = childProcess.spawn(invocation.file, invocation.args, spawnOpts)
       this._proc = proc
       if (proc.stdin) {
         proc.stdin.on('error', () => {
@@ -1360,7 +1366,10 @@ async function searchWorkspace(root, query, { language = 'javascript', timeoutMs
     return await client.searchSymbols(query)
   } catch {
     if (client._disposed || clientCache.get(key) !== client) return null
-    if (client._startErrorCode === 'ENOENT') markLanguageUnavailable(language)
+    if (client._startErrorCode === 'ENOENT') {
+      if (client._usingProjectOverride) serverCooldowns.set(key, Date.now() + STARTUP_COOLDOWN_MS)
+      else markLanguageUnavailable(language)
+    }
     clientCache.delete(key)
     try { client.dispose() } catch { /* already disposed */ }
     return null
@@ -1392,16 +1401,18 @@ function configureServer(language, config) {
 // behind the `lsp.full` feature flag at the tool layer.
 
 /** Get a client for a workspace+language (cached), or null when unavailable. */
-function clientFor(root, language = 'javascript') {
+function clientFor(root, language = 'javascript', db = null) {
   if (isLanguageUnavailable(language)) return null
   const key = `${root}|${language}`
   const cooldownUntil = serverCooldowns.get(key)
   if (cooldownUntil && Date.now() < cooldownUntil) return null
-  const server = serverOverrides.get(language) || getProjectLspOverride(root, language) || defaultServerFor(language)
+  const projOverride = serverOverrides.get(language) ? null : getProjectLspOverride(root, language, db)
+  const server = serverOverrides.get(language) || projOverride || defaultServerFor(language)
   if (!server) return null
   let client = clientCache.get(key)
   if (!client) {
     client = createClient({ command: server.command, args: server.args, root })
+    if (projOverride) client._usingProjectOverride = true
     clientCache.set(key, client)
   }
   return client

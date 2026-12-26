@@ -848,21 +848,77 @@ const TOOLS = [
       try {
         const lsp = require('../context/lspClient')
         const { detectWorkspaceLanguages } = require('../languages/detect')
-        const detected = detectWorkspaceLanguages(cwd).languages.map((l) => (l.id === 'node' ? 'javascript' : l.id))
-        const langs = Array.from(new Set(detected.length > 0 ? detected : ['javascript']))
-        const merged = []
-        const seen = new Set()
-        for (const lang of langs) {
-          const r = await lsp.searchWorkspace(cwd, name, { language: lang })
-          if (!Array.isArray(r) || r.length === 0) continue
-          for (const item of r) {
-            const key = `${item.file || item.uri || ''}:${item.line || ''}:${item.name || ''}`
-            if (seen.has(key)) continue
-            seen.add(key)
-            merged.push(item)
+        const detected = detectWorkspaceLanguages(cwd)
+        const targets = []
+        const seenTarget = new Set()
+        const pushTarget = (lang, dir) => {
+          const key = `${lang}|${dir}`
+          if (!seenTarget.has(key)) {
+            seenTarget.add(key)
+            targets.push({ lang, dir })
           }
         }
-        if (merged.length > 0) return JSON.stringify(merged)
+        for (const l of detected.languages) {
+          const lang = l.id === 'node' ? 'javascript' : l.id
+          if (lang === 'java') {
+            pushTarget('java', cwd)
+            pushTarget('kotlin', cwd)
+          } else if (lang === 'go' && !fs.existsSync(path.join(cwd, 'go.mod')) && !fs.existsSync(path.join(cwd, 'go.work'))) {
+            const goSubs = detected.subprojects.filter((s) => s.language === 'go')
+            if (goSubs.length > 0) {
+              for (const sub of goSubs.slice(0, 3)) pushTarget('go', sub.root)
+            } else {
+              pushTarget('go', cwd)
+            }
+          } else {
+            pushTarget(lang, cwd)
+          }
+        }
+        if (targets.length === 0) pushTarget('javascript', cwd)
+
+        const lspHits = []
+        const seenHit = new Set()
+        const missingLangs = []
+        const deadline = Date.now() + 8000
+        for (const { lang, dir } of targets) {
+          if (Date.now() >= deadline) {
+            missingLangs.push(lang)
+            continue
+          }
+          const r = await lsp.searchWorkspace(dir, name, { language: lang, timeoutMs: Math.max(500, deadline - Date.now()) })
+          if (!Array.isArray(r) || r.length === 0) {
+            missingLangs.push(lang)
+            continue
+          }
+          for (const item of r) {
+            const key = `${item.file || item.uri || ''}:${item.line || ''}:${item.name || ''}`
+            if (seenHit.has(key)) continue
+            seenHit.add(key)
+            lspHits.push(item)
+          }
+        }
+        if (lspHits.length > 0 && missingLangs.length === 0) return JSON.stringify(lspHits)
+        if (lspHits.length > 0) {
+          // Keep LSP hits and supplement with regex fallback for languages with no LSP hits.
+          const reFallback = new RegExp(`\\b${name.replace(/[.*+?^${}()[\\]\\]/g, '\\$&')}\\b`)
+          const files = await globFiles('**/*', { cwd: cwd || undefined, absolute: true, nodir: true })
+          const regexHits = []
+          outerMix: for (const f of files.slice(0, 2000)) {
+            const fl = lsp.extToLanguage(f)
+            if (fl && !missingLangs.includes(fl)) continue
+            try {
+              const text = fs.readFileSync(f, 'utf-8')
+              const lines = text.split('\n')
+              for (let i = 0; i < lines.length; i++) {
+                if (reFallback.test(lines[i])) {
+                  regexHits.push({ file: path.relative(cwd || path.dirname(f), f), line: i + 1, name, snippet: lines[i].trim().slice(0, 200), source: 'regex' })
+                  if (regexHits.length >= 25) break outerMix
+                }
+              }
+            } catch {}
+          }
+          return JSON.stringify([...lspHits, ...regexHits])
+        }
       } catch {}
     }
     const re = new RegExp(`\\b${name.replace(/[.*+?^${}()[\\]\\]/g, '\\$&')}\\b`)
@@ -1362,14 +1418,30 @@ const TOOLS = [
       }
     }
 
-    if (toolName === 'gateway_sidecar') {
+    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run') {
+      const flagKey = toolName === 'python_exec' ? 'bridge.python' : 'bridge.wasm'
       try {
         const featureFlags = require('../featureFlags')
-        if (!featureFlags.isEnabled(ctx?.db, 'gateway.sidecar')) {
-          return '[BLOCKED] Tool "gateway_sidecar" is disabled by feature flag "gateway.sidecar".'
+        if (!featureFlags.isEnabled(ctx?.db, flagKey)) {
+          return `[BLOCKED] Tool "${toolName}" is disabled by feature flag "${flagKey}".`
         }
       } catch {
-        return '[BLOCKED] Tool "gateway_sidecar" is unavailable.'
+        return `[BLOCKED] Tool "${toolName}" is unavailable.`
+      }
+    }
+
+    if (toolName === 'gateway_sidecar') {
+      const reqAction = String(parsedArgs?.action || '').toLowerCase()
+      // Always permit `stop` so an already-running sidecar can be shut down after disabling the flag.
+      if (reqAction !== 'stop') {
+        try {
+          const featureFlags = require('../featureFlags')
+          if (!featureFlags.isEnabled(ctx?.db, 'gateway.sidecar')) {
+            return '[BLOCKED] Tool "gateway_sidecar" is disabled by feature flag "gateway.sidecar".'
+          }
+        } catch {
+          return '[BLOCKED] Tool "gateway_sidecar" is unavailable.'
+        }
       }
     }
 
@@ -2514,31 +2586,55 @@ TOOLS.push(
   // P1-3: Polyglot native bridges exposed strictly as extended tools (outside CORE_10_TOOLS).
   {
     name: 'python_exec',
-    description: 'Execute a Python snippet with structured JSON stdin/stdout via pythonBridge (sanitized env, realpath cwd, output cap, kill-tree timeout). Use via call_extended_tool.',
+    description: 'Execute a Python snippet with structured JSON stdin/stdout via pythonBridge (sanitized env, realpath cwd inside workspace, output cap, kill-tree timeout). Gated by feature flag "bridge.python" (default off).',
     risk: 'dangerous',
+    noRetry: true,
     parameters: {
       type: 'object',
       properties: {
         code: { type: 'string', description: 'Python source code to execute' },
         input: { description: 'Optional JSON-serializable input payload' },
         cwd: { type: 'string', description: 'Optional working directory inside workspace' },
-        timeoutMs: { type: 'number', description: 'Timeout in ms (1000-60000, default 15000)' },
+        timeoutMs: { type: 'number', description: 'Timeout in ms (1000-30000, default 15000)' },
       },
       required: ['code'],
     },
     run: async (args, ctx) => {
+      try {
+        const featureFlags = require('../featureFlags')
+        if (!featureFlags.isEnabled(ctx?.db, 'bridge.python')) {
+          return JSON.stringify({ ok: false, error: 'bridge.python feature flag is disabled' })
+        }
+        if (featureFlags.isEnabled(ctx?.db, 'exec.docker.defaultForAuto')) {
+          return JSON.stringify({ ok: false, error: 'python_exec refuses local execution while exec.docker.defaultForAuto is enabled' })
+        }
+      } catch {
+        return JSON.stringify({ ok: false, error: 'bridge.python feature flag is unavailable' })
+      }
       const code = typeof args.code === 'string' ? args.code : ''
       if (!code.trim()) return JSON.stringify({ ok: false, error: 'code is required' })
       const sb = require('./sandbox')
-      const rawCwd = args.cwd ? String(args.cwd) : (sb.getWorkspaceRoot(ctx?.sessionId) || process.cwd())
+      const wsRoot = sb.getWorkspaceRoot(ctx?.sessionId)
+      if (!wsRoot) return JSON.stringify({ ok: false, error: 'no workspace root' })
+      const rawCwd = args.cwd ? String(args.cwd) : wsRoot
       if (sb.isForbiddenCwd(rawCwd)) return JSON.stringify({ ok: false, error: 'forbidden cwd' })
-      guardWorkspaceRead(rawCwd, ctx, 'cwd')
-      const timeoutMs = Math.max(1000, Math.min(60000, Number(args.timeoutMs) || 15000))
+      let realWs, realCwd
+      try {
+        realWs = fs.realpathSync(path.resolve(wsRoot))
+        realCwd = fs.realpathSync(path.resolve(rawCwd))
+      } catch {
+        return JSON.stringify({ ok: false, error: 'cwd does not exist or is unreadable' })
+      }
+      const rel = path.relative(realWs, realCwd)
+      if (!isUnrestrictedMode(ctx?.agentMode) && (rel.startsWith('..') || path.isAbsolute(rel))) {
+        return JSON.stringify({ ok: false, error: 'cwd outside workspace' })
+      }
+      const timeoutMs = Math.max(1000, Math.min(30000, Number(args.timeoutMs) || 15000))
       const pythonBridge = require('../native/pythonBridge')
       const res = await pythonBridge.runPythonJson({
         code,
         input: args.input,
-        cwd: rawCwd,
+        cwd: realCwd,
         timeoutMs,
       })
       return JSON.stringify({
@@ -2556,7 +2652,7 @@ TOOLS.push(
   },
   {
     name: 'wasm_plugin_run',
-    description: 'Run an exported function from a manifest-declared WebAssembly plugin inside <workspace>/.aether/plugins/ using an isolated worker thread (deny-by-default imports, capped memory, timeout).',
+    description: 'Run an exported function from a manifest-declared WebAssembly plugin inside <workspace>/.aether/plugins/ using an isolated worker thread (deny-by-default imports, capped memory, timeout). Gated by feature flag "bridge.wasm" (default off).',
     risk: 'dangerous',
     parameters: {
       type: 'object',
@@ -2569,13 +2665,27 @@ TOOLS.push(
       required: ['module', 'exportName'],
     },
     run: async (args, ctx) => {
+      try {
+        const featureFlags = require('../featureFlags')
+        if (!featureFlags.isEnabled(ctx?.db, 'bridge.wasm')) {
+          return JSON.stringify({ ok: false, error: 'bridge.wasm feature flag is disabled' })
+        }
+      } catch {
+        return JSON.stringify({ ok: false, error: 'bridge.wasm feature flag is unavailable' })
+      }
       const sb = require('./sandbox')
       const root = sb.getWorkspaceRoot(ctx?.sessionId)
       if (!root) return JSON.stringify({ ok: false, error: 'no workspace root' })
-      const pluginsRoot = path.join(path.resolve(root), '.aether', 'plugins')
+      let realRoot
+      try { realRoot = fs.realpathSync(path.resolve(root)) } catch { return JSON.stringify({ ok: false, error: 'workspace root unreadable' }) }
+      const pluginsRoot = path.join(realRoot, '.aether', 'plugins')
       if (!fs.existsSync(pluginsRoot)) return JSON.stringify({ ok: false, error: 'plugins directory not found (.aether/plugins)' })
       let realPluginsRoot
       try { realPluginsRoot = fs.realpathSync(pluginsRoot) } catch { return JSON.stringify({ ok: false, error: 'plugins directory unreadable' }) }
+      const pluginsRel = path.relative(realRoot, realPluginsRoot)
+      if (!pluginsRel || pluginsRel.startsWith('..') || path.isAbsolute(pluginsRel)) {
+        return JSON.stringify({ ok: false, error: 'plugins directory escapes workspace' })
+      }
 
       const relMod = String(args.module || '').trim()
       const exportName = String(args.exportName || '').trim()
@@ -2590,7 +2700,16 @@ TOOLS.push(
         return JSON.stringify({ ok: false, error: 'wasm module escapes .aether/plugins' })
       }
 
-      // Require a sibling manifest (<name>.json or manifest.json) explicitly listing allowed exports.
+      const wasmHost = require('../native/wasmHost')
+      let targetStat
+      try { targetStat = fs.lstatSync(realTarget) } catch { return JSON.stringify({ ok: false, error: 'wasm module unreadable' }) }
+      if (!targetStat.isFile()) return JSON.stringify({ ok: false, error: 'wasm module must be a regular file' })
+      const maxModBytes = wasmHost.DEFAULT_MAX_MODULE_BYTES || (4 * 1024 * 1024)
+      if (targetStat.size > maxModBytes) {
+        return JSON.stringify({ ok: false, error: `wasm module exceeds max size (${maxModBytes} bytes)` })
+      }
+
+      // Require a sibling manifest (<name>.json or manifest.json) <= 64 KB explicitly listing allowed exports.
       const baseNoExt = realTarget.replace(/\.wasm$/i, '')
       const manifestCandidates = [`${baseNoExt}.json`, path.join(path.dirname(realTarget), 'manifest.json')]
       let manifest = null
@@ -2600,8 +2719,11 @@ TOOLS.push(
             const realMc = fs.realpathSync(mc)
             const relMc = path.relative(realPluginsRoot, realMc)
             if (relMc && !relMc.startsWith('..') && !path.isAbsolute(relMc)) {
-              manifest = JSON.parse(fs.readFileSync(realMc, 'utf8'))
-              break
+              const st = fs.lstatSync(realMc)
+              if (st.isFile() && st.size <= 64 * 1024) {
+                manifest = JSON.parse(fs.readFileSync(realMc, 'utf8'))
+                break
+              }
             }
           }
         } catch {}
@@ -2613,9 +2735,8 @@ TOOLS.push(
       const fnArgs = Array.isArray(args.args) ? args.args.map(Number).filter(Number.isFinite) : []
       const timeoutMs = Math.max(100, Math.min(15000, Number(args.timeoutMs) || 5000))
       const bytes = fs.readFileSync(realTarget)
-      const wasmHost = require('../native/wasmHost')
       const res = await wasmHost.runWasmInWorker(bytes, exportName, fnArgs, { timeoutMs })
-      return JSON.stringify(res)
+      return JSON.stringify(res, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))
     },
   },
   {
@@ -2631,13 +2752,22 @@ TOOLS.push(
     },
     run: async (args, ctx) => {
       const featureFlags = require('../featureFlags')
-      if (!featureFlags.isEnabled(ctx?.db, 'gateway.sidecar')) {
+      const action = String(args.action || 'status').toLowerCase()
+      // Always allow `stop` so running sidecars can be shut down even after toggling the flag off.
+      if (action !== 'stop' && !featureFlags.isEnabled(ctx?.db, 'gateway.sidecar')) {
         return JSON.stringify({ ok: false, error: 'gateway.sidecar feature flag is disabled' })
       }
       const goGateway = require('../native/goGateway')
-      const action = String(args.action || 'status').toLowerCase()
+      const clearIfDead = () => {
+        const h = globalThis.__aetherGoGatewayHandle
+        if (h && typeof goGateway.isHandleAlive === 'function' && !goGateway.isHandleAlive(h)) {
+          globalThis.__aetherGoGatewayHandle = null
+          return null
+        }
+        return h || null
+      }
       if (action === 'status') {
-        const running = globalThis.__aetherGoGatewayHandle || null
+        const running = clearIfDead()
         if (!running) {
           return JSON.stringify({
             ok: true,
@@ -2654,21 +2784,36 @@ TOOLS.push(
         }
       }
       if (action === 'stop') {
+        if (globalThis.__aetherGoGatewayPending) {
+          try { await globalThis.__aetherGoGatewayPending } catch {}
+        }
         const running = globalThis.__aetherGoGatewayHandle || null
-        if (!running) return JSON.stringify({ ok: true, stopped: false, reason: 'not running' })
         globalThis.__aetherGoGatewayHandle = null
+        if (!running) return JSON.stringify({ ok: true, stopped: false, reason: 'not running' })
         try { await running.stop() } catch {}
         return JSON.stringify({ ok: true, stopped: true })
       }
       if (action === 'start') {
-        if (globalThis.__aetherGoGatewayHandle) {
-          return JSON.stringify({ ok: true, alreadyRunning: true, url: globalThis.__aetherGoGatewayHandle.url, pid: globalThis.__aetherGoGatewayHandle.pid })
+        if (globalThis.__aetherGoGatewayPending) {
+          try { await globalThis.__aetherGoGatewayPending } catch {}
+        }
+        const existing = clearIfDead()
+        if (existing) {
+          return JSON.stringify({ ok: true, alreadyRunning: true, url: existing.url, pid: existing.pid })
         }
         if (!goGateway.isGatewayAvailable()) {
           return JSON.stringify({ ok: false, error: 'aether-gateway binary not found' })
         }
-        const handle = await goGateway.startGateway({})
-        globalThis.__aetherGoGatewayHandle = handle
+        const p = goGateway.startGateway({})
+          .then((handle) => {
+            globalThis.__aetherGoGatewayHandle = handle
+            return handle
+          })
+          .finally(() => {
+            if (globalThis.__aetherGoGatewayPending === p) globalThis.__aetherGoGatewayPending = null
+          })
+        globalThis.__aetherGoGatewayPending = p
+        const handle = await p
         return JSON.stringify({ ok: true, started: true, url: handle.url, pid: handle.pid })
       }
       return JSON.stringify({ ok: false, error: `unsupported action: ${action}` })
@@ -2692,12 +2837,18 @@ function toolsPayload(mode, opts = {}) {
     if (!opts?.includeRunScript && !featureFlags.isEnabled(opts?.db, 'agent.script')) {
       list = list.filter(t => t.name !== 'run_script')
     }
+    if (!featureFlags.isEnabled(opts?.db, 'bridge.python')) {
+      list = list.filter(t => t.name !== 'python_exec')
+    }
+    if (!featureFlags.isEnabled(opts?.db, 'bridge.wasm')) {
+      list = list.filter(t => t.name !== 'wasm_plugin_run')
+    }
     if (!featureFlags.isEnabled(opts?.db, 'gateway.sidecar')) {
       list = list.filter(t => t.name !== 'gateway_sidecar')
     }
   } catch {
     if (!opts?.includeRunScript) list = list.filter(t => t.name !== 'run_script')
-    list = list.filter(t => t.name !== 'gateway_sidecar')
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar')
   }
   const raw = list.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (opts && opts.cacheStable === false) return raw

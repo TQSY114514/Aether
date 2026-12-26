@@ -32,6 +32,16 @@ function readPackageJson(rootDir) {
   }
 }
 
+function readComposerJson(rootDir) {
+  try {
+    const raw = fs.readFileSync(path.join(rootDir, 'composer.json'), 'utf8')
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 function getProgramToken(cmd) {
   const trimmed = String(cmd || '').trim()
   if (!trimmed) return ''
@@ -124,6 +134,7 @@ function detectPackageManagerForPack(rootDir, pack) {
 function filterCandidates(candidates, { rootDir, pack, packageManager, commandExists = null }) {
   const ordered = prioritizeByManager(candidates, packageManager, pack.id)
   const pkg = pack.id === 'node' ? readPackageJson(rootDir) : null
+  const composer = pack.id === 'php' ? readComposerJson(rootDir) : null
   const hasBunLock = pack.id === 'node' && (existsFile(path.join(rootDir, 'bun.lockb')) || existsFile(path.join(rootDir, 'bun.lock')))
 
   const out = []
@@ -143,6 +154,13 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
   for (const cmd of ordered) {
     if (pack.id === 'node' && !isNodeScriptPresent(cmd, pkg, { hasBunLock })) continue
     if (pack.id === 'node' && cmd.includes('tsc --noEmit') && !hasTsConfigOrDep) continue
+    if (pack.id === 'php') {
+      const compScript = cmd.match(/^composer\s+(test|lint)$/)
+      if (compScript) {
+        const s = composer?.scripts?.[compScript[1]]
+        if (!s || (typeof s === 'string' && !s.trim())) continue
+      }
+    }
     if (pack.id === 'go' && hasGoWorkOnly && cmd.includes('./...')) continue
     if (pack.id === 'java') {
       // On Windows, skip `./gradlew` if wrapper script doesn't exist.

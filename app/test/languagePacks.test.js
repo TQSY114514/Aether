@@ -424,9 +424,13 @@ describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented
     const rustSrc = `pub struct Counter;\nimpl Counter {\n  pub fn new() -> Self { Self }\n  fn value(&self) -> i32 { 0 }\n}\n`
     const rRes = symbolExtractor.extractFile('counter.rs', rustSrc)
     expect(rRes.symbols).toEqual(['Counter', 'new', 'value'])
+
+    const javaCalls = `public class Flow {\n  public int run() {\n    return compute();\n    throw failure();\n  }\n}\n`
+    const cRes = symbolExtractor.extractFile('Flow.java', javaCalls)
+    expect(cRes.symbols).toEqual(['Flow', 'run'])
   })
 
-  it('registers bridge tools outside CORE_10_TOOLS with dangerous risk and gates gateway_sidecar', async () => {
+  it('registers bridge tools outside CORE_10_TOOLS, gates all 3 with default-off flags, and hides them when disabled', async () => {
     for (const name of ['python_exec', 'wasm_plugin_run', 'gateway_sidecar']) {
       const tool = toolsRegistry.getTool(name)
       expect(tool, `${name} registered`).toBeTruthy()
@@ -434,18 +438,43 @@ describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented
       expect(toolRouter.CORE_10_SET.has(name)).toBe(false)
     }
 
-    expect(featureFlags.has('gateway.sidecar')).toBe(true)
-    expect(featureFlags.isEnabled(null, 'gateway.sidecar')).toBe(false)
+    for (const flag of ['gateway.sidecar', 'bridge.python', 'bridge.wasm']) {
+      expect(featureFlags.has(flag)).toBe(true)
+      expect(featureFlags.isEnabled(null, flag)).toBe(false)
+    }
 
     const callExt = toolsRegistry.getTool('call_extended_tool')
-    const blocked = await callExt.run({ tool_name: 'gateway_sidecar', arguments: { action: 'status' } }, { db: null })
-    expect(blocked).toContain('[BLOCKED]')
+    for (const [name, args] of [
+      ['gateway_sidecar', { action: 'status' }],
+      ['python_exec', { code: 'print(1)' }],
+      ['wasm_plugin_run', { module: 'a.wasm', exportName: 'add' }],
+    ]) {
+      const blocked = await callExt.run({ tool_name: name, arguments: args }, { db: null })
+      expect(blocked, `${name} blocked when flag off`).toContain('[BLOCKED]')
+    }
+
+    // `stop` must remain allowed even after disabling `gateway.sidecar` so running sidecars can be shut down.
+    const stopRes = await callExt.run({ tool_name: 'gateway_sidecar', arguments: { action: 'stop' } }, { db: null })
+    expect(stopRes).not.toContain('[BLOCKED]')
+    expect(JSON.parse(stopRes).ok).toBe(true)
+
+    const payloadNames = toolsRegistry.toolsPayload('act', { db: null }).map((t) => t.function.name)
+    expect(payloadNames).not.toContain('python_exec')
+    expect(payloadNames).not.toContain('wasm_plugin_run')
+    expect(payloadNames).not.toContain('gateway_sidecar')
+
+    const mcpManager = cjsRequire('../electron/mcp/manager')
+    const mergedNames = mcpManager.getMergedToolsPayload('act', { db: null }).map((t) => t.function.name)
+    expect(mergedNames).not.toContain('python_exec')
+    expect(mergedNames).not.toContain('wasm_plugin_run')
+    expect(mergedNames).not.toContain('gateway_sidecar')
   })
 
-  it('wasm_plugin_run executes manifest-declared plugin and rejects undeclared export or escape', async () => {
+  it('wasm_plugin_run executes manifest-declared plugin when enabled and rejects undeclared export or escape', async () => {
     const ws = makeTempDir()
     const prevWs = sandbox.getWorkspaceRoot()
     sandbox.setWorkspaceRoot(ws)
+    const db = { getSetting: (k) => (k === 'feature_flag.bridge.wasm' ? '1' : null) }
     try {
       const pluginsDir = path.join(ws, '.aether', 'plugins')
       fs.mkdirSync(pluginsDir, { recursive: true })
@@ -453,26 +482,71 @@ describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented
       fs.writeFileSync(path.join(pluginsDir, 'calc.json'), JSON.stringify({ exports: ['add'] }))
 
       const wasmTool = toolsRegistry.getTool('wasm_plugin_run')
-      const okRaw = await wasmTool.run({ module: 'calc.wasm', exportName: 'add', args: [19, 23] }, {})
+      const okRaw = await wasmTool.run({ module: 'calc.wasm', exportName: 'add', args: [19, 23] }, { db })
       const okRes = JSON.parse(okRaw)
       expect(okRes.ok).toBe(true)
       expect(okRes.value).toBe(42)
 
-      const badExport = JSON.parse(await wasmTool.run({ module: 'calc.wasm', exportName: 'secret', args: [] }, {}))
+      const badExport = JSON.parse(await wasmTool.run({ module: 'calc.wasm', exportName: 'secret', args: [] }, { db }))
       expect(badExport.ok).toBe(false)
 
-      const escape = JSON.parse(await wasmTool.run({ module: '../../outside.wasm', exportName: 'add', args: [] }, {}))
+      const escape = JSON.parse(await wasmTool.run({ module: '../../outside.wasm', exportName: 'add', args: [] }, { db }))
       expect(escape.ok).toBe(false)
     } finally {
       sandbox.setWorkspaceRoot(prevWs)
     }
   })
 
-  it('python_exec rejects empty code and returns structured error when invalid', async () => {
-    const pyTool = toolsRegistry.getTool('python_exec')
-    const empty = JSON.parse(await pyTool.run({ code: '   ' }, {}))
-    expect(empty.ok).toBe(false)
-    expect(empty.error).toBe('code is required')
+  it('python_exec enforces flag, workspace containment, and Docker refusal', async () => {
+    const ws = makeTempDir()
+    const outside = makeTempDir()
+    const prevWs = sandbox.getWorkspaceRoot()
+    sandbox.setWorkspaceRoot(ws)
+    const db = { getSetting: (k) => (k === 'feature_flag.bridge.python' ? '1' : null) }
+    const dockerDb = {
+      getSetting: (k) => {
+        if (k === 'feature_flag.bridge.python') return '1'
+        if (k === 'feature_flag.exec.docker.defaultForAuto') return '1'
+        return null
+      },
+    }
+    try {
+      const pyTool = toolsRegistry.getTool('python_exec')
+      const empty = JSON.parse(await pyTool.run({ code: '   ' }, { db }))
+      expect(empty.ok).toBe(false)
+      expect(empty.error).toBe('code is required')
+
+      const escaped = JSON.parse(await pyTool.run({ code: 'print(1)', cwd: outside }, { db, agentMode: 'act' }))
+      expect(escaped.ok).toBe(false)
+      expect(escaped.error).toContain('outside workspace')
+
+      const dockerRefused = JSON.parse(await pyTool.run({ code: 'print(1)' }, { db: dockerDb }))
+      expect(dockerRefused.ok).toBe(false)
+      expect(dockerRefused.error).toMatch(/docker/i)
+    } finally {
+      sandbox.setWorkspaceRoot(prevWs)
+    }
+  })
+
+  it('handles PR #171 regressions: lsp EXTS_TO_LANG, django prose, Java packaged entry, PHP + Makefile', () => {
+    expect(lspClient.extToLanguage('a.csx')).toBe('csharp')
+    expect(lspClient.extToLanguage('Rakefile.rake')).toBe('ruby')
+    expect(lspClient.extToLanguage('view.phtml')).toBe('php')
+
+    const prosePy = makeTempDir()
+    writeFile(prosePy, 'pyproject.toml', '[project]\nname = "tool"\ndescription = "Inspired by django"\n# django\n')
+    expect(codebaseAnalyzer.detectFrameworks(prosePy)).toEqual([])
+
+    const springDir = makeTempDir()
+    writeFile(springDir, 'pom.xml', '<dependency>spring-boot-starter</dependency>')
+    writeFile(springDir, 'src/main/java/com/example/Application.java', 'public class Application {}')
+    expect(codebaseAnalyzer.detectEntryPoints(springDir, []).map((e) => e.file)).toContain('src/main/java/com/example/Application.java')
+
+    const phpMake = makeTempDir()
+    writeFile(phpMake, 'composer.json', '{"require":{"php":">=8.2"}}')
+    writeFile(phpMake, 'Makefile', 'test:\n\tphpunit\n')
+    writeFile(phpMake, 'src/App.php', '<?php\n')
+    expect(detect.detectWorkspaceLanguages(phpMake).languages[0]?.id).toBe('php')
   })
 })
 

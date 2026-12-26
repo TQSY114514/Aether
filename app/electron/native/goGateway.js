@@ -12,6 +12,17 @@ const path = require('path')
 const readline = require('readline')
 const { spawn } = require('child_process')
 
+const _handleState = new WeakMap()
+
+/**
+ * @param {any} handle
+ * @returns {boolean}
+ */
+function isHandleAlive(handle) {
+  const checker = handle && _handleState.get(handle)
+  return typeof checker === 'function' ? checker() : true
+}
+
 /**
  * Locate the compiled `aether-gateway` binary.
  * Priority:
@@ -292,9 +303,6 @@ async function startGateway(opts = {}) {
 
   const url = `http://${addr}`
 
-  // Readiness probe via /healthz
-  await fetchHealthz(url, Math.min(3000, readyTimeoutMs))
-
   let stopped = false
   const stop = () => new Promise((resolve) => {
     if (stopped || child.exitCode !== null || child.killed) {
@@ -314,7 +322,6 @@ async function startGateway(opts = {}) {
     })
 
     try {
-      // Trigger graceful shutdown via stdin EOF (--parent-watch) and SIGTERM
       child.stdin.end()
     } catch {}
     try {
@@ -322,7 +329,15 @@ async function startGateway(opts = {}) {
     } catch {}
   })
 
-  return {
+  // Readiness probe via /healthz — always stop the spawned child on probe failure.
+  try {
+    await fetchHealthz(url, Math.min(3000, readyTimeoutMs))
+  } catch (err) {
+    try { await stop() } catch {}
+    throw err
+  }
+
+  const handle = {
     addr,
     url,
     pid: child.pid,
@@ -332,6 +347,8 @@ async function startGateway(opts = {}) {
     broadcast: (event, timeoutMs) => broadcastEvent(url, event, authToken, timeoutMs),
     stop,
   }
+  _handleState.set(handle, () => child.exitCode === null && !child.killed && !stopped)
+  return handle
 }
 
 module.exports = {
@@ -341,4 +358,5 @@ module.exports = {
   getStatus,
   broadcastEvent,
   startGateway,
+  isHandleAlive,
 }
