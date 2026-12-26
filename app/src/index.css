@@ -956,17 +956,16 @@ pre.code-block.mc-copy-sweep::after {
   mask-image: linear-gradient(to bottom, transparent 0px, #000 24px, #000 calc(100% - 24px), transparent 100%);
 }
 
-/* Apple-style Spatial Depth Stage for low-frequency modals/drawers (desktop restrained 0.988x) */
+/* Apple-style Spatial Depth Stage for low-frequency modals/drawers (desktop restrained 0.988x, GPU-only) */
 .spatial-stage {
   transform-origin: center center;
-  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out), border-radius var(--dur-base) var(--ease-out);
+  transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out);
 }
 .spatial-stage[data-recessed="true"] {
   transform: scale(0.988);
   opacity: 0.88;
-  border-radius: 10px;
   overflow: hidden;
-  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer), border-radius var(--dur-panel) var(--ease-drawer);
+  transition: transform var(--dur-panel) var(--ease-drawer), opacity var(--dur-panel) var(--ease-drawer);
 }
 
 /* Asymmetric Presence transitions (Alma motion.go: enter --dur-base/--dur-panel, exit --dur-fast, interruptible) */
