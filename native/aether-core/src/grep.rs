@@ -7,7 +7,7 @@ use std::thread;
 use std::time::Instant;
 
 use crate::json::{obj, Value};
-use crate::walk::collect_files;
+use crate::walk::collect_files_with_options;
 
 const MAX_FILE_BYTES: u64 = 10 * 1024 * 1024;
 const BINARY_PROBE_BYTES: usize = 8192;
@@ -54,6 +54,10 @@ fn matches_extension(rel_path: &str, exts: &[String]) -> bool {
     })
 }
 
+fn is_trim_ws(c: char) -> bool {
+    c.is_whitespace() || c == '\u{FEFF}'
+}
+
 fn search_file(
     abs_path: &Path,
     rel_path: &str,
@@ -75,24 +79,42 @@ fn search_file(
         if out.len() >= remaining {
             break;
         }
-        let col = if case_sensitive {
-            line.find(query).map(|pos| line[..pos].chars().count() + 1)
-        } else {
-            let line_lower = line.to_lowercase();
-            line_lower.find(query_lower).map(|pos| line_lower[..pos].chars().count() + 1)
+        let trim_start = !query.chars().next().is_some_and(is_trim_ws);
+        let trim_end = !query.chars().last().is_some_and(is_trim_ws);
+        let mut preview_source = match (trim_start, trim_end) {
+            (true, true) => line.trim_matches(is_trim_ws),
+            (true, false) => line.trim_start_matches(is_trim_ws),
+            (false, true) => line.trim_end_matches(is_trim_ws),
+            (false, false) => line,
         };
-        if let Some(column) = col {
+        let found_col_idx = if case_sensitive {
+            preview_source.find(query).map(|pos| preview_source[..pos].chars().count())
+        } else {
+            let preview_lower = preview_source.to_lowercase();
+            preview_lower.find(query_lower).map(|pos| preview_lower[..pos].chars().count())
+        };
+        if let Some(mut col_idx) = found_col_idx {
+            if !trim_start
+                && col_idx + query.chars().count() > MAX_LINE_PREVIEW_CHARS
+                && preview_source.chars().take(col_idx).all(is_trim_ws)
+            {
+                if let Some((byte_idx, _)) = preview_source.char_indices().nth(col_idx) {
+                    preview_source = &preview_source[byte_idx..];
+                    col_idx = 0;
+                }
+            }
             out.push(Match {
                 path: rel_path.to_string(),
                 line: idx + 1,
-                column,
-                text: truncate_chars(line.trim_end(), MAX_LINE_PREVIEW_CHARS),
+                column: col_idx + 1,
+                text: truncate_chars(preview_source, MAX_LINE_PREVIEW_CHARS),
             });
         }
     }
     out
 }
 
+#[cfg(test)]
 pub fn run_grep(
     root: &Path,
     query: &str,
@@ -101,12 +123,27 @@ pub fn run_grep(
     max_matches: usize,
     max_files: usize,
 ) -> Result<(Vec<Match>, bool, u64), String> {
+    run_grep_with_options(root, query, case_sensitive, extensions, max_matches, max_files, false, false)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn run_grep_with_options(
+    root: &Path,
+    query: &str,
+    case_sensitive: bool,
+    extensions: &[String],
+    max_matches: usize,
+    max_files: usize,
+    include_ignored: bool,
+    skip_hidden: bool,
+) -> Result<(Vec<Match>, bool, u64), String> {
     let start = Instant::now();
     if query.is_empty() {
         return Err("Query must not be empty".to_string());
     }
 
-    let (all_files, _) = collect_files(root, max_files)?;
+    let (all_files, walk_truncated) =
+        collect_files_with_options(root, max_files, include_ignored, skip_hidden)?;
     let candidates: Vec<_> = all_files
         .into_iter()
         .filter(|f| f.size <= MAX_FILE_BYTES && matches_extension(&f.rel_path, extensions))
@@ -120,7 +157,7 @@ pub fn run_grep(
 
     let next_idx = AtomicUsize::new(0);
     let found_count = AtomicUsize::new(0);
-    let truncated = AtomicBool::new(false);
+    let truncated = AtomicBool::new(walk_truncated);
     let matches = Mutex::new(Vec::<Match>::new());
 
     thread::scope(|s| {
@@ -192,14 +229,18 @@ pub fn handle_grep(req: &Value) -> Value {
     let extensions = req.get_str_vec("extensions");
     let max_matches = req.get_u64("maxMatches").unwrap_or(500).clamp(1, 10_000) as usize;
     let max_files = req.get_u64("maxFiles").unwrap_or(10_000).clamp(1, 100_000) as usize;
+    let include_ignored = req.get_bool("includeIgnored").unwrap_or(false);
+    let skip_hidden = req.get_bool("skipHidden").unwrap_or(false);
 
-    match run_grep(
+    match run_grep_with_options(
         Path::new(root_str),
         query,
         case_sensitive,
         &extensions,
         max_matches,
         max_files,
+        include_ignored,
+        skip_hidden,
     ) {
         Ok((hits, truncated, duration_ms)) => {
             let matches = hits
@@ -218,6 +259,8 @@ pub fn handle_grep(req: &Value) -> Value {
                 ("matches", Value::Array(matches)),
                 ("truncated", Value::Bool(truncated)),
                 ("durationMs", Value::Number(duration_ms as f64)),
+                ("includeIgnored", Value::Bool(include_ignored)),
+                ("skipHidden", Value::Bool(skip_hidden)),
             ])
         }
         Err(err) => obj(vec![("ok", Value::Bool(false)), ("error", Value::String(err))]),
@@ -254,6 +297,51 @@ mod tests {
             run_grep(&dir, "needle", false, &[".js".to_string()], 50, 100).unwrap();
         assert_eq!(ext_hits.len(), 1);
         assert_eq!(ext_hits[0].path, "b.js");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn propagates_walk_truncation_and_trims_leading_whitespace_before_slicing() {
+        let mut dir = std::env::temp_dir();
+        dir.push(format!("aether-core-grep-trunc-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+
+        let padded = format!("{}needle_after_spaces", " ".repeat(450));
+        fs::write(dir.join("a.txt"), format!("{}\n", padded)).unwrap();
+        fs::write(dir.join("b.txt"), "needle_in_b\n").unwrap();
+
+        let (hits, truncated, _) = run_grep(&dir, "needle_after_spaces", true, &[], 50, 1).unwrap();
+        assert!(truncated, "walk max_files=1 should propagate truncated=true");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].text, "needle_after_spaces");
+        assert_eq!(hits[0].column, 1);
+
+        fs::write(dir.join("indent.txt"), "    needle\n").unwrap();
+        let (ind_hits, _, _) = run_grep(&dir, "needle", true, &[".txt".to_string()], 50, 10).unwrap();
+        let ind = ind_hits.iter().find(|h| h.path == "indent.txt").unwrap();
+        assert_eq!(ind.text, "needle");
+        assert_eq!(ind.column, 1);
+
+        let (ws_hits, _, _) = run_grep(&dir, "  needle", true, &[".txt".to_string()], 50, 10).unwrap();
+        let ws = ws_hits.iter().find(|h| h.path == "indent.txt").unwrap();
+        assert_eq!(ws.text, "    needle");
+        assert_eq!(ws.column, 3);
+
+        // UTF-8 BOM matches JS trim() semantics
+        fs::write(dir.join("bom.txt"), "\u{FEFF}needle\n").unwrap();
+        let (bom_hits, _, _) = run_grep(&dir, "needle", true, &[".txt".to_string()], 50, 10).unwrap();
+        let bom = bom_hits.iter().find(|h| h.path == "bom.txt").unwrap();
+        assert_eq!(bom.text, "needle");
+        assert_eq!(bom.column, 1);
+
+        // Deeply indented whitespace-prefixed query slices indentation so match remains visible
+        let (deep_hits, _, _) =
+            run_grep(&dir, "  needle_after_spaces", true, &[".txt".to_string()], 50, 10).unwrap();
+        let deep = deep_hits.iter().find(|h| h.path == "a.txt").unwrap();
+        assert_eq!(deep.text, "  needle_after_spaces");
+        assert_eq!(deep.column, 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

@@ -1,5 +1,6 @@
 mod grep;
 mod json;
+mod predict;
 mod secrets;
 mod tokens;
 mod walk;
@@ -24,6 +25,7 @@ fn handle_ping() -> Value {
                 Value::String("grep".into()),
                 Value::String("scan_secrets".into()),
                 Value::String("estimate_tokens".into()),
+                Value::String("predict_next".into()),
             ]),
         ),
     ])
@@ -36,6 +38,7 @@ fn dispatch(cmd: &str, req: &Value) -> Value {
         "grep" => grep::handle_grep(req),
         "scan_secrets" => secrets::handle_scan_secrets(req),
         "estimate_tokens" => tokens::handle_estimate_tokens(req),
+        "predict_next" => predict::handle_predict_next(req),
         other => obj(vec![
             ("ok", Value::Bool(false)),
             ("error", Value::String(format!("Unknown command: {}", other))),
@@ -139,7 +142,7 @@ mod tests {
         assert_eq!(ping.get_str("version"), Some(VERSION));
         assert_eq!(
             ping.get_str_vec("capabilities"),
-            vec!["walk", "grep", "scan_secrets", "estimate_tokens"]
+            vec!["walk", "grep", "scan_secrets", "estimate_tokens", "predict_next"]
         );
 
         let with_id = obj(vec![("id", Value::Number(7.0))]);

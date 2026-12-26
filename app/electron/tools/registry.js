@@ -292,6 +292,59 @@ async function globFiles(pattern, options = {}) {
   return results
 }
 
+function simpleGlobToRegExp(pattern) {
+  const raw = String(pattern || '')
+  if (process.platform !== 'win32' && raw.includes('\\')) return null
+  const normalized = (process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw).replace(/^\.\//, '')
+  if (!normalized || /[{}!\[\]]/.test(normalized) || /[@+*?!]\(/.test(normalized)) return null
+  if (normalized.startsWith('/') || normalized.endsWith('/')) return null
+
+  const rawSegments = normalized.split('/')
+  /** @type {string[]} */
+  const segments = []
+  for (const seg of rawSegments) {
+    if (!seg || seg === '.' || seg === '..') return null
+    if (seg.includes('**') && seg !== '**') return null
+    if (seg === '**' && segments[segments.length - 1] === '**') continue
+    segments.push(seg)
+  }
+
+  let reStr = '^'
+  for (let s = 0; s < segments.length; s++) {
+    const seg = segments[s]
+    const isLast = s === segments.length - 1
+    if (seg === '**') {
+      reStr += isLast ? '(?:(?!\\.)[^/]+/)*(?!\\.)[^/]+' : '(?:(?!\\.)[^/]+/)*'
+      continue
+    }
+    if (!seg.startsWith('.')) reStr += '(?!\\.)'
+    for (let i = 0; i < seg.length; i++) {
+      const ch = seg[i]
+      if (ch === '*') reStr += '[^/]*'
+      else if (ch === '?') reStr += '[^/]'
+      else if (/[.+^${}()|\\]/.test(ch)) reStr += '\\' + ch
+      else reStr += ch
+    }
+    if (!isLast) reStr += '/'
+  }
+  reStr += '$'
+  try { return new RegExp(reStr, process.platform === 'win32' ? 'i' : '') } catch { return null }
+}
+
+function patternAllowsHidden(pattern) {
+  const raw = String(pattern || '')
+  const normalized = (process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw).replace(/^\.\//, '')
+  if (!normalized) return false
+  return normalized.split('/').some((seg) => seg.startsWith('.'))
+}
+
+function extractSimpleExtensions(globPattern) {
+  const trimmed = String(globPattern || '').trim()
+  const raw = process.platform === 'win32' ? trimmed.replace(/\\/g, '/') : trimmed
+  const m = /^\*\*\/\*\.([A-Za-z0-9]+)$/.exec(raw)
+  return m ? [`.${m[1]}`] : []
+}
+
 function guardWorkspaceRead(target, ctx, label) {
   const sb = require('./sandbox')
   if (sb._isWorkspaceRootEnforced && sb._isWorkspaceRootEnforced(ctx?.sessionId)) {
@@ -309,6 +362,7 @@ function lspFullEnabled(ctx) {
 
 let _rgAvailableCache = null
 function rgAvailable() {
+  if (process.env.AETHER_DISABLE_RG === '1') return false
   if (_rgAvailableCache === null) {
     try { _rgAvailableCache = spawnSync('rg', ['--version'], { windowsHide: true }).status === 0 } catch { _rgAvailableCache = false }
   }
@@ -747,6 +801,39 @@ const TOOLS = [
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
     let re; try { re = new RegExp(pattern) } catch (e) { return `invalid regex: ${e.message}` }
     if (rgAvailable()) { const o = await grepWithRipgrep({ cwd, glob: args.glob, pattern }); if (o !== null) return formatRipgrepLines(o, cwd) }
+    if (!/[.*+?^${}()|[\]\\]/.test(pattern)) {
+      try {
+        const rustEngine = require('../native/rustEngine')
+        if (rustEngine.isCoreAvailable()) {
+          const exts = process.platform === 'win32' ? extractSimpleExtensions(args.glob) : []
+          const globPattern = args.glob || '**/*'
+          const globRe = simpleGlobToRegExp(globPattern)
+          if (globRe) {
+            const gRes = await rustEngine.grep({
+              root: cwd,
+              query: pattern,
+              caseSensitive: true,
+              extensions: exts,
+              includeIgnored: true,
+              skipHidden: !patternAllowsHidden(globPattern),
+              maxMatches: 5000,
+            })
+            if (gRes && gRes.ok && !gRes.fallback && !gRes.truncated && Array.isArray(gRes.matches)) {
+              const hits = []
+              for (const m of gRes.matches) {
+                const rawPath = String(m.path || '')
+                const relPosix = process.platform === 'win32' ? rawPath.replace(/\\/g, '/') : rawPath
+                if (!globRe.test(relPosix)) continue
+                const relOs = process.platform === 'win32' ? relPosix.split('/').join(path.sep) : relPosix
+                hits.push(`${relOs}:${m.line}: ${String(m.text || '').trim().slice(0, 200)}`)
+                if (hits.length >= 200) break
+              }
+              return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
+            }
+          }
+        }
+      } catch {}
+    }
     const files = await globFiles(args.glob || '**/*', { cwd: cwd || undefined, absolute: true, nodir: true })
     const hits = []; outer: for (const f of files.slice(0, 2000)) {
       try { const text = fs.readFileSync(f, 'utf-8'); const lines = text.split('\n')
@@ -2217,7 +2304,36 @@ TOOLS.push(
     const pattern = String(args.pattern || '')
     const cwd = String(args.cwd || getWorkspaceRoot(ctx?.sessionId) || process.cwd())
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
-    const m = await globFiles(pattern, { cwd: cwd || undefined, absolute: true, nodir: true })
+    const absCwd = path.resolve(cwd)
+    try {
+      const rustEngine = require('../native/rustEngine')
+      if (rustEngine.isCoreAvailable()) {
+        const re = simpleGlobToRegExp(pattern)
+        if (re) {
+          const walkRes = await rustEngine.walk({
+            root: absCwd,
+            maxFiles: 20000,
+            includeIgnored: true,
+            skipHidden: !patternAllowsHidden(pattern),
+          })
+          if (walkRes && walkRes.ok && !walkRes.fallback && !walkRes.truncated && Array.isArray(walkRes.files)) {
+            const matched = []
+            for (const f of walkRes.files) {
+              const rawPath = String(f.path || '')
+              const rel = process.platform === 'win32' ? rawPath.replace(/\\/g, '/') : rawPath
+              if (re.test(rel)) {
+                matched.push(path.join(absCwd, rawPath))
+                if (matched.length >= 100) break
+              }
+            }
+            if (matched.length > 0) {
+              return matched.join('\n')
+            }
+          }
+        }
+      }
+    } catch {}
+    const m = await globFiles(pattern, { cwd: absCwd || undefined, absolute: true, nodir: true })
     return m.slice(0, 100).join('\n') || '(no matches)'
   }},
   {

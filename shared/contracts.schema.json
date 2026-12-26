@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Aether Super Harness Polyglot Contracts",
+  "description": "Single source of truth for cross-language wire types shared between TypeScript (app/), Rust (native/aether-core/), and Go (services/aether-gateway/). Regenerate via: node scripts/gen-contracts.mjs",
+  "schemaVersion": "2.0.0",
+  "types": {
+    "PingResponse": {
+      "description": "Health and capability handshake returned by aether-core ping.",
+      "fields": {
+        "ok": { "type": "boolean", "description": "Whether the command succeeded." },
+        "engine": { "type": "string", "description": "Engine identifier (e.g. aether-core)." },
+        "version": { "type": "string", "description": "Engine semantic version." },
+        "capabilities": { "type": "array", "items": { "type": "string" }, "description": "Supported command names." },
+        "fallback": { "type": "boolean", "optional": true, "description": "True when served by the JS fallback." }
+      }
+    },
+    "WalkFileEntry": {
+      "description": "Single file metadata record returned by workspace walking.",
+      "fields": {
+        "path": { "type": "string", "description": "POSIX-normalized relative path." },
+        "size": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "File size in bytes." },
+        "mtimeMs": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "Last modification timestamp in Unix ms." }
+      }
+    },
+    "WalkResult": {
+      "description": "Result payload for the walk command.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "files": { "type": "array", "items": { "$ref": "WalkFileEntry" } },
+        "truncated": { "type": "boolean", "description": "True if maxFiles cap was hit." },
+        "fallback": { "type": "boolean", "optional": true },
+        "error": { "type": "string", "optional": true }
+      }
+    },
+    "GrepMatch": {
+      "description": "Single text search match returned by workspace grep.",
+      "fields": {
+        "path": { "type": "string", "description": "POSIX-normalized relative path." },
+        "line": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "1-based line number." },
+        "column": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "1-based column number." },
+        "text": { "type": "string", "description": "Matched line text (truncated if long)." }
+      }
+    },
+    "GrepResult": {
+      "description": "Result payload for the grep command.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "matches": { "type": "array", "items": { "$ref": "GrepMatch" } },
+        "truncated": { "type": "boolean", "description": "True if maxMatches or maxFiles cap was hit." },
+        "durationMs": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "Execution duration in milliseconds." },
+        "fallback": { "type": "boolean", "optional": true },
+        "error": { "type": "string", "optional": true }
+      }
+    },
+    "SecretFinding": {
+      "description": "Redacted credential detection entry from scan_secrets.",
+      "fields": {
+        "kind": { "type": "string", "description": "Detector category (e.g. openai_key, github_token)." },
+        "line": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "1-based line number." },
+        "preview": { "type": "string", "description": "Redacted line preview; never contains raw secrets." },
+        "path": { "type": "string", "optional": true, "description": "Optional file path when scanning files." }
+      }
+    },
+    "SecretsResult": {
+      "description": "Result payload for the scan_secrets command.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "findings": { "type": "array", "items": { "$ref": "SecretFinding" } },
+        "fallback": { "type": "boolean", "optional": true },
+        "error": { "type": "string", "optional": true }
+      }
+    },
+    "TokensResult": {
+      "description": "Result payload for CJK/ASCII/code-aware token estimation.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "tokens": { "type": "integer", "rustType": "u64", "goType": "int64" },
+        "chars": { "type": "integer", "rustType": "u64", "goType": "int64" },
+        "lines": { "type": "integer", "rustType": "u64", "goType": "int64" },
+        "fallback": { "type": "boolean", "optional": true },
+        "error": { "type": "string", "optional": true }
+      }
+    },
+    "PredictResult": {
+      "description": "Result payload for zero-token local N-gram prompt prediction.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "suggestions": { "type": "array", "items": { "type": "string" } },
+        "source": { "type": "string", "description": "Prediction source identifier (e.g. local_ngram)." },
+        "durationUs": { "type": "integer", "rustType": "u64", "goType": "int64", "description": "Execution duration in microseconds." },
+        "fallback": { "type": "boolean", "optional": true },
+        "error": { "type": "string", "optional": true }
+      }
+    },
+    "UpstreamStatus": {
+      "description": "Health and circuit-breaker status of a single gateway upstream.",
+      "goExisting": "proxy.go",
+      "fields": {
+        "url": { "type": "string" },
+        "healthy": { "type": "boolean" },
+        "failures": { "type": "integer", "rustType": "u64", "goType": "int" },
+        "cooldownUntilMs": { "type": "integer", "rustType": "u64", "goType": "int64", "optional": true }
+      }
+    },
+    "GatewayHealthz": {
+      "description": "Unauthenticated liveness probe returned by GET /healthz.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "service": { "type": "string" },
+        "uptimeMs": { "type": "integer", "rustType": "u64", "goType": "int64" },
+        "activeStreams": { "type": "integer", "rustType": "i64", "goType": "int64" },
+        "subscribers": { "type": "integer", "rustType": "u64", "goType": "int" },
+        "upstreams": { "type": "array", "items": { "$ref": "UpstreamStatus" } }
+      }
+    },
+    "GatewayStatus": {
+      "description": "Authenticated daemon hub status returned by GET /v1/status.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "service": { "type": "string" },
+        "schemaVersion": { "type": "string" },
+        "uptimeMs": { "type": "integer", "rustType": "u64", "goType": "int64" },
+        "activeStreams": { "type": "integer", "rustType": "i64", "goType": "int64" },
+        "subscribers": { "type": "integer", "rustType": "u64", "goType": "int" },
+        "eventsPublished": { "type": "integer", "rustType": "u64", "goType": "int64" },
+        "upstreams": { "type": "array", "items": { "$ref": "UpstreamStatus" } }
+      }
+    },
+    "GatewayEvent": {
+      "description": "Sanitized event envelope broadcast over the /v1/events SSE stream.",
+      "goExisting": "events.go",
+      "fields": {
+        "type": { "type": "string" },
+        "id": { "type": "string", "optional": true },
+        "timestamp": { "type": "integer", "rustType": "i64", "goType": "int64" },
+        "data": { "type": "any", "description": "JSON-serializable event payload (redacted prior to broadcast)." }
+      }
+    },
+    "BroadcastRequest": {
+      "description": "Request payload accepted by POST /v1/broadcast.",
+      "fields": {
+        "type": { "type": "string", "description": "Event type label emitted on the SSE stream." },
+        "id": { "type": "string", "optional": true, "description": "Optional caller-supplied event identifier." },
+        "data": { "type": "any", "description": "Event payload; sensitive keys are recursively redacted." }
+      }
+    },
+    "BroadcastResponse": {
+      "description": "Acknowledgement returned by POST /v1/broadcast.",
+      "fields": {
+        "ok": { "type": "boolean" },
+        "id": { "type": "string", "optional": true },
+        "subscribers": { "type": "integer", "rustType": "u64", "goType": "int" }
+      }
+    }
+  }
+}

@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"strings"
 )
@@ -38,23 +39,30 @@ func sanitizeHeaders(src http.Header) map[string]string {
 }
 
 func isSecretKey(key string) bool {
-	lower := strings.ToLower(strings.TrimSpace(key))
-	switch lower {
-	case "secret", "password", "passwd", "token", "access_token", "refresh_token",
-		"auth_token", "api_key", "apikey", "x-api-key", "authorization",
-		"cookie", "set-cookie", "private_key", "webhook_secret", "client_secret",
-		"signature", "x-hub-signature", "x-hub-signature-256":
+	trimmed := strings.ToLower(strings.TrimSpace(key))
+	normalized := strings.NewReplacer("_", "", "-", "").Replace(trimmed)
+	switch normalized {
+	case "secret", "password", "passwd", "token", "accesstoken", "refreshtoken",
+		"authtoken", "apikey", "xapikey", "authorization",
+		"proxyauthorization", "xaethergatewaytoken",
+		"cookie", "setcookie", "privatekey", "webhooksecret", "clientsecret",
+		"signature", "xhubsignature", "xhubsignature256":
 		return true
 	}
-	return strings.Contains(lower, "secret") ||
-		strings.Contains(lower, "api_key") ||
-		strings.Contains(lower, "password") ||
-		strings.HasPrefix(lower, "x-hub-signature")
+	return strings.Contains(normalized, "secret") ||
+		strings.Contains(normalized, "apikey") ||
+		strings.Contains(normalized, "password") ||
+		strings.Contains(normalized, "privatekey") ||
+		strings.HasSuffix(normalized, "token") ||
+		strings.HasPrefix(trimmed, "x-hub-signature")
 }
 
 // redactPayload recursively replaces secret-bearing JSON keys with [REDACTED].
+// json.Number values are preserved verbatim to avoid float64 rounding of 64-bit integers.
 func redactPayload(v any) any {
 	switch val := v.(type) {
+	case json.Number:
+		return val
 	case map[string]any:
 		out := make(map[string]any, len(val))
 		for k, item := range val {

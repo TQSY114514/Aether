@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -27,11 +28,12 @@ type GatewayConfig struct {
 }
 
 type GatewayServer struct {
-	cfg       GatewayConfig
-	startedAt time.Time
-	pool      *UpstreamPool
-	hub       *EventHub
-	mux       *http.ServeMux
+	cfg             GatewayConfig
+	startedAt       time.Time
+	pool            *UpstreamPool
+	hub             *EventHub
+	mux             *http.ServeMux
+	eventsPublished atomic.Int64
 }
 
 func newGatewayServer(cfg GatewayConfig) *GatewayServer {
@@ -43,6 +45,8 @@ func newGatewayServer(cfg GatewayConfig) *GatewayServer {
 		mux:       http.NewServeMux(),
 	}
 	s.mux.HandleFunc("/healthz", s.handleHealthz)
+	s.mux.HandleFunc("/v1/status", s.withAuth(s.handleStatus))
+	s.mux.HandleFunc("/v1/broadcast", s.withAuth(s.handleBroadcast))
 	s.mux.HandleFunc("/v1/proxy", s.withAuth(s.pool.handleProxy))
 	s.mux.HandleFunc("/v1/events", s.withAuth(s.handleEvents))
 	s.mux.HandleFunc("/v1/webhook/", s.withAuth(s.handleWebhook))
@@ -142,7 +146,7 @@ func (s *GatewayServer) handleWebhook(w http.ResponseWriter, r *http.Request) {
 	sanitizedHeaders := sanitizeHeaders(r.Header)
 	sanitizedPayload := redactPayload(parsed)
 
-	s.hub.publish(GatewayEvent{
+	s.publishEvent(GatewayEvent{
 		Type:      "webhook",
 		ID:        hookID,
 		Timestamp: time.Now().UnixMilli(),
@@ -201,6 +205,10 @@ func main() {
 	srv := &http.Server{
 		Handler:           newGatewayServer(cfg),
 		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		IdleTimeout:       120 * time.Second,
+		// Global WriteTimeout is intentionally omitted so long-lived SSE streams
+		// on /v1/events and /v1/proxy are not terminated mid-stream.
 	}
 
 	readyJSON, _ := json.Marshal(map[string]any{

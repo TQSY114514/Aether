@@ -16,7 +16,7 @@ const { spawn } = require('child_process')
  * Locate the compiled `aether-gateway` binary.
  * Priority:
  *   1. `process.env.AETHER_GATEWAY_BIN`
- *   2. Packaged resources path: `<resourcesPath>/bin/aether-gateway[.exe]`
+ *   2. Packaged resources path: `<resourcesPath>/bin/aether-gateway[.exe]` or `<resourcesPath>/resources/bin/aether-gateway[.exe]`
  *   3. Repo dev build: `<repo>/services/aether-gateway/aether-gateway[.exe]`
  *
  * @returns {string | null}
@@ -39,6 +39,7 @@ function findGatewayBinary() {
   const resPath = /** @type {any} */ (process).resourcesPath
   if (typeof resPath === 'string' && resPath.length > 0) {
     candidates.push(path.join(resPath, 'bin', binName))
+    candidates.push(path.join(resPath, 'resources', 'bin', binName))
   }
 
   const repoRoot = path.resolve(__dirname, '..', '..', '..')
@@ -61,6 +62,8 @@ function isGatewayAvailable() {
   return findGatewayBinary() !== null
 }
 
+const MAX_RESPONSE_BYTES = 1024 * 1024
+
 /**
  * Query `/healthz` on a running gateway instance.
  *
@@ -69,37 +72,150 @@ function isGatewayAvailable() {
  * @returns {Promise<import('../../shared/workbench-contracts').GoGatewayHealthz>}
  */
 function fetchHealthz(baseUrl, timeoutMs = 2000) {
+  return requestJSON(baseUrl, 'GET', '/healthz', { timeoutMs })
+}
+
+/**
+ * @typedef {import('../../shared/workbench-contracts.gen').GatewayStatus} GatewayStatus
+ * @typedef {import('../../shared/workbench-contracts.gen').BroadcastRequest} BroadcastRequest
+ * @typedef {import('../../shared/workbench-contracts.gen').BroadcastResponse} BroadcastResponse
+ * @typedef {import('../../shared/workbench-contracts').GoGatewayHandle & {
+ *   status: (timeoutMs?: number) => Promise<GatewayStatus>,
+ *   broadcast: (event: BroadcastRequest, timeoutMs?: number) => Promise<BroadcastResponse>
+ * }} GoGatewayHandleV2
+ */
+
+/**
+ * Resolve base URL string from either a URL string or a gateway handle object.
+ * @param {string | { url: string }} target
+ * @returns {string}
+ */
+function resolveBaseUrl(target) {
+  if (typeof target === 'string') return target
+  if (target && typeof target.url === 'string') return target.url
+  throw new TypeError('gateway target must be a base URL string or handle object')
+}
+
+/**
+ * Perform an HTTP JSON request against the gateway sidecar.
+ * @param {string} baseUrl
+ * @param {string} method
+ * @param {string} pathname
+ * @param {object} [opts]
+ * @param {string} [opts.token]
+ * @param {unknown} [opts.body]
+ * @param {number} [opts.timeoutMs]
+ * @returns {Promise<any>}
+ */
+function requestJSON(baseUrl, method, pathname, opts = {}) {
+  const timeoutMs = opts.timeoutMs ?? 3000
+  const payload = opts.body !== undefined ? JSON.stringify(opts.body) : undefined
+  /** @type {Record<string, string>} */
+  const headers = {}
+  if (opts.token) {
+    headers['X-Aether-Gateway-Token'] = opts.token
+  }
+  if (payload !== undefined) {
+    headers['Content-Type'] = 'application/json'
+    headers['Content-Length'] = String(Buffer.byteLength(payload, 'utf8'))
+  }
+
   return new Promise((resolve, reject) => {
-    const url = new URL('/healthz', baseUrl)
-    const req = http.get(url, { timeout: timeoutMs }, (res) => {
+    let settled = false
+    const succeed = (val) => {
+      if (settled) return
+      settled = true
+      resolve(val)
+    }
+    const fail = (err) => {
+      if (settled) return
+      settled = true
+      reject(err)
+    }
+
+    const url = new URL(pathname, baseUrl)
+    const req = http.request(url, { method, headers, timeout: timeoutMs }, (res) => {
       let body = ''
+      let totalBytes = 0
+      let ended = false
       res.setEncoding('utf8')
-      res.on('data', (chunk) => { body += chunk })
+      res.on('data', (chunk) => {
+        totalBytes += Buffer.byteLength(chunk, 'utf8')
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          const err = new Error(`${pathname} response exceeded ${MAX_RESPONSE_BYTES} bytes`)
+          fail(err)
+          req.destroy(err)
+          return
+        }
+        body += chunk
+      })
       res.on('end', () => {
+        ended = true
         if ((res.statusCode || 500) >= 400) {
-          reject(new Error(`healthz returned HTTP ${res.statusCode}`))
+          fail(new Error(`${pathname} returned HTTP ${res.statusCode}`))
           return
         }
         try {
-          resolve(JSON.parse(body))
+          succeed(JSON.parse(body))
         } catch (err) {
-          reject(err)
+          fail(err)
+        }
+      })
+      res.once('error', fail)
+      res.once('close', () => {
+        if (!ended || !res.complete) {
+          fail(new Error(`${pathname} response closed prematurely`))
         }
       })
     })
     req.on('timeout', () => {
-      req.destroy(new Error('healthz request timed out'))
+      const err = new Error(`${pathname} request timed out`)
+      fail(err)
+      req.destroy(err)
     })
-    req.on('error', reject)
+    req.on('error', fail)
+    if (payload !== undefined) {
+      req.write(payload)
+    }
+    req.end()
+  })
+}
+
+/**
+ * Query `/v1/status` on a running gateway instance (authenticated when token configured).
+ *
+ * @param {string | { url: string }} baseUrlOrHandle
+ * @param {string} [token]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<GatewayStatus>}
+ */
+function getStatus(baseUrlOrHandle, token, timeoutMs = 3000) {
+  return requestJSON(resolveBaseUrl(baseUrlOrHandle), 'GET', '/v1/status', { token, timeoutMs })
+}
+
+/**
+ * Publish a sanitized event to `/v1/broadcast` on a running gateway instance.
+ *
+ * @param {string | { url: string }} baseUrlOrHandle
+ * @param {BroadcastRequest} event
+ * @param {string} [token]
+ * @param {number} [timeoutMs]
+ * @returns {Promise<BroadcastResponse>}
+ */
+function broadcastEvent(baseUrlOrHandle, event, token, timeoutMs = 3000) {
+  return requestJSON(resolveBaseUrl(baseUrlOrHandle), 'POST', '/v1/broadcast', {
+    token,
+    body: event,
+    timeoutMs,
   })
 }
 
 /**
  * Start the Go gateway sidecar, wait for its ready signal and `/healthz` probe,
- * and return a handle with `stop()` and `healthz()`.
+ * and return a handle with `stop()`, `healthz()`, `status()`, and `broadcast()`.
  *
  * @param {import('../../shared/workbench-contracts').GoGatewayStartOptions} [opts]
- * @returns {Promise<import('../../shared/workbench-contracts').GoGatewayHandle>}
+ * @returns {Promise<GoGatewayHandleV2>}
  */
 async function startGateway(opts = {}) {
   const binPath = findGatewayBinary()
@@ -107,8 +223,10 @@ async function startGateway(opts = {}) {
     throw new Error('aether-gateway binary not found (build services/aether-gateway or set AETHER_GATEWAY_BIN)')
   }
 
+  const explicitToken = opts.token ? String(opts.token) : undefined
+  const authToken = explicitToken || (process.env.AETHER_GATEWAY_TOKEN ? String(process.env.AETHER_GATEWAY_TOKEN) : undefined)
   const args = ['--listen', opts.listen || '127.0.0.1:0']
-  if (opts.token) args.push('--token', String(opts.token))
+  if (explicitToken) args.push('--token', explicitToken)
   if (Array.isArray(opts.upstreams) && opts.upstreams.length > 0) {
     args.push('--upstreams', opts.upstreams.join(','))
   }
@@ -210,6 +328,8 @@ async function startGateway(opts = {}) {
     pid: child.pid,
     binPath,
     healthz: () => fetchHealthz(url),
+    status: (timeoutMs) => getStatus(url, authToken, timeoutMs),
+    broadcast: (event, timeoutMs) => broadcastEvent(url, event, authToken, timeoutMs),
     stop,
   }
 }
@@ -218,5 +338,7 @@ module.exports = {
   findGatewayBinary,
   isGatewayAvailable,
   fetchHealthz,
+  getStatus,
+  broadcastEvent,
   startGateway,
 }
