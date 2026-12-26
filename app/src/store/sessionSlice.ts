@@ -3,6 +3,7 @@ import type { Message } from "@/types"
 import type { AppState } from "./types"
 import log from "@/utils/logger"
 import { t } from "@/utils/i18n"
+import { clearSessionSubagents, restoreSessionSubagents, snapshotSessionSubagents } from "./listeners"
 
 let _navigating = false
 let _isForking = false
@@ -65,14 +66,20 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
     const sid = result.session.id
     const sessionCfg = result.config
 
-    set((s) => ({
-      currentView: "chat",
-      currentSessionId: sid,
-      sessions: [...s.sessions, result.session],
-      sessionConfigs: { ...s.sessionConfigs, [sid]: sessionCfg },
-      messages: result.messages || [],
-      lastMessagesLoaded: { sessionId: sid, at: Date.now() },
-    }))
+    set((s) => {
+      if (s.currentSessionId != null && s.currentSessionId !== sid) {
+        snapshotSessionSubagents(s.currentSessionId, s.subagentsByMessage)
+      }
+      return {
+        currentView: "chat",
+        currentSessionId: sid,
+        sessions: [...s.sessions, result.session],
+        sessionConfigs: { ...s.sessionConfigs, [sid]: sessionCfg },
+        messages: result.messages || [],
+        subagentsByMessage: restoreSessionSubagents(sid),
+        lastMessagesLoaded: { sessionId: sid, at: Date.now() },
+      }
+    })
     if (sessionCfg.providerId) get().loadModels(sessionCfg.providerId)
     await get().loadWorkspaceSoul(result.session?.cwd || (sessionCfg as any)?.workspace || null)
     return sid
@@ -125,7 +132,9 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
     try {
       return await get().createSession()
     } catch {
-      set({ currentSessionId: null, messages: [] })
+      const prev = get()
+      if (prev.currentSessionId != null) snapshotSessionSubagents(prev.currentSessionId, prev.subagentsByMessage)
+      set({ currentSessionId: null, messages: [], subagentsByMessage: {} })
       return null
     }
   },
@@ -184,9 +193,14 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       const nextStatus = s.sessionStatusById[id]
         ? (() => { const copy = { ...s.sessionStatusById }; delete copy[id]; return copy })()
         : s.sessionStatusById
+      if (s.currentSessionId != null && s.currentSessionId !== id) {
+        snapshotSessionSubagents(s.currentSessionId, s.subagentsByMessage)
+      }
+      const nextSubagents = s.currentSessionId === id ? s.subagentsByMessage : restoreSessionSubagents(id)
       return {
         currentSessionId: id,
         messages: msgs,
+        subagentsByMessage: nextSubagents,
         // Only mark the session as loaded on success, so a transient read
         // failure does not suppress the next attempt in ChatWindow.
         ...(msgsLoaded ? { lastMessagesLoaded: { sessionId: id, at: Date.now() } } : {}),

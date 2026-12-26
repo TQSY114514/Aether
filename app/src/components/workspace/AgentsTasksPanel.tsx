@@ -232,9 +232,15 @@ export default function AgentsTasksPanel({
   )
   const { active: activeSubagents, completed: completedSubagents } = useMemo(() => groupSubagents(visibleSubagents), [visibleSubagents])
   const totalRunningSubagents = useMemo(() => allMergedSubagents.filter((s) => isSubagentActive(s.status)).length, [allMergedSubagents])
+  const currentRunningSubagents = useMemo(() => {
+    if (effectiveSessionId == null) return 0
+    return allMergedSubagents.filter(
+      (s) => s.parentSessionId != null && Number(s.parentSessionId) === Number(effectiveSessionId) && isSubagentActive(s.status),
+    ).length
+  }, [allMergedSubagents, effectiveSessionId])
   const anyCronRunning = useMemo(() => cronJobs.some((c) => c.running), [cronJobs])
 
-  useEffect(() => { onRunningCountChange?.(totalRunningSubagents) }, [totalRunningSubagents, onRunningCountChange])
+  useEffect(() => { onRunningCountChange?.(currentRunningSubagents) }, [currentRunningSubagents, onRunningCountChange])
 
   useEffect(() => {
     if (totalRunningSubagents === 0 && !anyCronRunning) return

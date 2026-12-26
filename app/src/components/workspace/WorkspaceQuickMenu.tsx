@@ -126,11 +126,12 @@ export default function WorkspaceQuickMenu({
   useEffect(() => {
     if (!open) return
     let cancelled = false
+    if (sessionId == null) { setIpcSubagents([]); setLoadingSubs(false); setSubsError(null); return }
     const api = getSubagentApi()
     if (!api?.list) { setIpcSubagents([]); setLoadingSubs(false); setSubsError(null); return }
     setLoadingSubs(true)
     setSubsError(null)
-    api.list({ parentSessionId: sessionId ?? undefined, includeCompleted: true })
+    api.list({ parentSessionId: sessionId, includeCompleted: true })
       .then((rows) => { if (!cancelled) setIpcSubagents(Array.isArray(rows) ? rows : []) })
       .catch((err) => { if (!cancelled) setSubsError(err instanceof Error ? err.message : tr('workspace.subagents.load_failed', 'Failed to load subagents.')) })
       .finally(() => { if (!cancelled) setLoadingSubs(false) })
@@ -138,7 +139,7 @@ export default function WorkspaceQuickMenu({
   }, [open, sessionId])
 
   const mergedSubagents = useMemo<SubagentRecord[]>(() => mergeSubagentSources({
-    ipcItems: ipcSubagents, storeByMessage: subagentsByMessage, liveDeltas: {}, activeSessionId: sessionId ?? null, filterScope: sessionId != null ? 'current' : 'all',
+    ipcItems: ipcSubagents, storeByMessage: subagentsByMessage, liveDeltas: {}, activeSessionId: sessionId ?? null, filterScope: 'current',
   }), [ipcSubagents, subagentsByMessage, sessionId])
 
   const closeMenu = useCallback(() => { setOpen(false); setQuery('') }, [])

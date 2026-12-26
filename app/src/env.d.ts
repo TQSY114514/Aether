@@ -680,9 +680,9 @@ interface Window {
       peek: (opts?: { subagentIds?: string | string[]; fromSeq?: number; tailCount?: number }) => Promise<{ ok: boolean; reports?: any[]; error?: string }>
       transcript: (opts?: { subagentId?: string; childSessionId?: number | string }) => Promise<SubagentTranscriptResult>
       intervene: (opts: { subagentId: string; action: 'steer' | 'hot_swap_model' | 'cancel'; message?: string; steeringMessage?: string; providerId?: number | string; modelId?: number | string; newProviderId?: number | string; newModelId?: number | string; reason?: string; preservePartialDraft?: boolean }) => Promise<{ ok: boolean; report?: any; error?: string }>
-      onStream: (cb: (payload: { subagentId: string; type: 'thinking' | 'text' | string; delta: string }) => void) => () => void
-      onTool: (cb: (payload: { subagentId: string; tool: any }) => void) => () => void
-      onProgress: (cb: (payload: { subagentId: string; [key: string]: any }) => void) => () => void
+      onStream: (cb: (payload: { subagentId: string; parentSessionId?: number | null; childSessionId?: number | null; type: 'thinking' | 'text' | string; delta: string }) => void) => () => void
+      onTool: (cb: (payload: { subagentId: string; parentSessionId?: number | null; childSessionId?: number | null; tool: any }) => void) => () => void
+      onProgress: (cb: (payload: { subagentId: string; parentSessionId?: number | null; childSessionId?: number | null; [key: string]: any }) => void) => () => void
     }
     terminal: {
       spawn: (opts?: { cwd?: string; sessionId?: number | string; shell?: string; reuse?: boolean }) => Promise<{ ok: boolean; id?: string; sessionId?: number | string | null; cwd?: string; shell?: string; pid?: number | null; status?: 'running' | 'exited'; exitCode?: number | null; exitSignal?: string | null; startedAt?: number; endedAt?: number | null; bufferBytes?: number; buffer?: string; reused?: boolean; error?: string }>

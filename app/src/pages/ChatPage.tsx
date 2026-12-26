@@ -133,16 +133,24 @@ export default function ChatPage() {
     }
   }, [currentSessionId])
 
+  useEffect(() => {
+    setPanelRunningSubagents(null)
+    setSelectedSubagentId(null)
+  }, [currentSessionId])
+
   const storeRunningSubagents = useMemo(() => {
+    if (currentSessionId == null) return 0
     const activeIds = new Set<string>()
     for (const list of Object.values(subagentsByMessage)) {
       if (!Array.isArray(list)) continue
       for (const item of list) {
-        if (item?.id && (item.status === 'running' || item.status === 'stalled_suspected')) activeIds.add(item.id)
+        if (!item?.id) continue
+        if (item.parentSessionId != null && Number(item.parentSessionId) !== Number(currentSessionId)) continue
+        if (item.status === 'running' || item.status === 'stalled_suspected') activeIds.add(item.id)
       }
     }
     return activeIds.size
-  }, [subagentsByMessage])
+  }, [subagentsByMessage, currentSessionId])
 
   const effectiveRunningSubagents = panelRunningSubagents !== null ? panelRunningSubagents : storeRunningSubagents
 
