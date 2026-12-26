@@ -386,21 +386,28 @@ export function ensurePlanSnapshotListener() {
 // each chat's cards while keeping `store.subagentsByMessage` strictly scoped to
 // `currentSessionId`.
 const _subagentsBySession = new Map<number, Record<number, any[]>>()
+const _deletedSessionIds = new Set<number>()
 
 export function snapshotSessionSubagents(sessionId: number | null | undefined, map: Record<number, any[]>) {
   if (sessionId == null) return
-  _subagentsBySession.set(Number(sessionId), { ...map })
+  const sid = Number(sessionId)
+  if (_deletedSessionIds.has(sid)) return
+  _subagentsBySession.set(sid, { ...map })
 }
 
 export function restoreSessionSubagents(sessionId: number | null | undefined): Record<number, any[]> {
   if (sessionId == null) return {}
-  const cached = _subagentsBySession.get(Number(sessionId))
+  const sid = Number(sessionId)
+  if (_deletedSessionIds.has(sid)) return {}
+  const cached = _subagentsBySession.get(sid)
   return cached ? { ...cached } : {}
 }
 
 export function clearSessionSubagents(sessionId: number | null | undefined) {
   if (sessionId == null) return
-  _subagentsBySession.delete(Number(sessionId))
+  const sid = Number(sessionId)
+  _deletedSessionIds.add(sid)
+  _subagentsBySession.delete(sid)
 }
 
 function mergeSubagentEntryIntoMap(
@@ -417,7 +424,6 @@ function mergeSubagentEntryIntoMap(
   const entry = {
     id: event.id,
     parentSessionId: sessionId ?? (event as any).parentSessionId ?? prev?.parentSessionId ?? null,
-    childSessionId: (event as any).childSessionId ?? prev?.childSessionId ?? null,
     name: event.name || (event.index != null ? `子代理 ${event.index + 1}` : prev?.name || '子代理'),
     task: event.task || prev?.task || '',
     status: event.status || prev?.status || 'running',
@@ -455,9 +461,10 @@ export function ensureSubagentListener() {
   if (_subagentListenerInstalled) return
   _subagentListenerInstalled = true
   window.electronAPI.chat.onSubagentEvent?.(({ messageId, sessionId, event }) => {
-    if (!messageId || !event) return
+    if (!messageId || !event || !event.id) return
     const eventSid = sessionId != null && Number.isFinite(Number(sessionId)) ? Number(sessionId) : null
     if (eventSid != null) {
+      if (_deletedSessionIds.has(eventSid)) return
       const prevCache = _subagentsBySession.get(eventSid) || {}
       _subagentsBySession.set(eventSid, mergeSubagentEntryIntoMap(prevCache, messageId, eventSid, event))
     }
@@ -467,7 +474,9 @@ export function ensureSubagentListener() {
         : s.messages.some((m) => m.id === messageId)
       if (!belongsToCurrent) return s
       const nextMap = mergeSubagentEntryIntoMap(s.subagentsByMessage, messageId, eventSid ?? s.currentSessionId, event)
-      if (s.currentSessionId != null) _subagentsBySession.set(Number(s.currentSessionId), nextMap)
+      if (s.currentSessionId != null && !_deletedSessionIds.has(Number(s.currentSessionId))) {
+        _subagentsBySession.set(Number(s.currentSessionId), nextMap)
+      }
       return { subagentsByMessage: nextMap }
     })
   })

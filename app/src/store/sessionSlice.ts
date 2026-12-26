@@ -294,6 +294,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         toolCallsByMessage: cleanMap(s.toolCallsByMessage),
         planStepsByMessage: cleanMap(s.planStepsByMessage),
         todosByMessage: cleanMap(s.todosByMessage),
+        subagentsByMessage: currentSessionId === id ? {} : cleanMap(s.subagentsByMessage),
         thinkingBlocksByMessage: cleanMap(s.thinkingBlocksByMessage),
         statusLinesByMessage: cleanMap(s.statusLinesByMessage),
         fileSummariesByMessage: cleanMap(s.fileSummariesByMessage || {}),
@@ -301,6 +302,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         ...(currentSessionId === id ? { currentSessionId: null, messages: [] } : {}),
       }
     })
+    clearSessionSubagents(id)
     if (currentSessionId === id) {
       await get().loadWorkspaceSoul(null)
     }

@@ -561,9 +561,9 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
             }
             emitRenderer('agent:subagent-progress', {
               subagentId,
+              ...evt,
               parentSessionId: record.parentSessionId ?? null,
               childSessionId: record.childSessionId ?? null,
-              ...evt,
             })
           },
         })
