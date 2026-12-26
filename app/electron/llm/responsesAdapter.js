@@ -134,7 +134,10 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
   const onThinking = typeof options?.onThinkingDelta === 'function' ? options.onThinkingDelta : null
   const { idleTimeoutMs: _itm, maxTimeoutMs: _mtm, onThinkingDelta: _otd, onUsage: _ou, ...bodyOpts } = options || {}
   const gen = (async function* () {
+    // Supports standalone callers (SDK/gateway) as well as callers that already wrap signal.
     const idle = createIdleTimeout(signal, { idleMs: options?.idleTimeoutMs, maxMs: options?.maxTimeoutMs })
+    let reader = null
+    let streamDone = false
     try {
       const res = await fetch(`${baseUrl(provider)}/responses`, {
         method: 'POST',
@@ -153,13 +156,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
       }
       idle.touch()
 
-      const reader = res.body.getReader()
+      reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
-      let _thinkingText = ''
       while (true) {
         const { done, value } = await reader.read()
-        if (done) break
+        if (done) { streamDone = true; break }
         idle.touch()
         buffer += decoder.decode(value, { stream: true })
         const lines = buffer.split('\n')
@@ -174,8 +176,7 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
             gen.usage = u
             try { options?.onUsage?.(u) } catch {}
           } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && evt.delta != null) {
-            _thinkingText += evt.delta
-            try { onThinking?.(_thinkingText) } catch {}
+            try { onThinking?.(evt.delta) } catch {}
           } else if (evt.type === 'response.failed') {
             const msg = evt.response?.error?.message || 'Responses API request failed'
             const err = new Error(msg)
@@ -185,6 +186,10 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
         }
       }
     } finally {
+      if (reader) {
+        if (!streamDone) { try { reader.cancel().catch(() => {}) } catch {} }
+        try { reader.releaseLock() } catch {}
+      }
       idle.cleanup()
     }
   })()

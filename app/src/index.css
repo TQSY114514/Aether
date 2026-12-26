@@ -656,18 +656,20 @@ button[style*="var(--accent)"],
   transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, background-color 0.14s ease;
 }
 
-button[style*="var(--accent)"]:active,
-.bg-\[var\(--accent\)\]:active {
-  transform: scale(0.98);
+@media (prefers-reduced-motion: no-preference) {
+  button[style*="var(--accent)"]:active,
+  .bg-\[var\(--accent\)\]:active {
+    transform: scale(0.98);
+  }
+
+  button.border:active {
+    transform: scale(0.985);
+  }
 }
 
 button.border,
 select.border {
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
-
-button.border:active {
-  transform: scale(0.985);
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 /* Chat Input Focus Ring */

@@ -304,6 +304,9 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
     const raw = ctx && ctx.db && typeof ctx.db.getSetting === 'function' ? Number(ctx.db.getSetting('agent_tool_timeout_ms')) : 0
     if (Number.isFinite(raw) && raw >= 5000 && raw <= 600000) configuredTimeout = raw
   } catch {}
+  if (Number.isFinite(tool?.timeoutMs) && tool.timeoutMs > configuredTimeout) {
+    configuredTimeout = Math.min(tool.timeoutMs, 600000)
+  }
   let lastResult
   for (let attempt = 0; attempt <= TOOL_RETRY_MAX; attempt++) {
     if (signal?.aborted) return { error: 'aborted' }

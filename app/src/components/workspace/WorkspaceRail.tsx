@@ -61,7 +61,7 @@ function tr(key: string, fallback: string): string {
 const TAB_ORDER: WorkspaceTab[] = ['overview', 'changes', 'agents', 'files', 'preview', 'terminal']
 
 const HEADER_BTN =
-  'h-6 w-6 inline-flex items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0'
+  'h-6 w-6 inline-flex items-center justify-center rounded-[6px] border border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-[background-color,border-color,color,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none cursor-pointer shrink-0'
 
 export default function WorkspaceRail({
   open, activeTab, width, wideMode, onTabChange, onWidthChange, onToggleWideMode,
@@ -252,7 +252,7 @@ export default function WorkspaceRail({
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
           className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${
-            dragging ? 'transition-none' : 'transition-[width] duration-[180ms] ease-[var(--ease-drawer)] motion-reduce:transition-none'
+            dragging ? 'transition-none' : 'transition-[width] duration-[var(--dur-panel)] ease-[var(--ease-drawer)] motion-reduce:transition-none'
           }`}
           style={{ width: clampedWidth, maxWidth: 'calc(100vw - 320px)' }}
         >
@@ -393,7 +393,7 @@ export default function WorkspaceRail({
               tabIndex={selected || (!open && idx === 0) ? 0 : -1}
               onClick={() => handleActivityClick(tab.id)}
               onKeyDown={(e) => handleTabKeyDown(e, idx)}
-              className={`relative w-7 h-7 inline-flex items-center justify-center rounded-[6px] border cursor-pointer transition-[background-color,border-color,color,transform,opacity] duration-[140ms] ease-[var(--ease-out)] motion-reduce:transition-none active:scale-[0.94] active:opacity-80 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
+              className={`relative w-7 h-7 inline-flex items-center justify-center rounded-[6px] border cursor-pointer transition-[background-color,border-color,color,transform,opacity] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none active:scale-[0.94] active:opacity-80 motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
                 selected
                   ? 'bg-[var(--bg-primary)] border-[var(--accent)] text-[var(--accent)]'
                   : 'bg-transparent border-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]'

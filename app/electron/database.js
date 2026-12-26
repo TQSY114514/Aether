@@ -571,8 +571,16 @@ function initDatabase() {
   const existingKeys = db.prepare("SELECT key FROM settings").pluck().all();
   if (!existingKeys.includes("fallback_timeout_ms"))
     db.prepare(
-      "INSERT INTO settings (key, value) VALUES ('fallback_timeout_ms', '30000')",
+      "INSERT INTO settings (key, value) VALUES ('fallback_timeout_ms', '120000')",
     ).run();
+  if (!existingKeys.includes("timeout_default_migrated_v2")) {
+    db.prepare(
+      "UPDATE settings SET value = '120000' WHERE key = 'fallback_timeout_ms' AND value = '30000'",
+    ).run();
+    db.prepare(
+      "INSERT OR REPLACE INTO settings (key, value) VALUES ('timeout_default_migrated_v2', '1')",
+    ).run();
+  }
   if (!existingKeys.includes("theme"))
     db.prepare(
       "INSERT INTO settings (key, value) VALUES ('theme', 'light')",

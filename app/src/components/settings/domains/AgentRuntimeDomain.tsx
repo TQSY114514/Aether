@@ -55,7 +55,7 @@ export default function AgentRuntimeDomain() {
           </h2>
         </div>
         <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)' }}>
-          {t('settings.agent.session_budget_desc', '设定单次流式空闲超时（收到任意思考或文本分片自动重置）与单会话费用上限（USD）')}
+          {t('settings.agent.session_budget_desc')}
         </p>
         <div className="space-y-4">
           <div>
@@ -71,13 +71,13 @@ export default function AgentRuntimeDomain() {
                   min="5000"
                   max="600000"
                   step="5000"
-                  className="w-24 px-2 py-1 text-xs rounded-[6px] border outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] bg-[var(--bg-primary)] text-right font-mono tabular-nums transition-colors motion-reduce:transition-none"
+                  className="w-24 px-2 py-1 text-xs rounded-[6px] border outline-none hover:border-[var(--text-muted)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed bg-[var(--bg-primary)] text-right font-mono tabular-nums transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                 />
                 <button
                   type="button"
                   onClick={handleSaveTimeout}
-                  className="flex items-center gap-1 px-3 py-1 text-xs rounded-[6px] font-medium text-[var(--accent-fg)] hover:opacity-90 active:scale-[0.97] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--content-bg)] disabled:opacity-45 disabled:cursor-not-allowed transition-[opacity,transform] duration-150 cursor-pointer"
+                  className="flex items-center gap-1 px-3 py-1 text-xs rounded-[6px] font-medium text-[var(--accent-fg)] hover:opacity-90 active:scale-[0.97] motion-reduce:scale-100 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--content-bg)] disabled:opacity-45 disabled:cursor-not-allowed transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none cursor-pointer"
                   style={{ backgroundColor: 'var(--accent)' }}
                 >
                   {savedTimeout ? <Check size={12} /> : <Save size={12} />}
@@ -102,13 +102,13 @@ export default function AgentRuntimeDomain() {
                   type="number"
                   min="0"
                   step="0.01"
-                  className="w-24 px-2 py-1 text-xs rounded-[6px] border outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] bg-[var(--bg-primary)] text-right font-mono tabular-nums transition-colors motion-reduce:transition-none"
+                  className="w-24 px-2 py-1 text-xs rounded-[6px] border outline-none hover:border-[var(--text-muted)] focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed bg-[var(--bg-primary)] text-right font-mono tabular-nums transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
                 />
                 <button
                   type="button"
                   onClick={handleSaveBudget}
-                  className="flex items-center gap-1 px-3 py-1 text-xs rounded-[6px] font-medium text-[var(--accent-fg)] hover:opacity-90 active:scale-[0.97] motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--content-bg)] disabled:opacity-45 disabled:cursor-not-allowed transition-[opacity,transform] duration-150 cursor-pointer"
+                  className="flex items-center gap-1 px-3 py-1 text-xs rounded-[6px] font-medium text-[var(--accent-fg)] hover:opacity-90 active:scale-[0.97] motion-reduce:scale-100 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 focus-visible:ring-offset-[var(--content-bg)] disabled:opacity-45 disabled:cursor-not-allowed transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none cursor-pointer"
                   style={{ backgroundColor: 'var(--accent)' }}
                 >
                   {savedBudget ? <Check size={12} /> : <Save size={12} />}

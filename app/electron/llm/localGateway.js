@@ -176,33 +176,44 @@ function start(db, port = DEFAULT_PORT) {
           res.end(JSON.stringify({ error: { message: 'invalid JSON body', type: 'invalid_request_error', code: 400 } }))
           return
         }
+        const reqAbort = new AbortController()
+        const onClientClose = () => { if (!res.writableEnded) reqAbort.abort() }
+        res.on('close', onClientClose)
         try {
           const openaiHandler = require('./openaiChatHandler')
           const providerAdapter = require('./providerAdapter')
           const out = await openaiHandler.handleChatCompletions({
             db: _db,
             body: parsed,
+            signal: reqAbort.signal,
             completeChatMessage: (args) => providerAdapter.completeChatMessage(args),
             streamChat: (args) => providerAdapter.streamChat(args),
           })
+          if (reqAbort.signal.aborted) return
           if (out.status !== 200) { res.writeHead(out.status); res.end(JSON.stringify(out.json)); return }
           if (out.stream) {
             res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-            for await (const line of out.stream) res.write(line + '\n\n')
-            res.end()
+            for await (const line of out.stream) {
+              if (reqAbort.signal.aborted || res.destroyed) break
+              res.write(line + '\n\n')
+            }
+            if (!res.writableEnded && !res.destroyed) res.end()
             return
           }
           res.writeHead(200)
           res.end(JSON.stringify(out.json))
         } catch (e) {
+          if (reqAbort.signal.aborted || res.destroyed) return
           // 不向客户端暴露内部错误细节（CodeQL js/stack-trace-exposure）：
           // 异常消息可能携带内部路径/模块信息，回环 + token 鉴权下攻击面小，
           // 但 127.0.0.1 上的恶意网页/进程仍可读取——统一返回通用文案，
           // 详细错误只进服务端日志。
           const detail = e && e.stack ? e.stack : (e && e.message ? e.message : String(e))
           try { console.error(`[localGateway] /v1/chat/completions failed: ${detail}`) } catch {}
-          res.writeHead(500)
-          res.end(JSON.stringify({ error: { message: 'Internal server error', type: 'internal_error', code: 500 } }))
+          if (!res.headersSent) res.writeHead(500)
+          if (!res.writableEnded) res.end(JSON.stringify({ error: { message: 'Internal server error', type: 'internal_error', code: 500 } }))
+        } finally {
+          res.removeListener('close', onClientClose)
         }
       })
       return

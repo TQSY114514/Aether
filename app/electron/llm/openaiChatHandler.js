@@ -88,18 +88,22 @@ function chunk(id, created, model, delta, finish_reason) {
  * SSE generator for stream=true. Yields framing lines (no trailing newlines):
  * role-first chunk → one content chunk per delta → finish_reason chunk → [DONE].
  */
-async function* streamOpenAICompletions({ provider, model, parsed, streamChat }) {
+async function* streamOpenAICompletions({ provider, model, parsed, streamChat, signal }) {
   const name = model.model_name
   const id = `chatcmpl-${crypto.randomBytes(12).toString('hex')}`
   const created = Math.floor(Date.now() / 1000)
-  const idle = createIdleTimeout(null, { idleMs: DEFAULT_TIMEOUT_MS })
+  const idle = createIdleTimeout(signal || null, { idleMs: DEFAULT_TIMEOUT_MS })
   let roleSent = false
   try {
     for await (const delta of streamChat({
       provider, model,
       messages: parsed.messages,
       signal: idle.signal,
-      options: { temperature: parsed.temperature, max_tokens: parsed.max_tokens },
+      options: {
+        temperature: parsed.temperature,
+        max_tokens: parsed.max_tokens,
+        onThinkingDelta: (chunkText) => { if (chunkText) idle.touch() },
+      },
     })) {
       idle.touch()
       if (!roleSent) {
@@ -123,9 +127,10 @@ async function* streamOpenAICompletions({ provider, model, parsed, streamChat })
  * @param {object} deps.body
  * @param {(args) => Promise<{ content?: string, usage?: object }>} deps.completeChatMessage
  * @param {(args) => AsyncIterable<string>} [deps.streamChat]
+ * @param {AbortSignal} [deps.signal]
  * @returns {Promise<{ status: number, json?: object } | { status: 200, stream: AsyncGenerator<string> }>}
  */
-async function handleChatCompletions({ db, body, completeChatMessage, streamChat }) {
+async function handleChatCompletions({ db, body, completeChatMessage, streamChat, signal }) {
   try {
     const parsed = parseChatCompletionsBody(body)
     const resolved = resolveChatModel(db, parsed.model)
@@ -134,10 +139,15 @@ async function handleChatCompletions({ db, body, completeChatMessage, streamChat
 
     if (parsed.stream) {
       if (!streamChat) throw new HttpError(400, 'streaming is not supported by the current provider setup', 'unsupported')
-      return { status: 200, stream: streamOpenAICompletions({ provider, model, parsed, streamChat }) }
+      return { status: 200, stream: streamOpenAICompletions({ provider, model, parsed, streamChat, signal }) }
     }
 
     const controller = new AbortController()
+    const onParentAbort = () => controller.abort(signal?.reason)
+    if (signal) {
+      if (signal.aborted) controller.abort(signal.reason)
+      else signal.addEventListener('abort', onParentAbort, { once: true })
+    }
     const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
     let reply
     try {
@@ -147,6 +157,7 @@ async function handleChatCompletions({ db, body, completeChatMessage, streamChat
       })
     } finally {
       clearTimeout(timer)
+      if (signal) { try { signal.removeEventListener('abort', onParentAbort) } catch {} }
     }
     const content = reply && typeof reply === 'object' ? (reply.content || '') : String(reply || '')
     const usage = reply && reply.usage ? reply.usage : null

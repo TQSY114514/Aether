@@ -567,6 +567,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
     }
 
     const timeoutMs = parseInt(_s['fallback_timeout_ms'] ?? String(DEFAULT_FALLBACK_TIMEOUT_MS), 10)
+    const effectiveIdleMs = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_STREAM_IDLE_TIMEOUT_MS
     let lastError = null
 
     // Phase 1: Unconstrained CWD execution - do not lock session into sandbox workspace root
@@ -709,7 +710,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
           const runIdx = runCount++
           return runToolLoop({
             provider, model, messages: toolMessages, signal: controller.signal,
-            options: mergedOpts,
+            options: { ...mergedOpts, idleTimeoutMs: effectiveIdleMs },
             agentMode: agentMode || 'act',
             maxIterations: parseInt(_s['agent_max_iterations'] ?? '100', 10),
             sessionId, messageId: msgId, db,
@@ -970,10 +971,6 @@ ipcMain.handle('chat:complete', handleChatComplete)
 
       const controller = new AbortController()
       abortControllers.set(msgId, controller)
-      // Respect user-raised timeouts; treat unset/legacy 30s default as 120s idle timeout.
-      const effectiveIdleMs = Number.isFinite(timeoutMs) && timeoutMs > 30000
-        ? timeoutMs
-        : DEFAULT_STREAM_IDLE_TIMEOUT_MS
       const idle = createIdleTimeout(controller.signal, { idleMs: effectiveIdleMs })
 
       // Declared outside the try so the abort/error catch can preserve whatever
@@ -1134,6 +1131,8 @@ ipcMain.handle('chat:complete', handleChatComplete)
           streamThinkingDurationMs += durationMs
           try { getWebContents()?.send('chat:thinking-end', { messageId: msgId, sessionId, durationMs }) } catch {}
         }
+        const timeoutCode = err?.code || idle.signal.reason?.code || ''
+        const isMaxTimeout = timeoutCode === 'STREAM_MAX_TIMEOUT'
         const isIdleTimeout = err?.name === 'TimeoutError' || idle.signal.reason?.name === 'TimeoutError'
         if (err.name === 'AbortError' && !isIdleTimeout) {
           // Preserve accumulated content so the user sees what was produced before stop.
@@ -1148,9 +1147,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
           getWebContents()?.send('chat:stream-chunk', { messageId: msgId, delta: '', done: true, sessionId })
           return { messageId: msgId, aborted: true }
         }
-        lastError = isIdleTimeout
-          ? `流式响应空闲超时（${Math.round(effectiveIdleMs / 1000)}s 未收到新分片）— 若使用推理模型请重试或在设置中调大空闲超时`
-          : (err.message || String(err))
+        lastError = isMaxTimeout
+          ? `Stream reached max duration cap (${err.message || idle.signal.reason?.message || '30m'}) — please split the task or retry.`
+          : isIdleTimeout
+            ? `Stream idle timeout (${Math.round(effectiveIdleMs / 1000)}s without new chunks) — retry or increase Stream idle timeout in Settings.`
+            : (err.message || String(err))
         db.updateMessage(msgId, {
           content: fullContent,
           status: 'error',
