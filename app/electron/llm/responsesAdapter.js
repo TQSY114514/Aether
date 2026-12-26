@@ -159,7 +159,7 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
       })
       if (!res.ok) {
         const errBody = await res.text().catch(() => '')
-        const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`)
+        const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 600)}`)
         err.status = res.status
         if (err.status === 429 && provider.id != null) {
           try { _credentialPool.markCooldownForProvider(provider.id) } catch {}
@@ -219,7 +219,7 @@ async function completeChat({ provider, model, messages, signal, options = {} })
   })
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
-    const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`)
+    const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 600)}`)
     err.status = res.status
     throw err
   }
@@ -238,7 +238,7 @@ async function completeChatMessage({ provider, model, messages, signal, options 
   })
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
-    const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 200)}`)
+    const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 600)}`)
     err.status = res.status
     throw err
   }

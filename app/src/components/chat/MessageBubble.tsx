@@ -14,6 +14,7 @@ import SubagentDeck from './SubagentDeck'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import MessageImageGrid from './MessageImageGrid'
 import UserAttachmentCards from './UserAttachmentCards'
+import MessageErrorCard from './MessageErrorCard'
 
 function escapeRegex(s: string) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') }
 
@@ -467,8 +468,8 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
                                       setRemovedHitIds((prev) => new Set([...prev, hit.id]))
                                       useStore.getState().triggerToast('已移除该条记忆', 'info')
                                     }}
-                                    className="flex items-center gap-0.5 px-1 py-0.5 rounded border hover:bg-red-500/10 text-red-500 transition-colors cursor-pointer"
-                                    style={{ borderColor: 'var(--border)' }}
+                                    className="flex items-center gap-0.5 px-1 py-0.5 rounded border hover:bg-[var(--bg-primary)] transition-colors motion-reduce:transition-none cursor-pointer"
+                                    style={{ borderColor: 'color-mix(in srgb, var(--error) 30%, var(--border))', color: 'var(--error)' }}
                                     title="移除记忆"
                                   >
                                     <X size={10} />
@@ -501,9 +502,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
             ref={assistantBodyRef}
             onClick={onBubbleClick}
             onKeyDown={(e) => handleMarkdownContainerKeyDown(e, assistantBodyRef.current, openLightbox, imageList)}
-            className={`w-full text-[13.5px] leading-[1.7] tracking-[-0.005em] break-words relative ${
-              isError ? 'p-3.5 rounded-lg bg-red-50/50 dark:bg-red-950/20 border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-400' : ''
-            }`}
+            className="w-full text-[13.5px] leading-[1.7] tracking-[-0.005em] break-words relative"
           >
             {(thinkingBlocks || (toolCalls && toolCalls.length > 0) || (planSteps && planSteps.length > 0) || Boolean(todos && todos.length > 0) || Boolean(statusLines && statusLines.length > 0)) && (
               <AgentTimeline
@@ -548,10 +547,11 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
               </span>
             )}
             {isError && message.error_message && (
-              <details className="mt-2 text-xs text-red-400">
-                <summary className="cursor-pointer">{t('chat.error.detail')}</summary>
-                <pre className="mt-1 whitespace-pre-wrap font-mono text-[11px]">{message.error_message}</pre>
-              </details>
+              <MessageErrorCard
+                errorMessage={message.error_message}
+                showRetry={!isStreaming}
+                onRetry={() => regenerate(message.id)}
+              />
             )}
           </div>
 
@@ -577,14 +577,14 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
               </div>
             ) : <div />}
 
-            <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 ml-auto">
+            <div className="flex items-center gap-1 opacity-0 translate-y-0.5 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none motion-reduce:transform-none ml-auto">
               <button
                 onClick={handleCopy}
                 className="p-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--border)]/50 icon-btn-silky focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                 title={t('chat.copy')}
                 aria-label={t('chat.copy')}
               >
-                {copied ? <Check size={12} className="animate-scale-pop" style={{ color: 'var(--success)' }} /> : <Copy size={12} />}
+                {copied ? <Check size={12} className="animate-scale-pop motion-reduce:animate-none" style={{ color: 'var(--success)' }} /> : <Copy size={12} />}
               </button>
               <button
                 onClick={handleCopyPlain}
@@ -592,7 +592,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
                 title={t('chat.copy_plain', '复制纯文本')}
                 aria-label={t('chat.copy_plain', '复制纯文本')}
               >
-                {copiedPlain ? <Check size={12} className="animate-scale-pop" style={{ color: 'var(--success)' }} /> : <FileText size={12} />}
+                {copiedPlain ? <Check size={12} className="animate-scale-pop motion-reduce:animate-none" style={{ color: 'var(--success)' }} /> : <FileText size={12} />}
               </button>
               <button
                 onClick={handleQuote}
@@ -621,7 +621,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
               />
               {isError && !isStreaming && (
                 <button
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] transition-opacity transition-transform press-scale hover:opacity-90 shadow-sm focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] transition-[opacity,transform] duration-[var(--dur-fast)] ease-[var(--ease-out)] press-scale motion-reduce:transition-none motion-reduce:transform-none hover:opacity-90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
                   style={{ backgroundColor: 'var(--error)', color: 'var(--error-fg)' }}
                   title={t('chat.retry')}
                   aria-label={t('chat.retry')}

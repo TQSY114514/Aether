@@ -922,24 +922,68 @@ Reply in this format:
 
     let msg
     let hasStreamedThinking = false
+    const MAX_TRANSIENT_RETRIES = 2
     try {
-      try { onThinkingStart?.() } catch {}
-      msg = await completeChatMessage({
-        provider: activeProvider,
-        model: activeModel,
-        messages: convo,
-        signal,
-        options: {
-          ...opts,
-          onThinkingDelta: (delta) => {
-            if (delta) hasStreamedThinking = true
-            try { onThinkingDelta?.(delta) } catch {}
-          },
-          onStreamDelta: (delta) => {
-            try { onStreamDelta?.(delta) } catch {}
-          },
-        },
-      })
+      for (let attempt = 0; ; attempt++) {
+        let sawVisibleOutput = false
+        try {
+          if (attempt === 0) {
+            try { onThinkingStart?.() } catch {}
+          }
+          msg = await completeChatMessage({
+            provider: activeProvider,
+            model: activeModel,
+            messages: convo,
+            signal,
+            options: {
+              ...opts,
+              onThinkingDelta: (delta) => {
+                if (delta) hasStreamedThinking = true
+                try { onThinkingDelta?.(delta) } catch {}
+              },
+              onStreamDelta: (delta) => {
+                if (delta) sawVisibleOutput = true
+                try { onStreamDelta?.(delta) } catch {}
+              },
+            },
+          })
+          break
+        } catch (attemptErr) {
+          const isAbort = Boolean(signal?.aborted) || attemptErr?.name === 'AbortError'
+          const errMsg = String(attemptErr?.message || '')
+          const status = Number(attemptErr?.status || 0)
+          const isTransient =
+            !isAbort &&
+            !sawVisibleOutput &&
+            attempt < MAX_TRANSIENT_RETRIES &&
+            (status === 429 ||
+              status === 500 ||
+              status === 502 ||
+              status === 503 ||
+              status === 504 ||
+              /no available channel|get_channel_fail|overloaded|bad gateway|service unavailable/i.test(errMsg))
+          if (!isTransient) throw attemptErr
+          const delayMs = attempt === 0 ? 1000 : 2500
+          const codeLabel = status ? `HTTP ${status}` : 'upstream'
+          try { onStatus?.({ kind: 'transient_retry', text: `上游临时异常 (${codeLabel})，正在重试 (${attempt + 1}/${MAX_TRANSIENT_RETRIES})...` }) } catch {}
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => {
+              if (signal) signal.removeEventListener('abort', onAbort)
+              resolve()
+            }, delayMs)
+            const onAbort = () => {
+              clearTimeout(timer)
+              const ae = new Error('Aborted')
+              ae.name = 'AbortError'
+              reject(ae)
+            }
+            if (signal) {
+              if (signal.aborted) { onAbort(); return }
+              signal.addEventListener('abort', onAbort, { once: true })
+            }
+          })
+        }
+      }
       // Only emit accumulated msg.reasoning as fallback when no streaming deltas were received
       // Must be emitted BEFORE onThinkingEnd so the renderer ordering is preserved
       if (msg?.reasoning && !hasStreamedThinking) {
