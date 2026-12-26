@@ -86,7 +86,7 @@
     "electron/featureFlags.js",
     "electron/worktreeManager.js",
     "electron/skills/",
-    "skills/",
+    "skills/ui-design/",
     "package.json",
     "scripts/gen-third-party-notices.mjs",
     "README.md",

@@ -128,7 +128,7 @@ export function buildTraceWaterfallRows(cards: NormalizedToolCard[]): TraceWater
       rawWidth = hasMeasuredLatency ? (durationMs / span) * 100 : 0
     } else {
       rawOffset = totalDurationMs > 0 ? (cursor / denominator) * 100 : (i / denominator) * 100
-      rawWidth = totalDurationMs > 0 ? (durationMs / denominator) * 100 : (100 / denominator)
+      rawWidth = totalDurationMs > 0 ? (durationMs / denominator) * 100 : MIN_BAR_WIDTH_PCT
       cursor += durationMs
     }
 

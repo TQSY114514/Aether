@@ -105,6 +105,10 @@ describe('buildTraceWaterfallRows', () => {
     expect(fastRes.rows[1].widthPct).toBeGreaterThanOrEqual(6)
     expect(fastRes.rows[1].offsetPct + fastRes.rows[1].widthPct).toBeLessThanOrEqual(100)
 
+    const singleZero = buildTraceWaterfallRows([makeCard({ id: 'only', latencyMs: 0 })])
+    expect(singleZero.rows[0].durationLabel).toBe('0ms')
+    expect(singleZero.rows[0].widthPct).toBe(6)
+
     const manyZero = Array.from({ length: 20 }, (_, i) => makeCard({ id: `z-${i}`, latencyMs: 0 }))
     const zeroRes = buildTraceWaterfallRows(manyZero)
     for (const row of zeroRes.rows) {

@@ -135,8 +135,8 @@ export function OverviewQuickActions({
         </span>
         {changesCount > 0 ? (
           <span className="flex items-center gap-1.5 font-mono text-[10.5px] tabular-nums shrink-0">
-            {totalAdded > 0 && <span className="@[360px]/rail:hidden @[440px]/rail:inline" style={{ color: 'var(--success)' }}>+{totalAdded}</span>}
-            {totalRemoved > 0 && <span className="@[360px]/rail:hidden @[440px]/rail:inline" style={{ color: 'var(--error)' }}>-{totalRemoved}</span>}
+            {totalAdded > 0 && <span className="@[360px]/rail:sr-only @[440px]/rail:not-sr-only" style={{ color: 'var(--success)' }}>+{totalAdded}</span>}
+            {totalRemoved > 0 && <span className="@[360px]/rail:sr-only @[440px]/rail:not-sr-only" style={{ color: 'var(--error)' }}>-{totalRemoved}</span>}
             <span className={COUNT_BADGE}>{changesCount}</span>
           </span>
         ) : hasRepo && isClean ? (
