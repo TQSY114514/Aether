@@ -5,31 +5,39 @@
 }
 
 :root {
-  --bg-primary: #FFFFFF;
-  --content-bg: #FFFFFF;
-  --bg-secondary: #F4F4F5;
-  --border: #E4E4E7;
-  --text-primary: #09090B;
-  --text-secondary: #71717A;
-  --text-muted: #A1A1AA;
-  --accent: #18181B;
-  --accent-hover: #27272A;
-  --error: #DC2626;
+  --bg-primary: #F6F2E9;
+  --content-bg: #F6F2E9;
+  --bg-secondary: #EFEAE0;
+  --elevated-bg: #FAF7F1;
+  --border: #D8D0C3;
+  --text-primary: #1F1C18;
+  --text-secondary: #595047;
+  --text-muted: #83786C;
+  --accent: #8B572A;
+  --accent-hover: #72451F;
+  --accent-fg: #FAF7F1;
+  --error: #9E332B;
   --error-fg: #FFFFFF;
-  --success: #16A34A;
-  --warning: #D97706;
-  --image-overlay-bg: rgba(0, 0, 0, 0.65);
-  --image-overlay-text: #FFFFFF;
+  --success: #3B6E4C;
+  --warning: #A86A1E;
+  --code-bg: #EAE4D8;
+  --code-fg: #1F1C18;
+  --code-border: #D2C8B8;
+  --code-head-bg: #E3DBCD;
+  --code-muted: #6A5F53;
+  --image-overlay-bg: rgba(20, 19, 17, 0.72);
+  --image-overlay-text: #FAF7F1;
   --sidebar-width: 250px;
   --radius-xs: 3px;
   --radius-sm: 5px;
-  --radius-md: 8px;
+  --radius-md: 6px;
   --radius-lg: 10px;
   --radius-xl: 12px;
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.04);
-  --shadow-card: 0 1px 3px rgba(0,0,0,0.05);
-  --shadow-md: 0 4px 12px rgba(0,0,0,0.06);
-  --shadow-lg: 0 8px 24px rgba(0,0,0,0.08);
+  --shadow-sm: 0 1px 0 rgba(31,28,24,0.04);
+  --shadow-card: 0 1px 0 rgba(31,28,24,0.06);
+  --shadow-md: 0 4px 12px rgba(31,28,24,0.08);
+  --shadow-lg: 0 8px 24px rgba(31,28,24,0.12);
+  --heading-font: Georgia, "Noto Serif SC", "Songti SC", serif;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Inter', 'SF Pro Display', 'HarmonyOS Sans SC', 'PingFang SC', sans-serif;
   --font-mono: 'JetBrains Mono', 'Cascadia Code', 'Fira Code', 'Consolas', monospace;
   --duration-fast: 120ms;
@@ -79,21 +87,21 @@ body {
    A header bar with the language label + a copy button sits above the code;
    the button text swaps to "已复制" briefly (driven by MessageBubble's click
    delegate). Colors use theme vars so they adapt to light/dark/glass/etc. */
-/* Code blocks with syntax highlighting — refined neutral charcoal surface */
-pre.code-block { margin: 0.75em 0; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: #161619; }
-pre.code-block .code-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.08); }
-pre.code-block .code-lang { font-size: 10.5px; font-weight: 500; font-family: "JetBrains Mono", Consolas, monospace; color: #a1a1aa; text-transform: lowercase; letter-spacing: 0.03em; }
-pre.code-block .code-copy { font-size: 10.5px; font-weight: 500; padding: 2px 8px; border-radius: 4px; color: #d4d4d8; cursor: pointer; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1); transition: background-color .15s, color .15s, border-color .15s; }
-pre.code-block .code-copy:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.22); color: #ffffff; }
-pre.code-block .code-copy.copied { color: #4ade80; }
-pre.code-block .code-fold { font-size: 11px; padding: 2px 6px; border-radius: 4px; color: #a1a1aa; cursor: pointer; background: transparent; border: 1px solid transparent; margin-right: auto; transition: background-color .15s, color .15s; }
-pre.code-block .code-fold:hover { background: rgba(255,255,255,0.08); color: #f4f4f5; }
+/* Code blocks with syntax highlighting — theme-adaptive surfaces */
+pre.code-block { margin: 0.75em 0; border-radius: 6px; overflow: hidden; border: 1px solid var(--code-border, var(--border)); background: var(--code-bg, var(--bg-secondary)); }
+pre.code-block .code-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: var(--code-head-bg, var(--bg-secondary)); border-bottom: 1px solid var(--code-border, var(--border)); }
+pre.code-block .code-lang { font-size: 10.5px; font-weight: 500; font-family: var(--font-mono); color: var(--code-muted, var(--text-muted)); text-transform: lowercase; letter-spacing: 0.03em; }
+pre.code-block .code-copy { font-size: 10.5px; font-weight: 500; padding: 2px 8px; border-radius: 4px; color: var(--code-fg, var(--text-primary)); cursor: pointer; background: var(--elevated-bg, var(--bg-primary)); border: 1px solid var(--code-border, var(--border)); transition: background-color .15s, color .15s, border-color .15s; }
+pre.code-block .code-copy:hover { border-color: var(--accent); color: var(--accent); }
+pre.code-block .code-copy.copied { color: var(--success); border-color: var(--success); }
+pre.code-block .code-fold { font-size: 11px; padding: 2px 6px; border-radius: 4px; color: var(--code-muted, var(--text-muted)); cursor: pointer; background: transparent; border: 1px solid transparent; margin-right: auto; transition: background-color .15s, color .15s; }
+pre.code-block .code-fold:hover { background: var(--bg-primary); color: var(--code-fg, var(--text-primary)); }
 pre.code-block.collapsed code { display: none; }
-pre.code-block.collapsed .code-fold::after { content: " … " attr(data-lines) " lines"; color: #71717a; font-size: 10px; margin-left: 4px; }
-pre.code-block code { display: block; padding: 12px 14px; font-family: 'JetBrains Mono', 'Consolas', var(--font-sans); font-size: 12.5px; line-height: 1.65; overflow-x: auto; color: #e4e4e7; }
-/* highlight.js token colors work on top of the dark bg */
-pre.code-block code.hljs { background: transparent; padding: 12px 14px; }
-.mc code:not([class*="language-"]) { background: var(--bg-secondary); border: 1px solid color-mix(in srgb, var(--border) 65%, transparent); padding: 1px 5px; border-radius: 4px; font-family: 'JetBrains Mono','Consolas',monospace; font-size: 0.86em; }
+pre.code-block.collapsed .code-fold::after { content: " … " attr(data-lines) " lines"; color: var(--text-muted); font-size: 10px; margin-left: 4px; }
+pre.code-block code { display: block; padding: 12px 14px; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.65; overflow-x: auto; color: var(--code-fg, var(--text-primary)); }
+/* highlight.js inherits theme code surface */
+pre.code-block code.hljs { background: transparent; padding: 12px 14px; color: var(--code-fg, var(--text-primary)); }
+.mc code:not([class*="language-"]) { background: var(--code-bg, var(--bg-secondary)); color: var(--code-fg, var(--text-primary)); border: 1px solid color-mix(in srgb, var(--border) 75%, transparent); padding: 1px 5px; border-radius: 4px; font-family: var(--font-mono); font-size: 0.86em; }
 
 ::-webkit-scrollbar { width: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -103,41 +111,38 @@ pre.code-block code.hljs { background: transparent; padding: 12px 14px; }
 /* Placeholder color adapts to theme */
 ::placeholder { color: var(--text-muted); opacity: 0.7; }
 
-/* Native select: option list inherits theme background so dark/glass themes
-   don't show a white dropdown popup. The control itself is styled inline. */
+/* Native select: option list inherits theme background */
 select option {
   background-color: var(--content-bg, var(--bg-primary));
   color: var(--text-primary);
 }
 
-/* ── Magic UI animations (zero-dep, CSS-only) ───────────────────────────────
-   BlurFade: mount entrance — fade in + blur out, used on message bubbles
-   and sidebar items so new content arrives gently instead of popping. */
+/* ── Restrained workbench transitions (zero-dep, reduced-motion safe) ────── */
 @keyframes blur-fade-in {
-  from { opacity: 0; filter: blur(6px); transform: translateY(4px); }
-  to   { opacity: 1; filter: blur(0);   transform: translateY(0); }
+  from { opacity: 0; transform: translateY(3px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
-.animate-blur-fade { animation: blur-fade-in 0.4s ease-out both; }
+.animate-blur-fade { animation: blur-fade-in 0.22s var(--ease-desktop) both; }
 
-/* BorderBeam: a traveling light along a box border — used to mark the
-   currently-streaming assistant bubble. Driven by a rotating conic gradient
-   clipped to the border via a mask. */
-@keyframes border-beam-spin { to { transform: rotate(360deg); } }
+/* Active streaming marker: clean static accent border per docs/ui-design.md */
 .border-beam::after {
-  content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px;
-  background: conic-gradient(from var(--beam-angle, 0deg), transparent 0deg, var(--accent) 40deg, transparent 80deg);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor; mask-composite: exclude;
-  animation: border-beam-spin 2.5s linear infinite;
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  border: 1px solid var(--accent);
+  opacity: 0.55;
   pointer-events: none;
 }
 
-/* Shimmer sweep for loading/empty-state text. */
-@keyframes shimmer-x { to { background-position: 200% center; } }
+/* Calm solid-color opacity pulse for loading text (no bg-clip-text gradient) */
+@keyframes quiet-pulse {
+  0%, 100% { opacity: 0.55; }
+  50% { opacity: 1; }
+}
 .shimmer-text {
-  background: linear-gradient(90deg, var(--text-muted) 0%, var(--text-primary) 50%, var(--text-muted) 100%);
-  background-size: 200% auto; -webkit-background-clip: text; background-clip: text; color: transparent;
-  animation: shimmer-x 2s linear infinite;
+  color: var(--text-muted);
+  animation: quiet-pulse 1.6s ease-in-out infinite;
 }
 
 @keyframes aether-dot-pulse {
@@ -162,7 +167,7 @@ select option {
 
 @media (prefers-reduced-motion: reduce) {
   .animate-blur-fade, .border-beam::after, .shimmer-text { animation: none; }
-  .shimmer-text { color: var(--text-muted); -webkit-background-clip: unset; background-clip: unset; }
+  .shimmer-text { opacity: 0.8; }
   .aether-step-dots span { animation: none; opacity: 0.85; }
 }
 

@@ -38,16 +38,22 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <Terminal size={15} className="text-[var(--text-primary)]" />
         </div>
 
-        <h2 className="text-base font-semibold mb-1 tracking-tight" style={{ color: 'var(--text-primary)' }}>
+        <h2
+          className="text-lg font-semibold mb-1 tracking-tight"
+          style={{ color: 'var(--text-primary)', fontFamily: 'var(--heading-font, var(--font-sans))' }}
+        >
           {t('empty.welcome')}
         </h2>
-        <p className="text-xs mb-5 max-w-xs mx-auto" style={{ color: 'var(--text-muted)' }}>
+        <p className="text-xs mb-5 max-w-sm mx-auto leading-relaxed" style={{ color: 'var(--text-muted)' }}>
           {t('empty.subtitle')}
         </p>
 
         {/* Zero-provider notice */}
         {providers.length === 0 && (
-          <div className="mb-5 p-3 rounded-md border flex items-center justify-between gap-3 text-left" style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--bg-secondary)' }}>
+          <div
+            className="mb-5 p-3 rounded-[10px] border flex items-center justify-between gap-3 text-left"
+            style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--elevated-bg, var(--bg-secondary))' }}
+          >
             <div className="min-w-0">
               <div className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>{t('empty.no_provider.title')}</div>
               <div className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>{t('empty.no_provider.desc')}</div>
@@ -55,8 +61,8 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
             <button
               type="button"
               onClick={openModelSettings}
-              className="px-3 py-1.5 text-xs rounded-md font-medium text-white shrink-0 transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-              style={{ backgroundColor: 'var(--accent)' }}
+              className="px-3 py-1.5 text-xs rounded-[6px] font-medium shrink-0 transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               {t('empty.no_provider.action')}
             </button>
@@ -73,8 +79,8 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
               key={item.id}
               type="button"
               onClick={() => startWithRecipe(item.id, item.fallback)}
-              className="px-2.5 py-1 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
+              className="px-2.5 py-1.5 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
             >
               {item.label}
             </button>
@@ -82,8 +88,8 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <button
             type="button"
             onClick={() => setCurrentView('arena')}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
           >
             <FlaskConical size={11} />
             <span>{t('empty.shortcut.arena')}</span>
@@ -91,8 +97,8 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <button
             type="button"
             onClick={openModelSettings}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
           >
             <Server size={11} />
             <span>{t('empty.shortcut.models')}</span>
@@ -100,7 +106,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
         </div>
 
         {/* Keyboard hints */}
-        <div className="flex items-center justify-center gap-2.5 text-[10.5px] opacity-75" style={{ color: 'var(--text-muted)' }}>
+        <div className="flex items-center justify-center gap-2.5 text-[10.5px] font-mono opacity-75" style={{ color: 'var(--text-muted)' }}>
           <span className="flex items-center gap-1"><Keyboard size={11} /> {t('empty.hint.new')}</span>
           <span style={{ opacity: 0.35 }}>·</span>
           <span>{t('empty.hint.newline')}</span>

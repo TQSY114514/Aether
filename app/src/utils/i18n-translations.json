@@ -1891,7 +1891,25 @@
       "workspace.terminal.spawn_failed": "启动终端会话失败。",
       "workspace.terminal.starting": "正在启动 Shell 会话...",
       "workspace.terminal.write_failed": "无法向终端发送输入。"
-    }
+    },
+    "sidebar.nav.label": "工作台导航",
+    "workspace.overview.title": "概览",
+    "workspace.overview.more": "更多操作",
+    "workspace.overview.actions": "快捷入口",
+    "workspace.overview.review": "审查",
+    "workspace.overview.files": "文件",
+    "workspace.overview.terminal": "终端",
+    "workspace.overview.prs": "Pull Request",
+    "workspace.overview.prs_unavailable": "绑定 GitHub 仓库并登录 gh CLI 后可查看 Pull Request。",
+    "workspace.overview.prs_empty": "暂无 Pull Request。",
+    "workspace.overview.pr_url_copied": "已复制 PR 链接",
+    "workspace.overview.subagents": "子智能体",
+    "workspace.overview.more_subagents": "查看全部 {0}",
+    "workspace.overview.artifacts": "产物",
+    "workspace.overview.artifacts_empty": "会话中生成的 HTML、SVG、Mermaid、CSV 与 Markdown 文档会集中出现在这里。",
+    "workspace.overview.more_artifacts": "显示全部 {0}",
+    "workspace.overview.empty": "工作区摘要、Pull Request、子智能体与会话产物将在此展示。",
+    "workspace.overview.no_repo": "无仓库"
   },
   {
     "lang": "es",

@@ -52,7 +52,7 @@ describe('workspaceState rail persistence and layout helpers', () => {
     const initial = createDefaultRailState()
     expect(initial).toEqual({
       open: false,
-      activeTab: 'changes',
+      activeTab: 'overview',
       width: RAIL_DEFAULT_WIDTH,
       wideMode: false,
       previewTarget: null,
@@ -103,7 +103,7 @@ describe('workspaceState rail persistence and layout helpers', () => {
       previewTarget: { kind: 'invalid', title: 'Bad' },
     })
     expect(sanitized.open).toBe(false)
-    expect(sanitized.activeTab).toBe('changes')
+    expect(sanitized.activeTab).toBe('overview')
     expect(sanitized.width).toBe(RAIL_MAX_WIDTH)
     expect(sanitized.previewTarget).toBeNull()
 

@@ -6,7 +6,7 @@
 // Zero React or Electron dependencies so every helper is fast to unit-test.
 // ─────────────────────────────────────────────────────────────────────────────
 
-export type WorkspaceTab = 'changes' | 'agents' | 'files' | 'preview' | 'terminal'
+export type WorkspaceTab = 'overview' | 'changes' | 'agents' | 'files' | 'preview' | 'terminal'
 
 export type PreviewKind = 'html' | 'svg' | 'mermaid' | 'markdown' | 'csv' | 'code' | 'file'
 
@@ -67,7 +67,7 @@ export const RAIL_WIDE_WIDTH = 640
 export const WORKSPACE_RAIL_STORAGE_KEY = 'aether:workspace-rail:v1'
 
 const MAX_PERSISTED_PREVIEW_CHARS = 64 * 1024
-const VALID_TABS = new Set<WorkspaceTab>(['changes', 'agents', 'files', 'preview', 'terminal'])
+const VALID_TABS = new Set<WorkspaceTab>(['overview', 'changes', 'agents', 'files', 'preview', 'terminal'])
 const VALID_KINDS = new Set<PreviewKind>(['html', 'svg', 'mermaid', 'markdown', 'csv', 'code', 'file'])
 
 export function isValidWorkspaceTab(value: unknown): value is WorkspaceTab {
@@ -84,7 +84,7 @@ export function clampRailWidth(width: number): number {
 }
 
 export function createDefaultRailState(): WorkspaceRailState {
-  return { open: false, activeTab: 'changes', width: RAIL_DEFAULT_WIDTH, wideMode: false, previewTarget: null }
+  return { open: false, activeTab: 'overview', width: RAIL_DEFAULT_WIDTH, wideMode: false, previewTarget: null }
 }
 
 function sanitizePreviewTarget(raw: unknown): PreviewTarget | null {

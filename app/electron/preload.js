@@ -59,6 +59,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     stage: (opts) => ipcRenderer.invoke('git:stage', opts),
     unstage: (opts) => ipcRenderer.invoke('git:unstage', opts),
     revert: (opts) => ipcRenderer.invoke('git:revert', opts),
+    prs: (opts) => ipcRenderer.invoke('git:prs', opts),
   },
   model: {
     list: (providerId) => ipcRenderer.invoke('model:list', providerId),

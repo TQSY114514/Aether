@@ -5,8 +5,8 @@ import { useStore } from '@/store'
 import { useUI } from '@/components/ui/feedback'
 import {
   Archive, ArchiveRestore, CheckSquare, ChevronDown, ChevronLeft, ChevronRight,
-  Copy, Download, FileText, FlaskConical, Folder, FolderOpen, Inbox, Loader2, Mail, MailOpen,
-  MessageSquare, PanelLeft, Pin, Plus, Search, Settings, TerminalSquare, Trash2, X,
+  Copy, Download, FileText, Folder, FolderOpen, Inbox, Loader2, Mail, MailOpen,
+  PanelLeft, Pin, Plus, Search, TerminalSquare, Trash2, X,
 } from 'lucide-react'
 import type { Session } from '@/types'
 import { getLang, t } from '@/utils/i18n'
@@ -14,6 +14,7 @@ import { stripChannelMarkers } from '@/utils/markdown'
 import { formatSessionAsMarkdown, downloadMarkdownFile } from '@/utils/exportMarkdown'
 import MascotCompanion from '@/components/mascot/MascotCompanion'
 import SidebarSessionRow from './SidebarSessionRow'
+import SidebarFooterNav from './SidebarFooterNav'
 import {
   buildSidebarRows, clampMenuCoords, clampSidebarWidth, clearSessionUnread, collectNeedsInputIds,
   estimateSidebarRowHeight, extractProjectKey, filterVisibleSessions, markSessionUnread,
@@ -316,7 +317,12 @@ export default function Sidebar() {
       <div className="h-12 flex items-center justify-between px-3 shrink-0 app-drag border-b border-[var(--border)]">
         {sidebarOpen ? (
           <>
-            <span className="pl-1 text-xs font-semibold tracking-tight truncate" style={{ color: 'var(--text-primary)' }}>Aether</span>
+            <span
+              className="pl-1 text-[14px] font-semibold tracking-tight truncate"
+              style={{ color: 'var(--text-primary)', fontFamily: 'var(--heading-font, var(--font-sans))' }}
+            >
+              Aether
+            </span>
             <button type="button" onClick={toggleSidebar} className={ICON_CTRL} title={t('sidebar.nav.collapse')} aria-label={t('sidebar.nav.collapse')}><ChevronLeft size={16} /></button>
           </>
         ) : (
@@ -326,26 +332,13 @@ export default function Sidebar() {
 
       {!sidebarOpen ? (
         <div className="flex-1 flex flex-col items-center py-2 gap-1 app-no-drag w-[44px] tab-fade-in">
-          <button type="button" onClick={() => useStore.getState().newChat()} className={`p-2 rounded-[6px] hover:bg-[var(--border)]/60 text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:scale-[0.95] motion-reduce:transform-none cursor-pointer ${FOCUS_RING}`} title={t('chat.new')} aria-label={t('chat.new')}>
+          <button type="button" onClick={() => useStore.getState().newChat()} className={`p-2 rounded-[6px] hover:bg-[var(--elevated-bg,var(--bg-primary))] text-[var(--text-secondary)] hover:text-[var(--text-primary)] active:opacity-80 cursor-pointer ${FOCUS_RING}`} title={t('chat.new')} aria-label={t('chat.new')}>
             <Plus size={16} />
           </button>
           <div className="w-5 my-1.5 border-t border-[var(--border)]" />
-          <div className="mt-auto flex flex-col items-center gap-1 w-full pb-2">
+          <div className="mt-auto flex flex-col items-center gap-1 w-full">
             <MascotCompanion compact />
-            {([
-              { id: 'chat' as const, icon: MessageSquare, title: t('sidebar.nav.chat') },
-              { id: 'arena' as const, icon: FlaskConical, title: t('sidebar.nav.arena') },
-              { id: 'settings' as const, icon: Settings, title: t('sidebar.nav.settings') },
-            ]).map(({ id, icon: ItemIcon, title }) => {
-              const active = currentView === id || (id === 'chat' && currentView === 'workspace')
-              return (
-                <button key={id} type="button" onClick={() => setCurrentView(id)} title={title} aria-label={title}
-                  className={`relative p-2 rounded-[6px] transition-all duration-200 hover:scale-110 active:scale-95 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING} ${active ? 'text-[var(--accent)] bg-[var(--content-bg)] shadow-xs' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/60 hover:text-[var(--text-primary)]'}`}>
-                  {active && <span className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-[var(--accent)]" />}
-                  <ItemIcon size={16} />
-                </button>
-              )
-            })}
+            <SidebarFooterNav currentView={currentView} compact onSelect={(v) => setCurrentView(v)} />
           </div>
         </div>
       ) : (
@@ -551,11 +544,7 @@ export default function Sidebar() {
           )}
 
           <MascotCompanion />
-          <div className="p-1.5 space-y-0.5 shrink-0 border-t border-[var(--border)]">
-            <NavItem icon={MessageSquare} label={t('sidebar.nav.chat')} active={currentView === 'chat' || currentView === 'workspace'} onClick={() => setCurrentView('chat')} />
-            <NavItem icon={FlaskConical} label={t('sidebar.nav.arena')} active={currentView === 'arena'} onClick={() => setCurrentView('arena')} />
-            <NavItem icon={Settings} label={t('sidebar.nav.settings')} active={currentView === 'settings'} onClick={() => setCurrentView('settings')} />
-          </div>
+          <SidebarFooterNav currentView={currentView} onSelect={(v) => setCurrentView(v)} />
         </div>
       )}
 
@@ -617,19 +606,5 @@ export default function Sidebar() {
         document.body
       )}
     </aside>
-  )
-}
-
-function NavItem({ icon: Icon, label, active, onClick, badge }: { icon: any; label: string; active: boolean; onClick: () => void; badge?: number }) {
-  return (
-    <button type="button" onClick={onClick}
-      className={`group relative w-full flex items-center gap-2.5 px-2.5 py-1.5 text-xs font-medium rounded-[6px] transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none press-scale active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
-        active ? 'bg-[var(--content-bg)] text-[var(--text-primary)] shadow-xs font-semibold' : 'text-[var(--text-secondary)] hover:bg-[var(--border)]/40 hover:text-[var(--text-primary)] hover:translate-x-0.5'
-      }`}>
-      <span className={`absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full bg-[var(--accent)] transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none ${active ? 'opacity-100 scale-y-100' : 'opacity-0 scale-y-50'}`} />
-      <Icon size={15} className={`transition-all duration-200 motion-reduce:transform-none motion-reduce:transition-none group-hover:scale-110 ${active ? 'text-[var(--accent)] scale-105' : 'text-[var(--text-muted)] group-hover:text-[var(--text-primary)]'}`} />
-      <span className="truncate">{label}</span>
-      {badge ? <span className="ms-auto flex items-center gap-0.5 text-[10px] px-1.5 py-0.2 rounded-[4px] tabular-nums bg-[var(--accent)] text-[var(--accent-fg)]"><Loader2 size={8} className="animate-spin motion-reduce:animate-none" />{badge}</span> : null}
-    </button>
   )
 }

@@ -10,6 +10,7 @@
 // with an explanation instead of falling back to anything destructive.
 
 const path = require('path')
+const { execFile } = require('child_process')
 const gitAutoCommit = require('../llm/gitAutoCommit')
 const checkpoints = require('../llm/checkpoints')
 const { getWorkspaceRoot, isAuthorizedWorkspace } = require('../tools/sandbox')
@@ -172,6 +173,61 @@ function registerGitHandlers(ipcMain, db) {
     if (!gitRoot) return { success: false, error: 'not a git repository' }
     const { files, patch, all } = opts || {}
     return gitAutoCommit.revertChanges(gitRoot, { files, patch, all })
+  })
+
+  // Read-only GitHub Pull Requests list for the right-hand Overview panel.
+  // Uses `gh pr list` asynchronously with shell:false; degrades gracefully if
+  // `gh` is unavailable, unauthenticated, or the workspace has no GitHub remote.
+  const VALID_PR_STATES = new Set(['open', 'closed', 'merged', 'all'])
+  ipcMain.handle('git:prs', async (_e, opts = {}) => {
+    const resolved = resolveAuthorizedRoot(opts)
+    if (!resolved.ok) return { success: false, available: false, prs: [], error: resolved.error }
+    const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
+    if (!gitRoot) return { success: true, available: false, prs: [] }
+    const o = opts || {}
+    const rawState = typeof o.state === 'string' ? o.state.trim().toLowerCase() : 'all'
+    const state = VALID_PR_STATES.has(rawState) ? rawState : 'all'
+    const rawLimit = Number(o.limit)
+    const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(30, Math.trunc(rawLimit))) : 12
+
+    return new Promise((resolve) => {
+      execFile(
+        'gh',
+        ['pr', 'list', '--state', state, '--limit', String(limit), '--json', 'number,title,state,url,headRefName,updatedAt,isDraft'],
+        { cwd: gitRoot, timeout: 6000, maxBuffer: 512 * 1024, windowsHide: true },
+        (err, stdout, stderr) => {
+          if (err) {
+            const msg = String(stderr || err.message || 'gh unavailable').trim()
+            resolve({ success: false, available: false, prs: [], error: msg.slice(0, 240) })
+            return
+          }
+          try {
+            const parsed = JSON.parse(String(stdout || '[]'))
+            const prs = Array.isArray(parsed)
+              ? parsed
+                .filter((p) => p && typeof p.number === 'number' && typeof p.title === 'string')
+                .map((p) => ({
+                  number: p.number,
+                  title: String(p.title).slice(0, 240),
+                  state: String(p.state || 'OPEN').toUpperCase(),
+                  url: typeof p.url === 'string' && /^https:\/\/github\.com\//i.test(p.url) ? p.url : '',
+                  headRefName: typeof p.headRefName === 'string' ? p.headRefName : undefined,
+                  updatedAt: typeof p.updatedAt === 'string' ? p.updatedAt : undefined,
+                  isDraft: Boolean(p.isDraft),
+                }))
+              : []
+            resolve({ success: true, available: true, prs })
+          } catch (parseErr) {
+            resolve({
+              success: false,
+              available: true,
+              prs: [],
+              error: parseErr instanceof Error ? parseErr.message : 'invalid gh output',
+            })
+          }
+        }
+      )
+    })
   })
 }
 

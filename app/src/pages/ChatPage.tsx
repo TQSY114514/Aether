@@ -8,6 +8,7 @@ import Tooltip from '@/components/Tooltip'
 import HoverMarquee from '@/components/ui/HoverMarquee'
 import CwdNavigator from '@/components/chat/CwdNavigator'
 import WorkspaceRail from '@/components/workspace/WorkspaceRail'
+import OverviewPanel from '@/components/workspace/OverviewPanel'
 import ReviewPanel from '@/components/workspace/ReviewPanel'
 import AgentsTasksPanel from '@/components/workspace/AgentsTasksPanel'
 import FileWorkspacePane from '@/components/workspace/FileWorkspacePane'
@@ -15,7 +16,7 @@ import PreviewPane from '@/components/workspace/PreviewPane'
 import TerminalPane from '@/components/workspace/TerminalPane'
 import WorkspaceQuickMenu from '@/components/workspace/WorkspaceQuickMenu'
 import {
-  isValidPreviewKind, loadRailState, openPreviewInRail, saveRailState,
+  extractArtifactsFromMessages, isValidPreviewKind, loadRailState, openPreviewInRail, saveRailState,
   setRailWidth, toggleRailWideMode,
   type PreviewTarget, type WorkspaceRailState, type WorkspaceTab,
 } from '@/components/workspace/workspaceState'
@@ -76,6 +77,7 @@ export default function ChatPage() {
   const allModels = useStore((s) => s.allModels)
   const scores = useStore((s) => s.scores)
   const loadScores = useStore((s) => s.loadScores)
+  const setCurrentView = useStore((s) => s.setCurrentView)
 
   useEffect(() => { if (scores.length === 0) loadScores() }, [scores.length, loadScores])
 
@@ -85,6 +87,10 @@ export default function ChatPage() {
   const reviewSummary = useMemo(
     () => aggregateSessionFileChanges(messages, fileSummariesByMessage),
     [messages, fileSummariesByMessage]
+  )
+  const sessionArtifactsCount = useMemo(
+    () => extractArtifactsFromMessages(messages).length,
+    [messages]
   )
 
   // Persisted right WorkspaceRail state (default collapsed: open = false)
@@ -505,7 +511,7 @@ export default function ChatPage() {
       <div className="h-12 border-b flex items-center justify-between px-4 shrink-0 bg-[var(--content-bg)] app-drag wco-pr relative z-30" style={{ borderColor: 'var(--border)' }}>
         {!currentSessionId ? (
           <div className="flex items-center gap-2 min-w-0 mr-3">
-            <span className="text-sm font-semibold truncate tracking-tight" style={{ color: 'var(--text-primary)' }}>{t('chat.new')}</span>
+            <span className="text-sm font-semibold truncate tracking-tight" style={{ color: 'var(--text-primary)', fontFamily: 'var(--heading-font, var(--font-sans))' }}>{t('chat.new')}</span>
           </div>
         ) : (
           <div className="flex items-center gap-2.5 min-w-0 flex-1 max-w-[360px] mr-3 app-no-drag">
@@ -514,7 +520,7 @@ export default function ChatPage() {
                 <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: TRUST_DOT[trustBadge.color] || 'var(--text-muted)' }} />
               </Tooltip>
             )}
-            <HoverMarquee text={activeSessionTitle} className="text-sm font-semibold tracking-tight flex-1 min-w-0" style={{ color: 'var(--text-primary)' }} />
+            <HoverMarquee text={activeSessionTitle} className="text-sm font-semibold tracking-tight flex-1 min-w-0" style={{ color: 'var(--text-primary)', fontFamily: 'var(--heading-font, var(--font-sans))' }} />
           </div>
         )}
         {renderHeaderControls()}
@@ -548,6 +554,7 @@ export default function ChatPage() {
           onClose={handleCloseRail}
           changesCount={effectiveReview.fileCount}
           runningAgentsCount={effectiveRunningSubagents}
+          artifactsCount={sessionArtifactsCount}
           hasActivePreview={Boolean(rail.previewTarget)}
           previewTarget={rail.previewTarget}
           onPreviewTargetChange={(target) => setRail((prev) => ({ ...prev, previewTarget: target }))}
@@ -555,6 +562,25 @@ export default function ChatPage() {
           sessionId={currentSessionId}
           rootPath={browseDirOverride || activeCwd}
           previewFilePath={viewFilePath}
+          overviewNode={(
+            <OverviewPanel
+              sessionId={currentSessionId}
+              cwd={activeCwd}
+              branch={headerGit?.branch ?? null}
+              isClean={headerGit?.isClean ?? true}
+              changesCount={effectiveReview.fileCount}
+              totalAdded={effectiveReview.totalAdded}
+              totalRemoved={effectiveReview.totalRemoved}
+              activeTab={rail.activeTab}
+              wideMode={rail.wideMode}
+              onSelectTab={openRailTab}
+              onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); openRailTab('agents') }}
+              onInspectSubagent={(id) => { setSelectedSubagentId(id); setAgentsSection('subagents'); openRailTab('agents') }}
+              onOpenArtifact={handleOpenPreview}
+              onOpenPlugins={() => setCurrentView('skills')}
+              onToggleWideMode={() => setRail((prev) => toggleRailWideMode(prev))}
+            />
+          )}
           changesNode={(
             <div className="h-full flex flex-col min-h-0">
               {reviewFocusHint && (
