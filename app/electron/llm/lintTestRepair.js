@@ -19,6 +19,21 @@
 const path = require('path')
 const { getWorkspaceRoot, checkCommand } = require('../tools/sandbox')
 const { runCommand } = require('../tools/exec')
+const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
+const { resolveToolchain } = require('../languages/toolchain')
+const { parseDiagnostics } = require('../languages/outputParsers')
+
+function getProjectToolchainOverride(root, key) {
+  if (!root || !key) return null
+  try {
+    const { loadProjectConfig } = require('../config/projectConfig')
+    const cfg = loadProjectConfig(root)
+    const val = cfg?.toolchain?.[key]
+    return typeof val === 'string' && val.trim() ? val.trim() : null
+  } catch {
+    return null
+  }
+}
 
 const MAX_REPAIR_ROUNDS = 3
 const RUN_TIMEOUT_MS = 60000
@@ -30,41 +45,36 @@ const FILE_TOOLS = new Set([
   'create_or_update_file', 'push_files',
 ])
 
-// Default lint/test commands, auto-detected from the project type when the user
-// has not configured explicit `lint_command` / `test_command` settings.
-const DEFAULTS = {
-  node: {
-    lint: ['npm run lint'],
-    test: ['npm test', 'npm run test'],
-  },
-  python: {
-    lint: ['flake8', 'ruff check'],
-    test: ['pytest', 'python -m pytest', 'python -m unittest discover'],
-  },
-  rust: {
-    lint: ['cargo clippy'],
-    test: ['cargo test'],
-  },
-  go: {
-    lint: ['golint'],
-    test: ['go test ./...'],
-  },
-  java: {
-    lint: ['mvn checkstyle:check', 'gradle check'],
-    test: ['mvn test', 'gradle test'],
-  },
+function safeIsCommandOnPath(cmd) {
+  try {
+    const { isCommandOnPath } = require('../context/lspClient')
+    return typeof isCommandOnPath === 'function' ? isCommandOnPath(cmd) : true
+  } catch {
+    return true
+  }
+}
+
+function resolveWindowsInvocation(prog, args) {
+  try {
+    const { resolveCommandOnPath, buildSpawnInvocation } = require('../context/lspClient')
+    const resolved = typeof resolveCommandOnPath === 'function' ? resolveCommandOnPath(prog) : null
+    if (resolved && /\.(cmd|bat)$/i.test(resolved)) {
+      if (typeof buildSpawnInvocation === 'function') {
+        const inv = buildSpawnInvocation(resolved, args)
+        if (inv && inv.file) return { file: inv.file, args: inv.args || args }
+      }
+      return { file: 'cmd.exe', args: ['/c', resolved, ...args] }
+    }
+    if (resolved) return { file: resolved, args }
+  } catch {}
+  if (prog === 'npm' || prog === 'pnpm' || prog === 'yarn' || prog === 'npx') {
+    return { file: 'cmd.exe', args: ['/c', prog, ...args] }
+  }
+  return { file: prog, args }
 }
 
 function detectProjectType(rootDir) {
-  try {
-    const fs = require('fs'), path = require('path')
-    if (fs.existsSync(path.join(rootDir, 'package.json'))) return 'node'
-    if (fs.existsSync(path.join(rootDir, 'requirements.txt')) || fs.existsSync(path.join(rootDir, 'pyproject.toml'))) return 'python'
-    if (fs.existsSync(path.join(rootDir, 'Cargo.toml'))) return 'rust'
-    if (fs.existsSync(path.join(rootDir, 'go.mod'))) return 'go'
-    if (fs.existsSync(path.join(rootDir, 'pom.xml')) || fs.existsSync(path.join(rootDir, 'build.gradle'))) return 'java'
-  } catch {}
-  return null
+  return detectPrimaryLanguage(rootDir)
 }
 
 // Whether a tool name is a file-change tool that should trigger a re-check.
@@ -91,8 +101,9 @@ async function runOne(cmd, cwd, timeoutMs) {
   let result
   if (needsShell) {
     result = await runCommand(isWin ? 'cmd.exe' : '/bin/sh', [isWin ? '/c' : '-c', cmd], { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-  } else if (isWin && (prog === 'npm' || prog === 'pnpm' || prog === 'yarn' || prog === 'npx')) {
-    result = await runCommand('cmd.exe', ['/c', prog, ...args], { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+  } else if (isWin) {
+    const inv = resolveWindowsInvocation(prog, args)
+    result = await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else {
     result = await runCommand(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }
@@ -103,27 +114,31 @@ async function runOne(cmd, cwd, timeoutMs) {
 }
 
 // Resolve the effective lint command for a workspace.
-// Prefers the user-configured `lint_command` setting; falls back to defaults.
+// Priority: user `lint_command` setting > `.aether/config.json` toolchain.lint > Language Pack Registry.
 function resolveLintCommand(db, root, projectType) {
   try {
     const custom = db && typeof db.getSetting === 'function' ? db.getSetting('lint_command') : null
     if (custom && String(custom).trim()) return String(custom).trim()
   } catch {}
-  const defaults = DEFAULTS[projectType]?.lint
-  if (defaults && defaults.length) return defaults[0]
-  return null
+  const projOverride = getProjectToolchainOverride(root, 'lint')
+  if (projOverride) return projOverride
+  if (!root) return null
+  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
+  return tc?.lint || null
 }
 
 // Resolve the effective test command for a workspace.
-// Prefers the user-configured `test_command` setting; falls back to defaults.
+// Priority: user `test_command` setting > `.aether/config.json` toolchain.test > Language Pack Registry.
 function resolveTestCommand(db, root, projectType) {
   try {
     const custom = db && typeof db.getSetting === 'function' ? db.getSetting('test_command') : null
     if (custom && String(custom).trim()) return String(custom).trim()
   } catch {}
-  const defaults = DEFAULTS[projectType]?.test
-  if (defaults && defaults.length) return defaults[0]
-  return null
+  const projOverride = getProjectToolchainOverride(root, 'test')
+  if (projOverride) return projOverride
+  if (!root) return null
+  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
+  return tc?.test || null
 }
 
 // Run both lint and test (if configured). Never throws — returns a result.
@@ -136,23 +151,54 @@ async function check({ db, sessionId, onStatus, cwd } = {}) {
   const root = cwd ? path.resolve(String(cwd)) : getWorkspaceRoot(sessionId)
   if (!root) return { ok: true, errors: [], lint: null, test: null }
 
-  const projectType = detectProjectType(root)
-  const lintCmd = resolveLintCommand(db, root, projectType)
-  const testCmd = resolveTestCommand(db, root, projectType)
+  // Monorepo awareness: if git diff points inside a single subproject manifest, scope to it.
+  let targetRoot = root
+  let projectType = null
+  const changed = getChangedFiles(root)
+  if (changed.length > 0) {
+    const subs = new Map()
+    for (const rel of changed) {
+      const nearest = findNearestManifest(path.join(root, rel), root)
+      if (nearest) subs.set(nearest.dir, nearest.language)
+    }
+    if (subs.size === 1) {
+      const [[subDir, subLang]] = subs.entries()
+      targetRoot = subDir
+      projectType = subLang
+    }
+  }
+  if (!projectType) projectType = detectProjectType(targetRoot)
+
+  const lintCmd = resolveLintCommand(db, targetRoot, projectType)
+  const testCmd = resolveTestCommand(db, targetRoot, projectType)
 
   const lint = lintCmd
-    ? await runOne(lintCmd, root, RUN_TIMEOUT_MS)
+    ? await runOne(lintCmd, targetRoot, RUN_TIMEOUT_MS)
     : { ok: true, output: null, exitCode: null, timedOut: false }
   const test = testCmd
-    ? await runOne(testCmd, root, RUN_TIMEOUT_MS)
+    ? await runOne(testCmd, targetRoot, RUN_TIMEOUT_MS)
     : { ok: true, output: null, exitCode: null, timedOut: false }
 
   const errors = []
   if (lintCmd && !lint.ok) {
-    errors.push({ kind: 'lint', command: lintCmd, output: lint.output || '(no output)', exitCode: lint.exitCode, timedOut: lint.timedOut })
+    errors.push({
+      kind: 'lint',
+      command: lintCmd,
+      output: lint.output || '(no output)',
+      exitCode: lint.exitCode,
+      timedOut: lint.timedOut,
+      diagnostics: parseDiagnostics(lint.output || '', projectType),
+    })
   }
   if (testCmd && !test.ok) {
-    errors.push({ kind: 'test', command: testCmd, output: test.output || '(no output)', exitCode: test.exitCode, timedOut: test.timedOut })
+    errors.push({
+      kind: 'test',
+      command: testCmd,
+      output: test.output || '(no output)',
+      exitCode: test.exitCode,
+      timedOut: test.timedOut,
+      diagnostics: parseDiagnostics(test.output || '', projectType),
+    })
   }
 
   try {
@@ -369,4 +415,6 @@ module.exports = {
   resolveTestCommand,
   splitCmd,
   getChangedFiles,
+  resolveWindowsInvocation,
+  safeIsCommandOnPath,
 }

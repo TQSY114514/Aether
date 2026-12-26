@@ -139,7 +139,7 @@ const DESTRUCTIVE_GIT_PATTERN = /(?:^|\s)(?:clean|push|rebase|merge|reset|rm|res
       const parts = cmd.split(/\s+/)
       const first = parts[0] || ''
       const second = parts[1] || ''
-      if (['git', 'npm', 'pnpm', 'yarn', 'cargo', 'go', 'docker', 'python', 'pytest', 'npx', 'vitest'].includes(first.toLowerCase()) && second && !second.startsWith('-')) {
+      if (['git', 'npm', 'pnpm', 'yarn', 'bun', 'cargo', 'go', 'docker', 'python', 'python3', 'pytest', 'uv', 'poetry', 'pipenv', 'ruff', 'mvn', 'gradle', 'gradlew', 'staticcheck', 'npx', 'vitest'].includes(first.toLowerCase()) && second && !second.startsWith('-')) {
         return `${first} ${second}`
       }
       return first || '*'
@@ -341,15 +341,9 @@ const DESTRUCTIVE_GIT_PATTERN = /(?:^|\s)(?:clean|push|rebase|merge|reset|rm|res
           { name: 'run_command', ruleKey: 'git rev-parse' },
         ]
       } else if (preset === 'test_runners') {
-        rules = [
-          { name: 'run_command', ruleKey: 'npm test' },
-          { name: 'run_command', ruleKey: 'npm run test' },
-          { name: 'run_command', ruleKey: 'pnpm test' },
-          { name: 'run_command', ruleKey: 'yarn test' },
-          { name: 'run_command', ruleKey: 'cargo test' },
-          { name: 'run_command', ruleKey: 'pytest' },
-          { name: 'run_command', ruleKey: 'vitest' },
-        ]
+        const { getAllTestRunnerKeys } = require('../languages/registry')
+        const keys = Array.from(new Set(['npm test', 'npm run test', 'pnpm test', 'yarn test', 'cargo test', 'pytest', 'vitest', ...getAllTestRunnerKeys()]))
+        rules = keys.map((ruleKey) => ({ name: 'run_command', ruleKey }))
       } else if (preset === 'read_tools') {
         rules = [
           { name: 'read_file', ruleKey: '*' },

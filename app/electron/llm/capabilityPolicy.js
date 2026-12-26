@@ -88,7 +88,9 @@ function analyzeCommandRisk(toolName, input) {
     }
 
     // 常见的状态更改 依赖安装命令强制 Ask
-    if (command.startsWith('npm install') || command.startsWith('yarn add') || command.startsWith('pip install') || command.startsWith('apt-get')) {
+    const { getAllInstallPrefixes } = require('../languages/registry')
+    const installPrefixes = ['apt-get', ...getAllInstallPrefixes()]
+    if (installPrefixes.some((p) => command.startsWith(p.toLowerCase()))) {
       return POLICY.ASK
     }
     if (command.startsWith('docker run') || command.startsWith('docker-compose')) {

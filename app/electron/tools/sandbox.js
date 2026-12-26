@@ -463,6 +463,8 @@ function checkWritePath(target, sessionId) {
   return { ok: true }
 }
 
+const { getAllSandboxAllow, getAllWrappers, getAllDangerousPatterns } = require('../languages/registry')
+
 // Command Whitelist（白名单默认拒绝：不在此列的首词一律拒绝）
 const SAFE_COMMAND_WHITELIST = new Set([
   'node', 'npm', 'npx', 'yarn', 'pnpm', 'bun',
@@ -474,6 +476,7 @@ const SAFE_COMMAND_WHITELIST = new Set([
   'apt', 'apt-get', 'brew', 'choco', 'winget',
   'findstr', 'grep', 'sort', 'uniq', 'wc',
   'ping', 'nslookup', 'tracert', 'netstat', 'tasklist', 'ps',
+  ...getAllSandboxAllow(),
 ])
 
 function isWhitelistedCommand(cmd) {
@@ -623,10 +626,52 @@ function findNpxPackage(args) {
 
 // Extra review applied to whitelisted commands. Keeps the whitelist itself
 // unchanged while rejecting dangerous flag/argument combinations.
-function checkCommandParams(cmd, base) {
+function checkCommandParams(cmd, base, _depth = 0) {
+  if (_depth > 3) return { ok: false, reason: '命令被拒绝：包装命令嵌套过深' }
   const low = base.replace(/\.(exe|cmd|bat|com|ps1)$/i, '').toLowerCase()
   let tokens
   let args
+
+  // Language pack dangerous publish/upload/deploy/yank patterns.
+  for (const p of getAllDangerousPatterns()) {
+    if (p.re.test(cmd)) return { ok: false, reason: `命令被拒绝：${p.msg}` }
+  }
+
+  // Recursive validation for proxy/wrapper commands (e.g. `uv run`, `poetry run`, `pnpm exec`).
+  const wrapperRule = getAllWrappers()[low]
+  if (wrapperRule && Array.isArray(wrapperRule.subcommandPrefix) && wrapperRule.subcommandPrefix.length > 0) {
+    tokens = tokens || tokenizeCommand(cmd)
+    args = args || tokens.slice(1)
+    const subIdx = wrapperRule.subcommandPrefix.findIndex((p) => (args[0] || '').toLowerCase() === p.toLowerCase())
+    if (subIdx >= 0) {
+      let targetIdx = -1
+      for (let i = 1; i < args.length; i++) {
+        const tok = args[i]
+        if (tok === '--') {
+          if (i + 1 < args.length) targetIdx = i + 1
+          break
+        }
+        if (tok.startsWith('-')) continue
+        targetIdx = i
+        break
+      }
+      if (targetIdx < 0) {
+        return { ok: false, reason: `命令被拒绝：${low} ${args[0]} 缺少目标命令` }
+      }
+      const rawTarget = args[targetIdx].replace(/^["']|["']$/g, '')
+      const targetBase = path.basename(rawTarget).replace(/\.(exe|cmd|bat|com|ps1)$/i, '').toLowerCase()
+      const allowed = new Set((wrapperRule.allowedTargets || []).map((t) => String(t).toLowerCase()))
+      if (!allowed.has(targetBase)) {
+        return { ok: false, reason: `命令被拒绝：${low} ${args[0]} 不允许调用 ${rawTarget}` }
+      }
+      const innerCmd = args.slice(targetIdx).join(' ')
+      for (const re of BLOCKED_COMMAND_PATTERNS) {
+        if (re.test(innerCmd)) return { ok: false, reason: `命令被拒绝：命中沙箱危险命令模式（${innerCmd.slice(0, 80)}）` }
+      }
+      const innerGuard = checkCommandParams(innerCmd, rawTarget, _depth + 1)
+      if (!innerGuard.ok) return innerGuard
+    }
+  }
 
   if (low === 'git') {
     for (const p of GIT_DANGEROUS_PATTERNS) {

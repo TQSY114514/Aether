@@ -361,6 +361,73 @@ function invalidateCache() {
   _cacheMap.clear()
 }
 
+const MAX_TOOLCHAIN_BLOCK_CHARS = 960 // ~240 tokens cap for stable prefix budget
+
+/**
+ * Build a static `<workspace_toolchain>` XML block derived ONLY from repo files
+ * (manifests, lockfiles, package.json scripts). Deliberately avoids live PATH
+ * probing so the `cacheHint: 'stable'` system-prompt prefix never churns when
+ * binaries are installed or cache TTLs expire.
+ * @param {string} rootDir
+ * @returns {string | null}
+ */
+function buildWorkspaceToolchainBlock(rootDir) {
+  if (!rootDir || typeof rootDir !== 'string') return null
+  const dir = path.resolve(rootDir)
+  const cached = _cacheMap.get(dir)
+  if (cached && cached.toolchain !== undefined && cached.toolchainTime && (Date.now() - cached.toolchainTime < CACHE_TTL_MS)) {
+    return cached.toolchain
+  }
+
+  let block = null
+  try {
+    const { detectWorkspaceLanguages } = require('../languages/detect')
+    const { resolveToolchain } = require('../languages/toolchain')
+    const detected = detectWorkspaceLanguages(dir)
+    if (detected.languages.length > 0) {
+      const lines = ['<workspace_toolchain>']
+      const summary = detected.languages.slice(0, 4).map((l) => (
+        l.packageManager ? `${l.id} (${l.packageManager})` : l.id
+      ))
+      lines.push(`languages: ${summary.join(', ')}`)
+      if (detected.isMonorepo) {
+        const subs = detected.subprojects.slice(0, 5).map((s) => `${s.relRoot} [${s.language}]`)
+        lines.push(subs.length ? `monorepo: true; subprojects: ${subs.join(', ')}` : 'monorepo: true')
+      }
+      for (const lang of detected.languages.slice(0, 3)) {
+        const tc = resolveToolchain(dir, { language: lang.id, commandExists: null })
+        if (!tc) continue
+        const cmds = []
+        if (tc.test) cmds.push(`test="${tc.test}"`)
+        if (tc.lint) cmds.push(`lint="${tc.lint}"`)
+        if (tc.typecheck) cmds.push(`typecheck="${tc.typecheck}"`)
+        if (tc.build) cmds.push(`build="${tc.build}"`)
+        if (cmds.length > 0) lines.push(`${lang.id}: ${cmds.join(' ')}`)
+      }
+      const primaryTc = resolveToolchain(dir, { language: detected.languages[0].id, commandExists: null })
+      if (primaryTc?.promptHints) {
+        const candidateBlock = [...lines, 'hints:', primaryTc.promptHints, '</workspace_toolchain>'].join('\n')
+        if (candidateBlock.length <= MAX_TOOLCHAIN_BLOCK_CHARS) {
+          lines.push('hints:', primaryTc.promptHints)
+        }
+      }
+      lines.push('</workspace_toolchain>')
+      const joined = lines.join('\n')
+      block = joined.length <= MAX_TOOLCHAIN_BLOCK_CHARS
+        ? joined
+        : `${joined.slice(0, MAX_TOOLCHAIN_BLOCK_CHARS - 25)}\n</workspace_toolchain>`
+    }
+  } catch {
+    block = null
+  }
+
+  const entry = _cacheMap.get(dir) || {}
+  entry.toolchain = block
+  entry.toolchainTime = Date.now()
+  _cacheMap.set(dir, entry)
+  return block
+}
+
 /**
  * Build a system-message block from the loaded instructions.
  * Returns an object suitable for insertion into convo, or null if none.
@@ -371,8 +438,9 @@ function buildProjectContextMessage(sessionId) {
   const cascade = loadProjectInstructions(sessionId)
   const startDir = resolveStartDir(sessionId)
   const modularRules = loadModularRules(startDir)
+  const toolchainBlock = buildWorkspaceToolchainBlock(startDir)
 
-  if (!cascade && modularRules.length === 0) return null
+  if (!cascade && modularRules.length === 0 && !toolchainBlock) return null
 
   const parts = []
   if (cascade && cascade.content) {
@@ -383,6 +451,9 @@ function buildProjectContextMessage(sessionId) {
   if (modularRules.length > 0) {
     const rulesFormatted = modularRules.map(r => `### Rule: ${r.name}\n${r.content}`).join('\n\n')
     parts.push(`## Workspace Rules (.aether/rules)\n\n${rulesFormatted}`)
+  }
+  if (toolchainBlock) {
+    parts.push(toolchainBlock)
   }
 
   return {
@@ -432,6 +503,7 @@ module.exports = {
   loadProjectInstructions,
   loadModularRules,
   buildProjectContextMessage,
+  buildWorkspaceToolchainBlock,
   invalidateCache,
   hasProjectInstructions,
 }
