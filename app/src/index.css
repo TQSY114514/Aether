@@ -110,13 +110,14 @@ body {
    the button text swaps to "已复制" briefly (driven by MessageBubble's click
    delegate). Colors use theme vars so they adapt to light/dark/glass/etc. */
 /* Code blocks with syntax highlighting — theme-adaptive surfaces */
-pre.code-block { margin: 0.75em 0; border-radius: 6px; overflow: hidden; border: 1px solid var(--code-border, var(--border)); background: var(--code-bg, var(--bg-secondary)); }
+pre.code-block { position: relative; margin: 0.75em 0; border-radius: 6px; overflow: hidden; border: 1px solid var(--code-border, var(--border)); background: var(--code-bg, var(--bg-secondary)); }
 pre.code-block .code-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px; background: var(--code-head-bg, var(--bg-secondary)); border-bottom: 1px solid var(--code-border, var(--border)); }
 pre.code-block .code-lang { font-size: 10.5px; font-weight: 500; font-family: var(--font-mono); color: var(--code-muted, var(--text-muted)); text-transform: lowercase; letter-spacing: 0.03em; }
-pre.code-block .code-copy { font-size: 10.5px; font-weight: 500; padding: 2px 8px; border-radius: 4px; color: var(--code-fg, var(--text-primary)); cursor: pointer; background: var(--elevated-bg, var(--bg-primary)); border: 1px solid var(--code-border, var(--border)); transition: background-color .15s, color .15s, border-color .15s; }
+pre.code-block .code-copy { font-size: 10.5px; font-weight: 500; padding: 2px 8px; border-radius: 4px; color: var(--code-fg, var(--text-primary)); cursor: pointer; background: var(--elevated-bg, var(--bg-primary)); border: 1px solid var(--code-border, var(--border)); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-press) var(--ease-out); }
 pre.code-block .code-copy:hover { border-color: var(--accent); color: var(--accent); }
+pre.code-block .code-copy:active { transform: scale(0.96); }
 pre.code-block .code-copy.copied { color: var(--success); border-color: var(--success); }
-pre.code-block .code-fold { font-size: 11px; padding: 2px 6px; border-radius: 4px; color: var(--code-muted, var(--text-muted)); cursor: pointer; background: transparent; border: 1px solid transparent; margin-right: auto; transition: background-color .15s, color .15s; }
+pre.code-block .code-fold { font-size: 11px; padding: 2px 6px; border-radius: 4px; color: var(--code-muted, var(--text-muted)); cursor: pointer; background: transparent; border: 1px solid transparent; margin-right: auto; transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
 pre.code-block .code-fold:hover { background: var(--bg-primary); color: var(--code-fg, var(--text-primary)); }
 pre.code-block.collapsed code { display: none; }
 pre.code-block.collapsed .code-fold::after { content: " … " attr(data-lines) " lines"; color: var(--text-muted); font-size: 10px; margin-left: 4px; }
@@ -715,6 +716,10 @@ div[style*="borderLeft: 2px solid"] {
   border: 1px solid #D5DDE7 !important;
 }
 
+[data-theme="metalheart"] .input-ring:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, #D5DDE7) !important;
+}
+
 [data-theme="metalheart"] ::selection {
   background-color: #0284C7 !important;
   color: #FFFFFF !important;
@@ -726,7 +731,7 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 @keyframes modalSpringUp {
-  0% { opacity: 0; transform: scale(0.97) translateY(4px); }
+  0% { opacity: 0; transform: scale(0.94) translateY(4px); }
   100% { opacity: 1; transform: scale(1) translateY(0); }
 }
 
@@ -802,12 +807,12 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 @keyframes popoverScaleUp {
-  from { opacity: 0; transform: translateY(4px) scale(0.96); }
+  from { opacity: 0; transform: translateY(4px) scale(0.94); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
 @keyframes popoverScaleDown {
-  from { opacity: 0; transform: translateY(-2px) scale(0.96); }
+  from { opacity: 0; transform: translateY(-2px) scale(0.94); }
   to   { opacity: 1; transform: translateY(0) scale(1); }
 }
 
@@ -869,6 +874,49 @@ div[style*="borderLeft: 2px solid"] {
   min-height: 0;
 }
 
+/* Alma-inspired luminance shimmer via CSS mask-image (keeps theme text color intact) */
+@keyframes thinkingShimmer {
+  0% {
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  100% {
+    -webkit-mask-position: -100% 0;
+    mask-position: -100% 0;
+  }
+}
+
+.thinking-shimmer {
+  -webkit-mask-image: linear-gradient(110deg, rgba(0, 0, 0, 0.55) 35%, #000 50%, rgba(0, 0, 0, 0.55) 65%);
+  mask-image: linear-gradient(110deg, rgba(0, 0, 0, 0.55) 35%, #000 50%, rgba(0, 0, 0, 0.55) 65%);
+  -webkit-mask-size: 220% 100%;
+  mask-size: 220% 100%;
+  animation: thinkingShimmer 2s linear infinite;
+}
+
+/* Calm flat-wash copy feedback on code blocks (opacity-only, no scale(0) start) */
+@keyframes mcCopySweep {
+  0% {
+    opacity: 0;
+  }
+  22% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+pre.code-block.mc-copy-sweep::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
+  opacity: 0;
+  animation: mcCopySweep 560ms var(--ease-out) both;
+}
+
 /* Accessibility: prefers-reduced-motion fallback */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
@@ -876,6 +924,18 @@ div[style*="borderLeft: 2px solid"] {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+  .thinking-shimmer {
+    -webkit-mask-image: none !important;
+    mask-image: none !important;
+    animation: none !important;
+  }
+  pre.code-block.mc-copy-sweep::after {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+  pre.code-block .code-copy:active {
+    transform: none !important;
   }
 }
 

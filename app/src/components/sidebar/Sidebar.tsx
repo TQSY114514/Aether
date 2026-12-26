@@ -337,7 +337,26 @@ export default function Sidebar() {
             >
               Aether
             </span>
-            <button type="button" onClick={toggleSidebar} className={ICON_CTRL} title={t('sidebar.nav.collapse')} aria-label={t('sidebar.nav.collapse')}><ChevronLeft size={16} /></button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => useStore.getState().newChat()}
+                className={ICON_CTRL}
+                title={t('chat.new')}
+                aria-label={t('chat.new')}
+              >
+                <Plus size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className={ICON_CTRL}
+                title={t('sidebar.nav.collapse')}
+                aria-label={t('sidebar.nav.collapse')}
+              >
+                <ChevronLeft size={16} />
+              </button>
+            </div>
           </>
         ) : (
           <button type="button" onClick={toggleSidebar} className={`mx-auto p-1.5 ${ICON_CTRL}`} title={t('sidebar.nav.expand')} aria-label={t('sidebar.nav.expand')}><PanelLeft size={16} /></button>
@@ -357,15 +376,8 @@ export default function Sidebar() {
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 w-full min-w-0 tab-fade-in">
-          <div className="px-2 pb-1.5 pt-2 shrink-0">
-            <button type="button" onClick={() => useStore.getState().newChat()} style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-              className={`w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-primary)] active:scale-[0.98] motion-reduce:transform-none cursor-pointer ${FOCUS_RING}`}>
-              <Plus size={14} className="text-[var(--accent)]" /><span className="truncate">{t('chat.new')}</span>
-            </button>
-          </div>
-
-          <div className="px-2 pb-1.5 shrink-0 space-y-1.5">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border bg-[var(--content-bg)] text-xs transition-colors motion-reduce:transition-none input-ring" style={{ borderColor: 'var(--border)' }}>
+          <div className="px-2 pt-2 pb-1.5 shrink-0 space-y-1.5">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-transparent hover:border-[var(--border)] focus-within:border-[var(--accent)] bg-[var(--content-bg)] text-xs transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none input-ring">
               <Search size={13} className="text-[var(--text-muted)] shrink-0" aria-hidden="true" />
               <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t('sidebar.search')} aria-label={t('sidebar.search')} className="w-full min-w-0 bg-transparent outline-none text-xs text-[var(--text-primary)]" />
               {searchQuery && (

@@ -259,6 +259,8 @@ export function injectCodePreviewButtons(root: HTMLElement | null): number {
   return injected
 }
 
+const copyResetTimers = new WeakMap<HTMLElement, ReturnType<typeof setTimeout>>()
+
 /**
  * Unified click delegation for rendered markdown containers (`.mc`):
  * handles `.code-fold`, `[data-preview-code]`, `.code-copy`, `.mc img` lightbox opening, and file-path jumps.
@@ -304,13 +306,28 @@ export function handleMarkdownContainerClick(
     // getAttribute() already resolves HTML entities — decoding again here
     // would corrupt code that literally contains e.g. "&amp;" (double-escape).
     navigator.clipboard?.writeText(raw)
-    const prev = copyBtn.textContent
+    if (copyBtn.dataset.prevLabel === undefined) {
+      copyBtn.dataset.prevLabel = copyBtn.textContent ?? ''
+    }
+    const prev = copyBtn.dataset.prevLabel
     copyBtn.textContent = 'Copied!'
     copyBtn.classList.add('copied')
-    setTimeout(() => {
+    const pre = copyBtn.closest('pre.code-block') as HTMLElement | null
+    if (pre) {
+      pre.classList.remove('mc-copy-sweep')
+      void pre.offsetWidth
+      pre.classList.add('mc-copy-sweep')
+    }
+    const existingTimer = copyResetTimers.get(copyBtn)
+    if (existingTimer) clearTimeout(existingTimer)
+    const timer = setTimeout(() => {
+      copyResetTimers.delete(copyBtn)
       copyBtn.textContent = prev
+      delete copyBtn.dataset.prevLabel
       copyBtn.classList.remove('copied')
+      pre?.classList.remove('mc-copy-sweep')
     }, 1200)
+    copyResetTimers.set(copyBtn, timer)
     return true
   }
 
