@@ -22,7 +22,8 @@ When working inside an Aether source checkout, also consult [`DESIGN.md`](../../
 - **Density & scale**: use `--space-*` (4px base grid) and `--ctrl-h-*` (`24 / 28 / 32 / 36px`); apply `font-mono tabular-nums` to all timers, tokens, costs, percentages, and counts.
 - **Container queries**: inside resizable panels (`WorkspaceRail`), prefer `@container/rail` utilities over window media queries.
 - **Interactive completeness**: every button/input/row needs `hover`, `focus-visible`, `active`, `disabled`; data views need `loading`, `error`, `empty`.
-- **Motion & Tailwind v4**: use `--ease-out` / `--ease-in-out` / `--ease-drawer` and `--dur-press` / `--dur-fast` / `--dur-base` / `--dur-panel` (never `transition: all`). Pair every `active:scale-*` with `:disabled` exclusion (`disabled:active:scale-100` or `enabled:active:scale-*`) and `motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none`.
+- **Motion & Tailwind v4**: use `--ease-out` / `--ease-in-out` / `--ease-drawer` and `--dur-press` / `--dur-fast` / `--dur-base` / `--dur-panel` (never `transition: all`, never `scale(0)` starts). Pair every `active:scale-*` with `:disabled` exclusion (`disabled:active:scale-100` or `enabled:active:scale-*`) and `motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none`.
+- **Fluid desktop transitions**: use `usePresence(open, exitMs)` for low-frequency drawers/modals (enter 200–240ms, exit 150–160ms with `inert`), keep `position: fixed` overlays outside `.spatial-stage`, keep keyboard overlays (`Ctrl+K`) zero-delay, and use `.parallax-base` / `.parallax-detail` for list-to-detail drill-in.
 - **Component ratchet**: keep new/edited components under 650 lines (`check-ui-tokens.js`).
 
 ## 3. Interface Engineering Polish Checks

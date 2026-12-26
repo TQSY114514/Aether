@@ -157,35 +157,34 @@ describe('P0-2 resolved: sandbox whitelist, wrapper recursion, dangerous guards 
   })
 })
 
-describe('remaining P1 baselines: codebaseAnalyzer, LSP ext mapping & symbolExtractor', () => {
-  it('codebaseAnalyzer misses django and spring because it only reads package.json (P1-2)', () => {
-    expect(codebaseAnalyzer.detectFrameworks(fixture('python'))).toEqual([])
-    expect(codebaseAnalyzer.detectFrameworks(fixture('java'))).toEqual([])
+describe('P1-1 & P1-2 resolved: codebaseAnalyzer & LSP ext mapping', () => {
+  it('codebaseAnalyzer detects django and spring from non-Node manifests', () => {
+    expect(codebaseAnalyzer.detectFrameworks(fixture('python')).map((f) => f.framework)).toContain('django')
+    expect(codebaseAnalyzer.detectFrameworks(fixture('java')).map((f) => f.framework)).toContain('spring')
     expect(codebaseAnalyzer.detectFrameworks(fixture('go'))).toEqual([])
     expect(codebaseAnalyzer.detectFrameworks(fixture('rust'))).toEqual([])
   })
 
-  it('lspClient.extToLanguage covers P0 extensions but lacks C#/C++/Ruby/PHP (P1-1)', () => {
+  it('lspClient.extToLanguage covers P0 and P1 language extensions', () => {
     expect(lspClient.extToLanguage('a.js')).toBe('javascript')
     expect(lspClient.extToLanguage('a.py')).toBe('python')
     expect(lspClient.extToLanguage('a.go')).toBe('go')
     expect(lspClient.extToLanguage('a.rs')).toBe('rust')
     expect(lspClient.extToLanguage('a.java')).toBe('java')
     expect(lspClient.extToLanguage('a.kt')).toBe('kotlin')
-    expect(lspClient.extToLanguage('a.cs')).toBeNull()
-    expect(lspClient.extToLanguage('a.cpp')).toBeNull()
-    expect(lspClient.extToLanguage('a.rb')).toBeNull()
-    expect(lspClient.extToLanguage('a.php')).toBeNull()
+    expect(lspClient.extToLanguage('a.cs')).toBe('csharp')
+    expect(lspClient.extToLanguage('a.cpp')).toBe('cpp')
+    expect(lspClient.extToLanguage('a.rb')).toBe('ruby')
+    expect(lspClient.extToLanguage('a.php')).toBe('php')
   })
 
-  it('symbolExtractor extracts top-level symbols for node/python/go/rust, but misses indented Java methods (P1-4)', () => {
+  it('symbolExtractor extracts top-level and indented class/impl symbols for all 5 P0 languages', () => {
     const cases = [
       ['node/src/math.js', ['add']],
       ['python/manage.py', ['add']],
       ['go/math.go', ['Add']],
       ['rust/src/lib.rs', ['add']],
-      // Bug: extractJava (symbolExtractor.js:226) anchors with `^` and no `\s*`, missing indented class methods.
-      ['java/src/main/java/App.java', ['App']],
+      ['java/src/main/java/App.java', ['App', 'add']],
     ]
 
     for (const [rel, expectedSyms] of cases) {

@@ -264,7 +264,7 @@ export function applyTheme(theme: string, hasBackground = false, setCleanup?: (f
   const vars = THEMES[resolved] || THEMES.light
   const root = document.documentElement
   const prevTheme = root.getAttribute('data-theme')
-  const suppressing = Boolean(prevTheme && prevTheme !== resolved) && beginThemeTransitionSuppression(root)
+  const suppressing = prevTheme !== resolved && beginThemeTransitionSuppression(root)
   root.setAttribute('data-theme', resolved)
   Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v))
   // When a custom background image is active, make content surfaces translucent

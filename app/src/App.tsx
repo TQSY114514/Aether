@@ -290,9 +290,33 @@ export default function App() {
     }
   }
 
+  const btwOpen = useStore((s) => s.btwOpen)
+  const checkpointsOpen = useStore((s) => s.checkpointsOpen)
+  const handoffOpen = useStore((s) => s.handoffOpen)
+  const hasPendingPermission = useStore((s) => s.permissionRequests.some((r) => r.sessionId == null || r.sessionId === s.currentSessionId))
+  const stageRecessed = Boolean(btwOpen || checkpointsOpen || handoffOpen || hasPendingPermission)
+
+  useEffect(() => {
+    const syncBlur = () => {
+      const blurred = document.hidden || !document.hasFocus()
+      if (blurred) document.documentElement.setAttribute('data-window-blurred', 'true')
+      else document.documentElement.removeAttribute('data-window-blurred')
+    }
+    syncBlur()
+    window.addEventListener('blur', syncBlur)
+    window.addEventListener('focus', syncBlur)
+    document.addEventListener('visibilitychange', syncBlur)
+    return () => {
+      window.removeEventListener('blur', syncBlur)
+      window.removeEventListener('focus', syncBlur)
+      document.removeEventListener('visibilitychange', syncBlur)
+      document.documentElement.removeAttribute('data-window-blurred')
+    }
+  }, [])
+
   return (
     <ErrorBoundary>
-      <div ref={mainRef} className="flex h-full w-full" style={{ backgroundColor: hasBg ? 'transparent' : 'var(--bg-primary)', color: 'var(--text-primary)' }}>
+      <div ref={mainRef} className="relative flex h-full w-full overflow-hidden" style={{ backgroundColor: hasBg ? 'transparent' : 'var(--bg-primary)', color: 'var(--text-primary)' }}>
         {hasBg && (
           <div aria-hidden className="fixed inset-0 pointer-events-none"
             style={{
@@ -306,32 +330,39 @@ export default function App() {
               transform: backgroundBlur > 0 ? 'scale(1.05)' : undefined,
             }} />
         )}
-        <Sidebar />
-        <main className="flex-1 flex flex-col min-w-0 relative" style={{ zIndex: 1 }}>
-          <div key={currentView} className="flex-1 flex flex-col min-h-0 page-fade-in">
-            {currentView !== 'chat' && (
-              <div className="h-12 border-b flex items-center justify-between px-4 shrink-0 bg-[var(--content-bg)] app-drag wco-pr" style={{ borderColor: 'var(--border)' }}>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setCurrentView('chat')}
-                    className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border hover:bg-[var(--bg-secondary)] transition-colors app-no-drag cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-                    style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-                    title={t('chat.mode.normal')}
-                  >
-                    <ChevronLeft size={14} />
-                    <span>{t('chat.mode.normal')}</span>
-                  </button>
-                  <span className="text-sm font-semibold tracking-tight ml-1" style={{ color: 'var(--text-primary)' }}>
-                    {VIEW_TITLES[currentView] ? t(VIEW_TITLES[currentView]) : currentView}
-                  </span>
+        <div
+          className="spatial-stage flex flex-1 min-w-0 h-full w-full relative"
+          data-recessed={stageRecessed ? 'true' : 'false'}
+          style={{ zIndex: 1 }}
+        >
+          <Sidebar />
+          <main className="flex-1 flex flex-col min-w-0 relative">
+            <div key={currentView} className="flex-1 flex flex-col min-h-0 page-fade-in">
+              {currentView !== 'chat' && (
+                <div className="h-12 border-b flex items-center justify-between px-4 shrink-0 bg-[var(--content-bg)] app-drag wco-pr" style={{ borderColor: 'var(--border)' }}>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setCurrentView('chat')}
+                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border hover:bg-[var(--bg-secondary)] transition-colors app-no-drag cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                      style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+                      title={t('chat.mode.normal')}
+                    >
+                      <ChevronLeft size={14} />
+                      <span>{t('chat.mode.normal')}</span>
+                    </button>
+                    <span className="text-sm font-semibold tracking-tight ml-1" style={{ color: 'var(--text-primary)' }}>
+                      {VIEW_TITLES[currentView] ? t(VIEW_TITLES[currentView]) : currentView}
+                    </span>
+                  </div>
                 </div>
+              )}
+              <div className="flex-1 flex flex-col min-h-0">
+                {renderPage()}
               </div>
-            )}
-            <div className="flex-1 flex flex-col min-h-0">
-              {renderPage()}
             </div>
-          </div>
-        </main>
+          </main>
+        </div>
+        {/* Fixed overlays stay outside .spatial-stage so transform never traps position:fixed */}
         <CheckpointTimelineDrawer />
         <BtwDrawer />
         <HandoffModal />

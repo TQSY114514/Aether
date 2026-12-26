@@ -12,6 +12,7 @@ import type { Session } from '@/types'
 import { getLang, t } from '@/utils/i18n'
 import { stripChannelMarkers } from '@/utils/markdown'
 import { formatSessionAsMarkdown, downloadMarkdownFile } from '@/utils/exportMarkdown'
+import { computeScrollEdgeMask } from '@/utils/usePresence'
 import MascotCompanion from '@/components/mascot/MascotCompanion'
 import SidebarSessionRow from './SidebarSessionRow'
 import SidebarFooterNav from './SidebarFooterNav'
@@ -138,6 +139,25 @@ export default function Sidebar() {
 
   const bulkSummary = useMemo(() => summarizeSelectionForBulk(visibleSessions, selectedIds), [visibleSessions, selectedIds])
   const listScrollRef = useRef<HTMLDivElement>(null)
+  const [scrollEdges, setScrollEdges] = useState<{ top: boolean; bottom: boolean }>({ top: false, bottom: false })
+  const updateScrollEdges = useCallback(() => {
+    const el = listScrollRef.current
+    if (!el) return
+    const next = computeScrollEdgeMask(el.scrollTop, el.scrollHeight, el.clientHeight)
+    setScrollEdges((prev) => (prev.top === next.top && prev.bottom === next.bottom ? prev : next))
+  }, [])
+  useEffect(() => {
+    const el = listScrollRef.current
+    if (!el || !sidebarOpen) {
+      setScrollEdges((prev) => (prev.top || prev.bottom ? { top: false, bottom: false } : prev))
+      return
+    }
+    updateScrollEdges()
+    if (typeof ResizeObserver === 'undefined') return
+    const ro = new ResizeObserver(updateScrollEdges)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [sidebarOpen, flatRows.length, ftsState.hits.length, updateScrollEdges])
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => listScrollRef.current,
@@ -325,7 +345,7 @@ export default function Sidebar() {
 
   return (
     <aside
-      className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none'}`}
+      className={`relative h-full flex flex-col shrink-0 select-none overflow-hidden ${resizing ? 'transition-none' : 'transition-[width] duration-[var(--dur-panel)] ease-[var(--ease-drawer)] motion-reduce:transition-none'}`}
       style={{ width: sidebarOpen ? prefs.width : SIDEBAR_COLLAPSED_WIDTH, backgroundColor: 'var(--bg-secondary)', borderRight: '1px solid var(--border)' }}
     >
       <div className="h-12 flex items-center justify-between px-3 shrink-0 app-drag border-b border-[var(--border)]">
@@ -337,7 +357,26 @@ export default function Sidebar() {
             >
               Aether
             </span>
-            <button type="button" onClick={toggleSidebar} className={ICON_CTRL} title={t('sidebar.nav.collapse')} aria-label={t('sidebar.nav.collapse')}><ChevronLeft size={16} /></button>
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => useStore.getState().newChat()}
+                className={ICON_CTRL}
+                title={t('chat.new')}
+                aria-label={t('chat.new')}
+              >
+                <Plus size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={toggleSidebar}
+                className={ICON_CTRL}
+                title={t('sidebar.nav.collapse')}
+                aria-label={t('sidebar.nav.collapse')}
+              >
+                <ChevronLeft size={16} />
+              </button>
+            </div>
           </>
         ) : (
           <button type="button" onClick={toggleSidebar} className={`mx-auto p-1.5 ${ICON_CTRL}`} title={t('sidebar.nav.expand')} aria-label={t('sidebar.nav.expand')}><PanelLeft size={16} /></button>
@@ -357,15 +396,8 @@ export default function Sidebar() {
         </div>
       ) : (
         <div className="flex-1 flex flex-col min-h-0 w-full min-w-0 tab-fade-in">
-          <div className="px-2 pb-1.5 pt-2 shrink-0">
-            <button type="button" onClick={() => useStore.getState().newChat()} style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-              className={`w-full flex items-center justify-center gap-2 px-3 py-1.5 text-xs font-medium rounded-[6px] border bg-[var(--content-bg)] hover:bg-[var(--bg-primary)] active:scale-[0.98] motion-reduce:transform-none cursor-pointer ${FOCUS_RING}`}>
-              <Plus size={14} className="text-[var(--accent)]" /><span className="truncate">{t('chat.new')}</span>
-            </button>
-          </div>
-
-          <div className="px-2 pb-1.5 shrink-0 space-y-1.5">
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border bg-[var(--content-bg)] text-xs transition-colors motion-reduce:transition-none input-ring" style={{ borderColor: 'var(--border)' }}>
+          <div className="px-2 pt-2 pb-1.5 shrink-0 space-y-1.5">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[6px] border border-transparent hover:border-[var(--border)] focus-within:border-[var(--accent)] bg-[var(--content-bg)] text-xs transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none input-ring">
               <Search size={13} className="text-[var(--text-muted)] shrink-0" aria-hidden="true" />
               <input value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} placeholder={t('sidebar.search')} aria-label={t('sidebar.search')} className="w-full min-w-0 bg-transparent outline-none text-xs text-[var(--text-primary)]" />
               {searchQuery && (
@@ -379,12 +411,17 @@ export default function Sidebar() {
             </div>
 
             <div className="flex items-center gap-1 flex-wrap">
-              <div role="group" aria-label={tr('sidebar.view.group_label', 'Grouping mode', '分组方式')} className="inline-flex items-center p-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-primary)] shrink-0">
+              <div role="group" aria-label={tr('sidebar.view.group_label', 'Grouping mode', '分组方式')} className="relative inline-grid grid-cols-2 items-center p-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-primary)] shrink-0">
+                <span
+                  aria-hidden="true"
+                  data-pos={prefs.groupMode === 'project' ? '1' : '0'}
+                  className="seg-thumb pointer-events-none absolute top-0.5 bottom-0.5 start-0.5 w-[calc(50%-2px)] rounded-[4px] bg-[var(--bg-secondary)]"
+                />
                 {([{ id: 'time' as const, label: tr('sidebar.view.recent', 'Recent', '最近') }, { id: 'project' as const, label: tr('sidebar.view.project', 'Projects', '项目') }]).map((opt) => {
                   const active = prefs.groupMode === opt.id
                   return (
                     <button key={opt.id} type="button" aria-pressed={active} onClick={() => setPrefs((p) => (p.groupMode === opt.id ? p : { ...p, groupMode: opt.id }))}
-                      className={`px-2 py-0.5 text-[11px] rounded-[4px] active:scale-[0.97] motion-reduce:transform-none cursor-pointer ${FOCUS_RING} ${active ? 'bg-[var(--bg-secondary)] text-[var(--text-primary)] font-medium' : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}>
+                      className={`relative z-[1] px-2 py-0.5 text-[11px] rounded-[4px] active:scale-[0.97] motion-reduce:transform-none cursor-pointer ${FOCUS_RING} ${active ? 'text-[var(--text-primary)] font-medium' : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}>
                       {opt.label}
                     </button>
                   )
@@ -422,7 +459,14 @@ export default function Sidebar() {
           </div>
 
           <style>{`.sidebar-quiet-scroll{scrollbar-gutter:stable}.sidebar-quiet-scroll::-webkit-scrollbar-thumb{background:transparent}.sidebar-quiet-scroll:hover::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--text-muted) 42%,transparent)}`}</style>
-          <div ref={listScrollRef} className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1 scroll-bounce sidebar-quiet-scroll" style={{ scrollbarGutter: 'stable' }}>
+          <div
+            ref={listScrollRef}
+            onScroll={updateScrollEdges}
+            data-top={scrollEdges.top ? 'true' : 'false'}
+            data-bottom={scrollEdges.bottom ? 'true' : 'false'}
+            className="flex-1 overflow-y-auto overscroll-contain px-2 pb-1 scroll-bounce sidebar-quiet-scroll sidebar-edge-fade"
+            style={{ scrollbarGutter: 'stable' }}
+          >
             {flatRows.length === 0 && ftsState.hits.length === 0 && (
               <div className="text-center py-8 px-3 text-xs" style={{ color: 'var(--text-muted)' }}>
                 {searchQuery

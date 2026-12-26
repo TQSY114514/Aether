@@ -102,6 +102,7 @@ interface ProjectConfig {
     typecheck: string | null
     build: string | null
   }
+  lsp?: Record<string, { command: string; args: string[] }>
   ignorePatterns: string[]
   redactPatterns?: string[]
   routingRules?: Array<{ match: string; model: string }>

@@ -10,6 +10,7 @@ import { useState, useEffect, useRef, useCallback } from 'react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import { renderMarkdown } from '@/utils/markdown'
+import { usePresence } from '@/utils/usePresence'
 import {
   HelpCircle,
   X,
@@ -34,14 +35,20 @@ export default function BtwDrawer() {
   const open = useStore((s) => s.btwOpen)
   const setOpen = useStore((s) => s.setBtwOpen)
   const currentSessionId = useStore((s) => s.currentSessionId)
+  const { mounted, state } = usePresence(open, 160)
+  const lastSessionIdRef = useRef<number | null>(currentSessionId)
+  useEffect(() => {
+    if (open) lastSessionIdRef.current = currentSessionId
+  }, [open, currentSessionId])
 
   const [input, setInput] = useState('')
   const [turnsBySession, setTurnsBySession] = useState<Record<number, BtwTurn[]>>({})
   const [streamingBySession, setStreamingBySession] = useState<Record<number, boolean>>({})
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
-  const turns = (currentSessionId && turnsBySession[currentSessionId]) || []
-  const isStreaming = Boolean(currentSessionId && streamingBySession[currentSessionId])
+  const displaySessionId = state === 'exiting' ? lastSessionIdRef.current : currentSessionId
+  const turns = (displaySessionId && turnsBySession[displaySessionId]) || []
+  const isStreaming = Boolean(displaySessionId && streamingBySession[displaySessionId])
 
   const textareaRef = useRef<HTMLTextAreaElement>(null)
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -202,14 +209,16 @@ export default function BtwDrawer() {
     setTurnsBySession((prev) => ({ ...prev, [currentSessionId]: [] }))
   }
 
-  if (!open) return null
+  if (!mounted) return null
 
   return (
     <aside
       role="dialog"
       aria-modal="true"
       aria-label={t('btw.title', '旁支提问 (BTW)')}
-      className="fixed top-0 bottom-0 end-0 w-[440px] max-w-full z-[110] flex flex-col animate-blur-fade shadow-[var(--shadow-modal,var(--shadow-lg))]"
+      data-state={state}
+      inert={state === 'exiting'}
+      className="presence-drawer-right fixed top-0 bottom-0 end-0 w-[440px] max-w-full z-[110] flex flex-col shadow-[var(--shadow-modal,var(--shadow-lg))]"
       style={{
         backgroundColor: 'var(--bg-primary)',
         borderInlineStart: '1px solid var(--border)',

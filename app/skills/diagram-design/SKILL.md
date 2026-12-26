@@ -32,8 +32,8 @@ Deliver a **single self-contained `.html` file** with embedded `<svg>` and inlin
 
 - **Palette discipline**: restrained neutrals plus **one** semantic accent color (plus muted danger/success only when encoding real failure/pass semantics). Default to Aether's theme tokens when embedding in docs or previews:
   - Light (`Atelier`): ground `#F6F2E9`, surface `#FAF7F1`, border `#D8D0C3`, ink `#1F1C18`, muted `#595047`, accent `#8B572A`.
-  - Dark (`Foundry`): ground `#181614`, surface `#211E1B`, border `#3A342E`, ink `#ECE6DC`, muted `#A89F92`, accent `#C89B54`.
-  - Drafting (`postdigital`): ground `#FFFFFF`, surface `#F7F7F5`, border `#111111`, ink `#111111`, muted `#555555`, accent `#1D4ED8`.
+  - Dark (`Foundry`): ground `#141311`, surface `#23201C`, border `#302C26`, ink `#EDE8DF`, muted `#7E7569`, accent `#C79A4B`.
+  - Drafting (`postdigital`): ground `#F2F3EE`, surface `#FAFAF7`, border `#BFC5BC`, ink `#171B19`, muted `#6D7570`, accent `#B83A24`.
 - **Flat depth**: no drop shadows, no neon/purple/indigo gradients, no glossy glass cards. Express hierarchy through border weight (`1px` standard, `1.5px–2px` focus/accent), subtle surface tint steps, typography weight, and generous whitespace.
 - **Typography**: clean sans for labels (`12px–14px`), monospace + `tabular-nums` for protocols, ports, latencies, and IDs. Use `<title>` and `<desc>` inside `<svg>` for accessibility.
 - **Routing**: orthogonal or clean quadratic connectors on an explicit 8px grid; arrowheads sized proportionally (`6px–8px`); avoid diagonal spaghetti crossing node boxes.

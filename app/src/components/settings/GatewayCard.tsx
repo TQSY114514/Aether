@@ -84,7 +84,7 @@ export default function GatewayCard() {
             <button
               onClick={refresh}
               disabled={loading || busy}
-              className="px-3 py-1 text-xs rounded-md font-medium border transition-[background-color,border-color,transform] motion-reduce:transition-none motion-reduce:transform-none enabled:active:scale-[0.98] cursor-pointer hover:bg-[var(--bg-secondary)]"
+              className="px-3 py-1 text-xs rounded-md font-medium border transition-[background-color,border-color,scale,transform] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:transform-none enabled:active:scale-[0.98] cursor-pointer hover:bg-[var(--bg-secondary)]"
               style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             >
               {loading ? '…' : t('chat.retry')}
@@ -93,7 +93,7 @@ export default function GatewayCard() {
             <button
               onClick={toggle}
               disabled={busy}
-              className={`px-3 py-1 text-xs rounded-md font-medium transition-[background-color,border-color,color,opacity,transform] motion-reduce:transition-none motion-reduce:transform-none enabled:active:scale-[0.98] cursor-pointer ${
+              className={`px-3 py-1 text-xs rounded-md font-medium transition-[border-color,opacity,scale,transform] motion-reduce:transition-none motion-reduce:scale-100 motion-reduce:transform-none enabled:active:scale-[0.98] cursor-pointer ${
                 info.enabled ? 'text-[var(--accent-fg)]' : 'border'
               }`}
               style={info.enabled ? { backgroundColor: 'var(--accent)' } : { borderColor: 'var(--border)', color: 'var(--text-secondary)' }}

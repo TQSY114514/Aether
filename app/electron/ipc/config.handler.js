@@ -261,6 +261,7 @@ function registerConfigHandlers(ipcMain, db) {
         shadowWorkspace: null,
         tools: { deny: [], allow: [] },
         toolchain: { test: null, lint: null, format: null, typecheck: null, build: null },
+        lsp: {},
         ignorePatterns: [],
         rules: [],
         customConfigPath: null,

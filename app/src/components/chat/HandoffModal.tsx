@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
+import { usePresence } from '@/utils/usePresence'
 import { X, ArrowRightLeft, RefreshCw, Send } from 'lucide-react'
 
 /** Editable Handoff modal: distill active session state, edit prompt, commit clean child session. */
@@ -68,6 +69,7 @@ export default function HandoffModal() {
   }, [open, currentSessionId, initialGoal, generateDraft])
 
   const activeDialog = Boolean(open && currentSessionId)
+  const { mounted: presenceMounted, state: presenceState } = usePresence(activeDialog, 150)
 
   useEffect(() => {
     if (!activeDialog) return
@@ -126,11 +128,11 @@ export default function HandoffModal() {
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [open, submitting, setHandoffOpen])
 
-  if (!open || !currentSessionId) return null
+  if (!presenceMounted || (!currentSessionId && presenceState !== 'exiting')) return null
 
   const handleCommit = async (autoSend: boolean) => {
     const cleanPrompt = prompt.trim()
-    if (!cleanPrompt || submitting || submittingRef.current) return
+    if (!currentSessionId || !cleanPrompt || submitting || submittingRef.current) return
     submittingRef.current = true
     setSubmitting(true)
     setError('')
@@ -192,16 +194,19 @@ export default function HandoffModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      className="presence-backdrop fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+      data-state={presenceState}
+      inert={presenceState === 'exiting'}
       role="dialog"
       aria-modal="true"
       aria-labelledby="handoff-modal-title"
-      onClick={() => { if (!submitting) setHandoffOpen(false) }}
+      onClick={() => { if (!submitting && presenceState !== 'exiting') setHandoffOpen(false) }}
     >
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className="w-full max-w-2xl rounded-lg border shadow-lg flex flex-col max-h-[85vh] focus:outline-none"
+        data-state={presenceState}
+        className="presence-dialog w-full max-w-2xl rounded-lg border shadow-lg flex flex-col max-h-[85vh] focus:outline-none"
         style={{
           backgroundColor: 'var(--bg-secondary)',
           borderColor: 'var(--border)',
@@ -267,8 +272,8 @@ export default function HandoffModal() {
             </div>
             <button
               type="button"
-              disabled={loading || submitting}
-              onClick={() => generateDraft(currentSessionId, goal)}
+              disabled={loading || submitting || !currentSessionId}
+              onClick={() => { if (currentSessionId) void generateDraft(currentSessionId, goal) }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs rounded border hover:bg-[var(--content-bg)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 cursor-pointer motion-reduce:transition-none transition-colors shrink-0"
               style={{ borderColor: 'var(--border)', color: 'var(--text-primary)' }}
             >
