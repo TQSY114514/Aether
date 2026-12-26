@@ -210,6 +210,7 @@ const THEMES: Record<string, Record<string, string>> = {
 // down when switching away from 'auto'. setCleanup is a setter provided
 // by the caller (store) to register the cleanup fn for later disposal.
 let _autoCleanup: (() => void) | null = null
+let _appliedThemeKeys: string[] = []
 let _themeTransitionRaf1: number | null = null
 let _themeTransitionRaf2: number | null = null
 
@@ -268,7 +269,12 @@ export function applyTheme(theme: string, hasBackground = false, setCleanup?: (f
   const prevTheme = root.getAttribute('data-theme')
   const suppressing = prevTheme !== resolved && beginThemeTransitionSuppression(root)
   root.setAttribute('data-theme', resolved)
-  Object.entries(vars).forEach(([k, v]) => root.style.setProperty(k, v))
+  for (const prevKey of _appliedThemeKeys) {
+    if (!(prevKey in vars)) root.style.removeProperty(prevKey)
+  }
+  const nextKeys = Object.keys(vars)
+  for (const k of nextKeys) root.style.setProperty(k, vars[k])
+  _appliedThemeKeys = nextKeys
   // When a custom background image is active, make content surfaces translucent
   // so the image shows through; otherwise use the solid surface color.
   const solid = vars['--bg-primary']

@@ -420,7 +420,7 @@ export default function ChatWindow() {
   const virtualizer = useVirtualizer({
     count: virtualMessages.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 220,
+    estimateSize: () => 120,
     overscan: 4,
     getItemKey: (index) => virtualMessages[index].id,
   })

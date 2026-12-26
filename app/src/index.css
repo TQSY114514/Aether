@@ -1062,10 +1062,10 @@ pre.code-block.mc-copy-sweep::after {
   }
   pre.code-block .code-copy:active,
   .press-scale:active,
-  button[style*="var(--accent)"]:active,
-  .bg-\[var\(--accent\)\]:active,
-  button.border:active {
+  button:active,
+  [role="button"]:active {
     transform: none !important;
+    scale: none !important;
   }
   .parallax-base[data-covered="true"],
   .parallax-detail,

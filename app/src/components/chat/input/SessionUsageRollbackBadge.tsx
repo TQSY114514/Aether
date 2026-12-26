@@ -309,7 +309,7 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
             strokeLinecap="round"
             strokeDasharray={RING_CIRCUMFERENCE}
             strokeDashoffset={strokeDashoffset}
-            className="transition-[stroke-dashoffset] duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+            className="transition-[stroke-dashoffset] duration-[var(--dur-base)] ease-[var(--ease-out)] motion-reduce:transition-none"
           />
         </svg>
         {pct >= 75 && <span className="tabular-nums font-medium">{pct}%</span>}
@@ -336,7 +336,7 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
 
           <div className="h-1.5 w-full rounded-[4px] overflow-hidden mb-2.5" style={{ backgroundColor: 'var(--bg-secondary)' }}>
             <div
-              className="h-full w-full origin-left rtl:origin-right rounded-[4px] transition-transform duration-300 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none"
+              className="h-full w-full origin-left rtl:origin-right rounded-[4px] transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)] motion-reduce:transition-none"
               style={{ transform: `scaleX(${Math.max(0, Math.min(1, pct / 100))})`, backgroundColor: ringColor }}
             />
           </div>
