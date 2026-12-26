@@ -98,6 +98,7 @@ export default function ChatPage() {
   const [selectedSubagentId, setSelectedSubagentId] = useState<string | null>(null)
   const [agentsSection, setAgentsSection] = useState<'subagents' | 'tasks'>('subagents')
   const [agentsSectionNonce, setAgentsSectionNonce] = useState(0)
+  const [railCloseSignal, setRailCloseSignal] = useState(0)
   const [panelRunningSubagents, setPanelRunningSubagents] = useState<number | null>(null)
   const [browseDirOverride, setBrowseDirOverride] = useState<string | null>(null)
   const [viewFilePath, setViewFilePath] = useState<string | null>(null)
@@ -553,6 +554,7 @@ export default function ChatPage() {
           onToggleWideMode={() => setRail((prev) => toggleRailWideMode(prev))}
           onHide={() => setRail((prev) => ({ ...prev, open: false }))}
           onClose={handleCloseRail}
+          closeSignal={railCloseSignal}
           changesCount={effectiveReview.fileCount}
           runningAgentsCount={effectiveRunningSubagents}
           artifactsCount={sessionArtifactsCount}
@@ -580,7 +582,7 @@ export default function ChatPage() {
               onOpenArtifact={handleOpenPreview}
               onOpenPlugins={() => setCurrentView('skills')}
               onToggleWideMode={() => setRail((prev) => toggleRailWideMode(prev))}
-              onClose={handleCloseRail}
+              onClose={() => setRailCloseSignal((n) => n + 1)}
             />
           )}
           changesNode={(

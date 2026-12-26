@@ -12,15 +12,40 @@ import {
   Puzzle, Table2, Terminal, Workflow,
 } from 'lucide-react'
 import { getLang, t } from '@/utils/i18n'
-import { getSubagentStatusTone } from './agentsHelpers'
+import { classifySubagentStatus, getSubagentStatusTone } from './agentsHelpers'
 import { type ExtractedArtifact, type WorkspaceTab } from './workspaceState'
-import { getPrStateTone } from './overviewHelpers'
+import { getPrStateLabel, getPrStateTone } from './overviewHelpers'
 
 export function tr(key: string, en: string, zh: string, ...args: (string | number)[]): string {
   const resolved = t(key, ...args)
   if (resolved !== key) return resolved
   const tpl = getLang().startsWith('zh') ? zh : en
   return args.length ? tpl.replace(/\{(\d+)\}/g, (_, i) => String(args[Number(i)] ?? '')) : tpl
+}
+
+export function localizePrStateLabel(state: string, isDraft?: boolean): string {
+  const upper = String(state || '').toUpperCase()
+  if (upper === 'MERGED') return tr('workspace.overview.pr_merged', 'Merged', '已合并')
+  if (upper === 'CLOSED') return tr('workspace.overview.pr_closed', 'Closed', '已关闭')
+  if (upper === 'OPEN') {
+    return isDraft
+      ? tr('workspace.overview.pr_draft', 'Draft', '草稿')
+      : tr('workspace.overview.pr_open', 'Open', '进行中')
+  }
+  return getPrStateLabel(state, isDraft)
+}
+
+export function localizeSubagentStatusLabel(status?: string | null): string {
+  const raw = String(status || '').trim().toLowerCase()
+  if (raw === 'swapping_model') return tr('workspace.subagents.status_swapping', 'Swapping Model', '切换模型中')
+  if (raw === 'timeout') return tr('workspace.subagents.status_timeout', 'Timeout', '已超时')
+  switch (classifySubagentStatus(status)) {
+    case 'stalled': return tr('workspace.subagents.status_stalled', 'Stalled', '疑似卡住')
+    case 'done': return tr('workspace.subagents.status_completed', 'Completed', '已完成')
+    case 'error': return tr('workspace.subagents.status_failed', 'Failed', '已失败')
+    case 'cancelled': return tr('workspace.subagents.status_cancelled', 'Cancelled', '已取消')
+    default: return tr('workspace.subagents.status_running', 'Running', '运行中')
+  }
 }
 
 export const FOCUS_RING =
@@ -36,7 +61,7 @@ export const LIST_ROW_BTN =
   `w-full flex items-center gap-2 px-2 py-1.5 rounded-[6px] text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
 
 export const QUICK_NAV_BTN =
-  `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] border text-left text-[12.5px] font-medium active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
+  `w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-[6px] border text-left text-[12.5px] font-medium text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] hover:border-[var(--border)] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${FOCUS_RING}`
 
 export const MENU_ITEM =
   `w-full flex items-center gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:opacity-80 cursor-pointer ${FOCUS_RING}`
@@ -95,12 +120,13 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={() => onSelectTab('changes')}
-        className={QUICK_NAV_BTN}
-        style={{
-          backgroundColor: activeTab === 'changes' || changesCount > 0 ? 'var(--elevated-bg, var(--bg-primary))' : 'transparent',
-          borderColor: activeTab === 'changes' ? 'var(--accent)' : 'var(--border)',
-          color: 'var(--text-primary)',
-        }}
+        className={`${QUICK_NAV_BTN} ${
+          activeTab === 'changes'
+            ? 'bg-[var(--elevated-bg,var(--bg-primary))] border-[var(--accent)] hover:border-[var(--accent)]'
+            : changesCount > 0
+              ? 'bg-[var(--elevated-bg,var(--bg-primary))] border-[var(--border)] hover:border-[var(--accent)]'
+              : 'bg-transparent border-[var(--border)] hover:border-[var(--accent)]'
+        }`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <FileDiff size={14} className="shrink-0 text-[var(--accent)]" />
@@ -122,8 +148,7 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={() => onSelectTab('files')}
-        className={QUICK_NAV_BTN}
-        style={{ backgroundColor: 'transparent', borderColor: 'transparent', color: 'var(--text-primary)' }}
+        className={`${QUICK_NAV_BTN} bg-transparent border-transparent`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <FolderOpen size={14} className="shrink-0 text-[var(--text-secondary)]" />
@@ -135,8 +160,7 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={() => onSelectTab('terminal')}
-        className={QUICK_NAV_BTN}
-        style={{ backgroundColor: 'transparent', borderColor: 'transparent', color: 'var(--text-primary)' }}
+        className={`${QUICK_NAV_BTN} bg-transparent border-transparent`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <Terminal size={14} className="shrink-0 text-[var(--text-secondary)]" />
@@ -148,8 +172,7 @@ export function OverviewQuickActions({
       <button
         type="button"
         onClick={onOpenPlugins}
-        className={QUICK_NAV_BTN}
-        style={{ backgroundColor: 'transparent', borderColor: 'transparent', color: 'var(--text-primary)' }}
+        className={`${QUICK_NAV_BTN} bg-transparent border-transparent`}
       >
         <span className="flex items-center gap-2 min-w-0">
           <Puzzle size={14} className="shrink-0 text-[var(--text-secondary)]" />

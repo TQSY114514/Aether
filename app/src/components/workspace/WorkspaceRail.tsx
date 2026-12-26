@@ -32,6 +32,8 @@ export interface WorkspaceRailProps {
   onHide: () => void
   /** Explicitly closes the rail and unmounts preserved panes / clears active preview. */
   onClose?: () => void
+  /** Increment to trigger an explicit close (including clearing mountedTabs) from outside the rail. */
+  closeSignal?: number
   changesCount?: number
   runningAgentsCount?: number
   artifactsCount?: number
@@ -63,7 +65,7 @@ const HEADER_BTN =
 
 export default function WorkspaceRail({
   open, activeTab, width, wideMode, onTabChange, onWidthChange, onToggleWideMode,
-  onHide, onClose, changesCount = 0, runningAgentsCount = 0, artifactsCount = 0,
+  onHide, onClose, closeSignal, changesCount = 0, runningAgentsCount = 0, artifactsCount = 0,
   hasActivePreview = false, previewTarget, onPreviewTargetChange, onOpenPreview,
   sessionId, rootPath, previewFilePath, overviewNode, changesNode, agentsNode,
   filesNode, previewNode, terminalNode, className = '',
@@ -83,6 +85,8 @@ export default function WorkspaceRail({
   const dragStateRef = useRef<{ startX: number; startWidth: number } | null>(null)
   const dragCleanupRef = useRef<(() => void) | null>(null)
   const tabBtnRefs = useRef<Array<HTMLButtonElement | null>>([])
+  const asideRef = useRef<HTMLElement>(null)
+  const lastCloseSignalRef = useRef<number>(closeSignal ?? 0)
 
   const clampedWidth = clampRailWidth(width)
   const isWide = wideMode !== undefined ? wideMode : clampedWidth >= 560
@@ -118,10 +122,15 @@ export default function WorkspaceRail({
     return () => window.removeEventListener('aether:open-preview', onGlobalPreview)
   }, [handleOpenPreview])
 
+  const getRenderedWidth = useCallback(() => {
+    const rectW = asideRef.current?.getBoundingClientRect().width ?? 0
+    return rectW > 0 ? Math.round(rectW) : clampedWidth
+  }, [clampedWidth])
+
   const handleResizePointerDown = useCallback((e: React.PointerEvent) => {
     e.preventDefault()
     dragCleanupRef.current?.()
-    dragStateRef.current = { startX: e.clientX, startWidth: clampedWidth }
+    dragStateRef.current = { startX: e.clientX, startWidth: getRenderedWidth() }
     setDragging(true)
     const onMove = (ev: PointerEvent) => {
       const st = dragStateRef.current
@@ -141,13 +150,14 @@ export default function WorkspaceRail({
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onEnd)
     window.addEventListener('pointercancel', onEnd)
-  }, [clampedWidth, onWidthChange])
+  }, [getRenderedWidth, onWidthChange])
 
   const handleResizeKeyDown = useCallback((e: React.KeyboardEvent) => {
-    if (e.key === 'ArrowLeft') { e.preventDefault(); onWidthChange(clampRailWidth(clampedWidth + 24)) }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); onWidthChange(clampRailWidth(clampedWidth - 24)) }
+    const current = getRenderedWidth()
+    if (e.key === 'ArrowLeft') { e.preventDefault(); onWidthChange(clampRailWidth(current + 24)) }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); onWidthChange(clampRailWidth(current - 24)) }
     else if (e.key === 'Home') { e.preventDefault(); onWidthChange(RAIL_DEFAULT_WIDTH) }
-  }, [clampedWidth, onWidthChange])
+  }, [getRenderedWidth, onWidthChange])
 
   const handleToggleWide = useCallback(() => {
     if (onToggleWideMode) onToggleWideMode()
@@ -161,6 +171,13 @@ export default function WorkspaceRail({
     if (onClose) onClose()
     else { onPreviewTargetChange?.(null); onHide() }
   }, [previewTarget, onClose, onPreviewTargetChange, onHide])
+
+  useEffect(() => {
+    if (closeSignal !== undefined && closeSignal !== lastCloseSignalRef.current) {
+      lastCloseSignalRef.current = closeSignal
+      handleExplicitClose()
+    }
+  }, [closeSignal, handleExplicitClose])
 
   const handleActivityClick = useCallback((tab: WorkspaceTab) => {
     if (open && activeTab === tab) onHide()
@@ -231,6 +248,7 @@ export default function WorkspaceRail({
     <div className={`relative flex shrink-0 h-full min-h-0 max-w-full ${className}`}>
       {keepPanesAlive && (
         <aside
+          ref={asideRef}
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
           className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] ${

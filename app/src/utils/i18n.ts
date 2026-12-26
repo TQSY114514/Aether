@@ -2002,7 +2002,17 @@ const translations: Record<string, Record<string, string>> = {
     "workspace.overview.msgs": "{0} msgs",
     "projects.overview.path_copied": "Workspace path copied",
     "common.copy_failed": "Copy failed",
-    "workspace.overview.pr_draft": "Draft"
+    "workspace.overview.pr_draft": "Draft",
+    "workspace.overview.pr_open": "Open",
+    "workspace.overview.pr_merged": "Merged",
+    "workspace.overview.pr_closed": "Closed",
+    "workspace.subagents.status_running": "Running",
+    "workspace.subagents.status_stalled": "Stalled",
+    "workspace.subagents.status_swapping": "Swapping Model",
+    "workspace.subagents.status_timeout": "Timeout",
+    "workspace.subagents.status_completed": "Completed",
+    "workspace.subagents.status_failed": "Failed",
+    "workspace.subagents.status_cancelled": "Cancelled"
   },
   "zh-CN": {
     "common.browse": "浏览...",
@@ -3915,7 +3925,17 @@ const translations: Record<string, Record<string, string>> = {
     "workspace.overview.msgs": "{0} 条消息",
     "projects.overview.path_copied": "已复制工作区路径",
     "common.copy_failed": "复制失败",
-    "workspace.overview.pr_draft": "草稿"
+    "workspace.overview.pr_draft": "草稿",
+    "workspace.overview.pr_open": "进行中",
+    "workspace.overview.pr_merged": "已合并",
+    "workspace.overview.pr_closed": "已关闭",
+    "workspace.subagents.status_running": "运行中",
+    "workspace.subagents.status_stalled": "疑似卡住",
+    "workspace.subagents.status_swapping": "切换模型中",
+    "workspace.subagents.status_timeout": "已超时",
+    "workspace.subagents.status_completed": "已完成",
+    "workspace.subagents.status_failed": "已失败",
+    "workspace.subagents.status_cancelled": "已取消"
   },
   "es": {
     "app.name": "Aether",
@@ -14491,7 +14511,17 @@ const translations: Record<string, Record<string, string>> = {
     "workspace.overview.msgs": "{0} 則訊息",
     "projects.overview.path_copied": "已複製工作區路徑",
     "common.copy_failed": "複製失敗",
-    "workspace.overview.pr_draft": "草稿"
+    "workspace.overview.pr_draft": "草稿",
+    "workspace.overview.pr_open": "進行中",
+    "workspace.overview.pr_merged": "已合併",
+    "workspace.overview.pr_closed": "已關閉",
+    "workspace.subagents.status_running": "執行中",
+    "workspace.subagents.status_stalled": "疑似卡住",
+    "workspace.subagents.status_swapping": "切換模型中",
+    "workspace.subagents.status_timeout": "已逾時",
+    "workspace.subagents.status_completed": "已完成",
+    "workspace.subagents.status_failed": "已失敗",
+    "workspace.subagents.status_cancelled": "已取消"
   },
   "ar": {
     "app.name": "Aether",

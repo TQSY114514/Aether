@@ -18,7 +18,7 @@ import { useUI } from '@/components/ui/feedback'
 import { t } from '@/utils/i18n'
 import {
   applySubagentProgressDelta, applySubagentStreamDelta, applySubagentToolDelta,
-  getSubagentApi, isSubagentActive, mergeSubagentSources,
+  flattenStoreSubagents, getSubagentApi, isSubagentActive, mergeSubagentSources,
   type SubagentRecord,
 } from './agentsHelpers'
 import {
@@ -26,15 +26,15 @@ import {
   type PreviewTarget, type WorkspaceTab,
 } from './workspaceState'
 import {
-  extractWorkspaceBasename, getArtifactKindLabel, getPrStateLabel,
+  extractWorkspaceBasename, getArtifactKindLabel,
   isSafeGitHubPrUrl, normalizePullRequests, OVERVIEW_DEFAULT_ARTIFACT_LIMIT,
   OVERVIEW_DEFAULT_PR_LIMIT, OVERVIEW_DEFAULT_SUBAGENT_LIMIT, sliceWithOverflow,
   type OverviewPullRequest,
 } from './overviewHelpers'
 import {
-  ArtifactIcon, COUNT_BADGE, FOCUS_RING, LIST_ROW_BTN, MENU_ITEM,
-  OverviewQuickActions, OverviewSnapshotCard, PrStatusIcon, SECTION_HEADER,
-  SubagentIcon, tr,
+  ArtifactIcon, COUNT_BADGE, FOCUS_RING, LIST_ROW_BTN, localizePrStateLabel,
+  localizeSubagentStatusLabel, MENU_ITEM, OverviewQuickActions, OverviewSnapshotCard,
+  PrStatusIcon, SECTION_HEADER, SubagentIcon, tr,
 } from './OverviewSections'
 
 export interface OverviewPanelProps {
@@ -114,6 +114,7 @@ export default function OverviewPanel({
       setPrsError(null)
       setPrsExpanded(false)
       setIpcSubagents([])
+      setLiveDeltas({})
       setSubsError(null)
     }
 
@@ -184,10 +185,32 @@ export default function OverviewPanel({
 
   const mergedSubagents = useMemo<SubagentRecord[]>(() => {
     if (sessionId == null) return []
+    const knownIds = new Set<string>()
+    const knownChildSessions = new Set<number>()
+    for (const raw of ipcSubagents) {
+      if (!raw || typeof raw !== 'object') continue
+      if (typeof raw.id === 'string' && raw.id) knownIds.add(raw.id)
+      if (raw.childSessionId != null && Number.isFinite(Number(raw.childSessionId))) {
+        knownChildSessions.add(Number(raw.childSessionId))
+      }
+    }
+    for (const rec of flattenStoreSubagents(subagentsByMessage, sessionId)) {
+      if (rec.id) knownIds.add(rec.id)
+      if (rec.childSessionId != null) knownChildSessions.add(Number(rec.childSessionId))
+    }
+    const scopedDeltas: Record<string, Partial<SubagentRecord>> = {}
+    for (const [id, patch] of Object.entries(liveDeltas)) {
+      if (!id || !patch) continue
+      const matchesParent = patch.parentSessionId != null && Number(patch.parentSessionId) === Number(sessionId)
+      const matchesChild = patch.childSessionId != null && knownChildSessions.has(Number(patch.childSessionId))
+      if (knownIds.has(id) || matchesChild || matchesParent) {
+        scopedDeltas[id] = patch
+      }
+    }
     return mergeSubagentSources({
       ipcItems: ipcSubagents,
       storeByMessage: subagentsByMessage,
-      liveDeltas,
+      liveDeltas: scopedDeltas,
       activeSessionId: sessionId,
       filterScope: 'current',
     })
@@ -197,6 +220,28 @@ export default function OverviewPanel({
     () => mergedSubagents.filter((s) => isSubagentActive(s.status)).length,
     [mergedSubagents]
   )
+
+  // Poll subagent.list while any subagent is active so terminal transitions
+  // (done/failed/cancelled) settle even without a dedicated completion event.
+  useEffect(() => {
+    if (sessionId == null || runningSubagents === 0) return
+    const subApi = getSubagentApi()
+    if (!subApi?.list) return
+    let cancelled = false
+    const timer = window.setInterval(() => {
+      const seq = refreshSeqRef.current
+      subApi.list({ parentSessionId: sessionId, includeCompleted: true })
+        .then((rows) => {
+          if (cancelled || refreshSeqRef.current !== seq) return
+          setIpcSubagents(Array.isArray(rows) ? rows : [])
+        })
+        .catch(() => {})
+    }, 3000)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [sessionId, runningSubagents])
 
   const artifacts = useMemo(() => extractArtifactsFromMessages(messages), [messages])
 
@@ -364,12 +409,12 @@ export default function OverviewPanel({
               <Loader2 size={11} className="animate-spin motion-reduce:animate-none" />
               <span>{t('common.loading')}</span>
             </div>
+          ) : prsError && prs.length === 0 ? (
+            <div className="px-2 py-1.5 text-[11px] leading-relaxed" style={{ color: 'var(--error)' }}>{prsError}</div>
           ) : !prsAvailable && prs.length === 0 ? (
             <div className="px-2 py-1.5 text-[11px] text-[var(--text-muted)] leading-relaxed">
               {t('workspace.overview.prs_unavailable')}
             </div>
-          ) : prsError && prs.length === 0 ? (
-            <div className="px-2 py-1.5 text-[11px]" style={{ color: 'var(--error)' }}>{prsError}</div>
           ) : prs.length === 0 ? (
             <div className="px-2 py-1.5 text-[11px] text-[var(--text-muted)]">
               {t('workspace.overview.prs_empty')}
@@ -377,7 +422,7 @@ export default function OverviewPanel({
           ) : (
             <div className="space-y-0.5">
               {prSlice.visible.map((pr) => {
-                const stateLabel = getPrStateLabel(pr.state, pr.isDraft)
+                const stateLabel = localizePrStateLabel(pr.state, pr.isDraft)
                 return (
                   <button
                     key={pr.number}
@@ -456,7 +501,7 @@ export default function OverviewPanel({
                   key={sub.id}
                   type="button"
                   onClick={() => onInspectSubagent(sub.id)}
-                  aria-label={`${sub.name} (${sub.status})${sub.task ? `: ${sub.task}` : ''}`}
+                  aria-label={`${sub.name} (${localizeSubagentStatusLabel(sub.status)})${sub.task ? `: ${sub.task}` : ''}`}
                   className={LIST_ROW_BTN}
                 >
                   <SubagentIcon status={sub.status} />

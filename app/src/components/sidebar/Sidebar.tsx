@@ -306,6 +306,21 @@ export default function Sidebar() {
     }
   }
 
+  const handleFooterNav = useCallback((v: 'chat' | 'models' | 'memory' | 'skills' | 'settings' | 'arena' | 'workspace') => {
+    const settingsTabMap: Partial<Record<string, string>> = {
+      models: 'providers-routing',
+      memory: 'memory-evolution',
+      skills: 'extensions-mcp',
+      settings: 'general',
+    }
+    const targetDomain = settingsTabMap[v]
+    if (v === currentView && targetDomain) {
+      window.dispatchEvent(new CustomEvent('aether:settings-tab', { detail: targetDomain }))
+      return
+    }
+    setCurrentView(v)
+  }, [currentView, setCurrentView])
+
   const allVisibleSelected = visibleSessionIds.length > 0 && visibleSessionIds.every((id) => selectedIds.has(id))
   const menuCoords = ctxMenu && typeof window !== 'undefined' ? clampMenuCoords(ctxMenu.x, ctxMenu.y, window.innerWidth, window.innerHeight) : null
 
@@ -338,7 +353,7 @@ export default function Sidebar() {
           <div className="w-5 my-1.5 border-t border-[var(--border)]" />
           <div className="mt-auto flex flex-col items-center gap-1 w-full">
             <MascotCompanion compact />
-            <SidebarFooterNav currentView={currentView} compact onSelect={(v) => setCurrentView(v)} />
+            <SidebarFooterNav currentView={currentView} compact onSelect={handleFooterNav} />
           </div>
         </div>
       ) : (
@@ -544,7 +559,7 @@ export default function Sidebar() {
           )}
 
           <MascotCompanion />
-          <SidebarFooterNav currentView={currentView} onSelect={(v) => setCurrentView(v)} />
+          <SidebarFooterNav currentView={currentView} onSelect={handleFooterNav} />
         </div>
       )}
 

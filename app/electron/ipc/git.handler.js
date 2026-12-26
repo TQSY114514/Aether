@@ -204,7 +204,7 @@ function registerGitHandlers(ipcMain, db) {
   ipcMain.handle('git:prs', async (_e, opts = {}) => {
     const resolved = resolveAuthorizedRoot(opts)
     if (!resolved.ok) return { success: false, available: false, prs: [], error: resolved.error }
-    const gitRoot = gitAutoCommit.isGitRepo(resolved.root)
+    const gitRoot = await checkpoints.nearestGitRootAsync(resolved.root)
     if (!gitRoot) return { success: true, available: false, prs: [] }
     if (!isAuthorizedWorkspace(db, gitRoot)) {
       return { success: false, available: false, prs: [], error: 'unauthorized repository root' }

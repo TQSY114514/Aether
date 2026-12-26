@@ -1909,5 +1909,15 @@
   "workspace.overview.msgs": "{0} msgs",
   "projects.overview.path_copied": "Workspace path copied",
   "common.copy_failed": "Copy failed",
-  "workspace.overview.pr_draft": "Draft"
+  "workspace.overview.pr_draft": "Draft",
+  "workspace.overview.pr_open": "Open",
+  "workspace.overview.pr_merged": "Merged",
+  "workspace.overview.pr_closed": "Closed",
+  "workspace.subagents.status_running": "Running",
+  "workspace.subagents.status_stalled": "Stalled",
+  "workspace.subagents.status_swapping": "Swapping Model",
+  "workspace.subagents.status_timeout": "Timeout",
+  "workspace.subagents.status_completed": "Completed",
+  "workspace.subagents.status_failed": "Failed",
+  "workspace.subagents.status_cancelled": "Cancelled"
 }
