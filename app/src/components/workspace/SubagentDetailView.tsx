@@ -15,7 +15,7 @@ import { t } from '@/utils/i18n'
 import { showToast } from '@/components/ui/feedback'
 import TraceWaterfall from './TraceWaterfall'
 import {
-  getSubagentApi, isSubagentActive, getSubagentStatusLabel, getSubagentStatusTone,
+  getSubagentApi, classifySubagentStatus, isSubagentActive, getSubagentStatusLabel, getSubagentStatusTone,
   truncateProviderName, getEndpointKindLabel, formatTtftMs, formatElapsedMs, formatIdleMs,
   isIdleWarning, formatTokenSummary, formatCostUsd, formatSwapPills, normalizeToolEvents,
   mergeStreamEventLists, mergeLiveStreamEvents, mergeTailText, toneBadgeStyle, tl,
@@ -257,7 +257,30 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
   }, [allModels, providerMap, modelSearch])
 
   const mergedStreamEvents = useMemo(() => mergeLiveStreamEvents(transcript.streamEvents, subagent.streamEvents, lastSnapshotAtRef.current), [transcript.streamEvents, subagent.streamEvents])
-  const toolCards = useMemo(() => normalizeToolEvents({ toolCalls: transcript.toolCalls, streamEvents: mergedStreamEvents, currentTool: active ? subagent.currentTool : null }), [transcript.toolCalls, mergedStreamEvents, active, subagent.currentTool])
+  const toolCards = useMemo(() => {
+    const raw = normalizeToolEvents({ toolCalls: transcript.toolCalls, streamEvents: mergedStreamEvents, currentTool: active ? subagent.currentTool : null })
+    if (active) return raw
+    const settledStatus: NormalizedToolCard['status'] = classifySubagentStatus(subagent.status) === 'error' ? 'error' : 'info'
+    return raw.map((card) => (card.status === 'running' ? { ...card, status: settledStatus } : card))
+  }, [transcript.toolCalls, mergedStreamEvents, active, subagent.currentTool, subagent.status])
+
+  useEffect(() => {
+    if (activeTab !== 'tools' || !selectedToolId) return
+    const reduced = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const raf = requestAnimationFrame(() => {
+      timer = setTimeout(() => {
+        document.getElementById(`sa-tool-${selectedToolId}`)?.scrollIntoView({
+          block: 'nearest',
+          behavior: reduced ? 'auto' : 'smooth',
+        })
+      }, reduced ? 0 : 210)
+    })
+    return () => {
+      cancelAnimationFrame(raf)
+      if (timer) clearTimeout(timer)
+    }
+  }, [selectedToolId, activeTab])
   const visibleMessages = useMemo(() => transcript.messages.filter((m) => m.role !== 'system'), [transcript.messages])
   const liveOutput = mergeTailText(transcript.outputTail, subagent.liveOutputTail) || ''
   const liveThinking = mergeTailText(transcript.thinkingTail, subagent.liveThinkingTail) || ''
@@ -447,11 +470,7 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
                 <TraceWaterfall
                   cards={toolCards}
                   selectedId={selectedToolId}
-                  onSelectCard={(id) => {
-                    setSelectedToolId(id)
-                    const el = document.getElementById(`sa-tool-${id}`)
-                    el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
-                  }}
+                  onSelectCard={(id) => setSelectedToolId(id)}
                 />
                 {toolCards.map((card) => (
                   <ToolCardRow

@@ -337,6 +337,11 @@ function buildMockPreloadScript(theme) {
         history: () => Promise.resolve([]),
         list: () => Promise.resolve([]),
       }),
+      background: makeNs({
+        get: () => Promise.resolve(null),
+        set: () => ok(),
+        clear: () => ok(),
+      }),
       chat: makeNs({
         onStreamChunk: noop,
         onThinkingStart: noop,
@@ -491,7 +496,16 @@ async function captureScenario(cdp, url, scenario) {
         const innerWidth = window.innerWidth;
         const theme = document.documentElement.getAttribute('data-theme');
         const bg = getComputedStyle(document.body).backgroundColor;
-        return { width: rect.width, height: rect.height, textLen: text.length, errorBoundary, scrollWidth, innerWidth, theme, bg };
+        const hasCustomBg = Boolean(document.querySelector('img[src*="object Object"], [data-custom-bg="true"]'));
+        let clippedCount = 0;
+        const checkEls = document.querySelectorAll('section[aria-label] > button, [role="tablist"]');
+        for (const el of checkEls) {
+          const style = getComputedStyle(el);
+          if ((style.overflowX === 'hidden' || style.overflowX === 'clip') && el.scrollWidth > el.clientWidth + 1) {
+            clippedCount++;
+          }
+        }
+        return { width: rect.width, height: rect.height, textLen: text.length, errorBoundary, scrollWidth, innerWidth, theme, bg, hasCustomBg, clippedCount };
       })()`,
     }, sessionId)
 
@@ -500,31 +514,55 @@ async function captureScenario(cdp, url, scenario) {
     const outPath = path.join(OUT_DIR, scenario.file)
     fs.writeFileSync(outPath, Buffer.from(shot.data, 'base64'))
 
-    const ok = pageErrors.length === 0 && !metrics.errorBoundary && metrics.textLen > 20 && metrics.height > 0 && metrics.scrollWidth <= metrics.innerWidth + 1
+    const ok = pageErrors.length === 0
+      && !metrics.errorBoundary
+      && !metrics.hasCustomBg
+      && metrics.clippedCount === 0
+      && metrics.textLen > 20
+      && metrics.height > 0
+      && metrics.scrollWidth <= metrics.innerWidth
     return { scenario: scenario.file, outPath, ok, metrics, pageErrors }
   } finally {
     try { await cdp.send('Target.closeTarget', { targetId }) } catch {}
   }
 }
 
+async function waitForChildExit(proc, timeoutMs = 3000) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) return
+  await new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      try { proc.kill('SIGKILL') } catch {}
+      resolve()
+    }, timeoutMs)
+    if (typeof timer.unref === 'function') timer.unref()
+    proc.once('exit', () => { clearTimeout(timer); resolve() })
+  })
+}
+
 async function main() {
+  const allowSkip = process.argv.includes('--allow-skip')
   if (!fs.existsSync(path.join(DIST_DIR, 'index.html'))) {
     console.log('[audit:ui] SKIP: app/dist/index.html not found. Run `npx vite build` first.')
-    process.exit(0)
+    process.exit(allowSkip ? 0 : 2)
   }
   const chromeBin = findChromeBinary()
   if (!chromeBin) {
     console.log('[audit:ui] SKIP: No Chrome/Chromium/Edge binary found (set CHROME_BIN to override).')
-    process.exit(0)
+    process.exit(allowSkip ? 0 : 2)
   }
 
-  fs.mkdirSync(OUT_DIR, { recursive: true })
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-ui-audit-'))
-  const { server, url } = await startStaticServer(DIST_DIR)
+  let userDataDir = null
+  let server = null
   let chromeProc = null
   let cdp = null
 
   try {
+    fs.mkdirSync(OUT_DIR, { recursive: true })
+    userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-ui-audit-'))
+    const srv = await startStaticServer(DIST_DIR)
+    server = srv.server
+    const url = srv.url
+
     chromeProc = spawn(chromeBin, [
       '--headless=new',
       '--disable-gpu',
@@ -562,11 +600,14 @@ async function main() {
     }
   } finally {
     cdp?.close()
-    if (chromeProc && !chromeProc.killed) {
+    if (chromeProc && chromeProc.exitCode === null && chromeProc.signalCode === null) {
       try { chromeProc.kill('SIGTERM') } catch {}
+      await waitForChildExit(chromeProc, 3000)
     }
-    try { server.close() } catch {}
-    try { fs.rmSync(userDataDir, { recursive: true, force: true }) } catch {}
+    try { server?.close() } catch {}
+    if (userDataDir) {
+      try { fs.rmSync(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }) } catch {}
+    }
   }
 }
 

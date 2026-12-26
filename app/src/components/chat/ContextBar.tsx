@@ -98,7 +98,7 @@ export default function ContextBar() {
               <span
                 key={s.role}
                 title={`${s.role}: ${formatTokens(s.tokens)} (${s.count} msgs)`}
-                className="h-full rounded-full transition-[width] duration-[var(--dur-panel)] ease-[var(--ease-out)] motion-reduce:transition-none"
+                className="h-full rounded-full transition-[opacity,background-color] duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none"
                 style={{
                   width: `${used > 0 ? (s.tokens / used) * 100 : 0}%`,
                   backgroundColor: ROLE_COLORS[s.role] || 'var(--text-muted)',

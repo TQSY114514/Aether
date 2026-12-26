@@ -81,8 +81,8 @@ Desktop workbench side panels resize dynamically via drag handles, so media quer
 
 | Container Width | Layout Mode | Behavior |
 | :--- | :--- | :--- |
-| `< 340px` | Compact | Quick actions stack in 1 column; verbose secondary metadata wraps cleanly without clipping |
-| `>= 340px` | Standard | Quick actions use 2-column grid (`@[340px]/rail:grid-cols-2`); Git snapshot metadata sits inline |
+| `< 360px` | Compact | Quick actions stack in 1 column; verbose secondary metadata wraps cleanly without clipping |
+| `>= 360px` | Standard | Quick actions use 2-column grid (`@[360px]/rail:grid-cols-2`); Git diff `+/-` counts appear at `>= 440px` (`@[440px]/rail:inline`) so the Review label stays legible |
 | `>= 520px` | Wide | Comfortable multi-column inspection for diffs, subagent traces, and preview panes |
 
 ---

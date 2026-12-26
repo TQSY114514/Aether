@@ -594,13 +594,11 @@ export function normalizeToolEvents(opts: {
     if (isResult && coalesceRunningToolCard(cards, toolName, { preview, formatted, status, latencyMs: tc.latencyMs ?? null, resultText, errorText })) continue
     cards.push({ id: String(tc.id ?? `tc_${tc.seq ?? i}`), seq: tc.seq, kind: 'tool', toolName, summary: toolSummary(toolName, preview), argsPreview: preview, argsFormatted: formatted, status, latencyMs: tc.latencyMs ?? null, resultText, errorText, timestamp: tc.timestamp ?? null })
   }
-
   const persistedCounts = new Map<string, number>()
   for (const c of cards) {
     const sig = `${c.toolName}|${c.summary}|${c.status}`
     persistedCounts.set(sig, (persistedCounts.get(sig) || 0) + 1)
   }
-
   const liveCards: NormalizedToolCard[] = []
   for (let i = 0; i < (streamEvents || []).length; i++) {
     const evt = streamEvents![i]
@@ -612,7 +610,6 @@ export function normalizeToolEvents(opts: {
       liveCards.push({ id: `${type}_${evt.seq ?? i}`, seq: evt.seq, kind: type === 'parent_steer' ? 'steer' : 'hot_swap', toolName: type === 'parent_steer' ? 'Steering Instruction' : 'Model Hot-Swap', summary: previewStr(msg, 100), argsPreview: [], status: 'info', elapsedMs: evt.elapsedMs ?? null, resultText: msg, timestamp: evt.timestamp ?? null })
       continue
     }
-
     const parsed = tryParseJson(evt.content)
     const payload = (parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}) as Record<string, any>
     const toolName = String(evt.name || evt.toolName || payload.name || payload.toolName || extractTruncatedToolName(parsed) || (typeof parsed === 'string' && type.includes('start') ? parsed : '') || evt.type || 'tool')
@@ -641,7 +638,10 @@ export function normalizeToolEvents(opts: {
     if (rem > 0) { persistedCounts.set(sig, rem - 1); continue }
     cards.push(lc)
   }
-
+  if (cards.length > 1) {
+    if (cards.every((c) => typeof c.timestamp === 'number' && Number.isFinite(c.timestamp))) cards.sort((a, b) => (a.timestamp as number) - (b.timestamp as number))
+    else if (cards.every((c) => typeof c.seq === 'number' && Number.isFinite(c.seq))) cards.sort((a, b) => (a.seq as number) - (b.seq as number))
+  }
   if (currentTool && !cards.some((c) => c.kind === 'tool' && c.toolName === currentTool && c.status === 'running')) {
     cards.push({ id: `active_${currentTool}`, kind: 'tool', toolName: currentTool, summary: 'Executing...', argsPreview: [], status: 'running' })
   }

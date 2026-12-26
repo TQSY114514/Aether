@@ -7,11 +7,13 @@ description: Design, modify, or audit frontend UI components with Aether's Fluen
 
 Apply this workflow whenever creating, restyling, or reviewing files under `app/src/`.
 
-## 1. Read Before Editing
+## 1. Core System Summary (Read Before Editing)
 
-1. [`DESIGN.md`](../../../DESIGN.md) — 4px spacing grid (Fluent 2 / Carbon), control height ladder, typography scale, `@container/rail` breakpoints, motion contract.
-2. [`docs/ui-design.md`](../../../docs/ui-design.md) — anti-AI-slop bans, theme token discipline, interactive state requirements.
-3. `app/src/utils/theme.ts` — verify all 6 theme definitions before judging or changing colors.
+- **Spacing & grid (Fluent 2 / Carbon)**: 4px base grid (`--space-1`..`--space-8`, 2px micro-step `--space-0-5`). Keep compact control heights on the `--ctrl-h-xs/sm/md/lg` ladder (`24 / 28 / 32 / 36px`).
+- **Responsive panels**: inside resizable side rails (`WorkspaceRail`), use `@container/rail` breakpoints (e.g. `@[360px]/rail:grid-cols-2`, `@[440px]/rail:inline`) instead of viewport media queries.
+- **Themes (6 built-in + `auto`)**: `light` (Atelier warm archival paper), `dark` (Foundry charcoal + brass), `blue` (calm slate), `retro` (classical parchment + antique gold), `metalheart` (brushed industrial), and `postdigital` (Drafting Swiss ledger). Always read the active CSS tokens rather than hardcoding colors.
+
+When working inside an Aether source checkout, also consult [`DESIGN.md`](../../../DESIGN.md), [`docs/ui-design.md`](../../../docs/ui-design.md), and `app/src/utils/theme.ts` for full tables and rationale.
 
 ## 2. Hard Rules Checklist
 

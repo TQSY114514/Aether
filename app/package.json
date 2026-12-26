@@ -86,6 +86,7 @@
     "electron/featureFlags.js",
     "electron/worktreeManager.js",
     "electron/skills/",
+    "skills/",
     "package.json",
     "scripts/gen-third-party-notices.mjs",
     "README.md",

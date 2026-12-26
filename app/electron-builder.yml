@@ -27,6 +27,7 @@ extraResources:
 files:
   - electron/**/*
   - dist/**/*
+  - skills/**/*
   - package.json
   - LICENSE
   - NOTICE
