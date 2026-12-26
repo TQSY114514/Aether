@@ -277,6 +277,8 @@ export interface AppState {
   // Per-message subagents parallel state (from delegate_task / supervisor).
   subagentsByMessage: Record<number, {
     id: string
+    parentSessionId?: number | null
+    childSessionId?: number | null
     name: string
     task: string
     status: 'running' | 'done' | 'error' | 'cancelled' | 'timeout' | 'completed' | 'failed' | 'stalled_suspected'

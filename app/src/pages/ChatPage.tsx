@@ -99,7 +99,10 @@ export default function ChatPage() {
   const [agentsSection, setAgentsSection] = useState<'subagents' | 'tasks'>('subagents')
   const [agentsSectionNonce, setAgentsSectionNonce] = useState(0)
   const [railCloseSignal, setRailCloseSignal] = useState(0)
-  const [panelRunningSubagents, setPanelRunningSubagents] = useState<number | null>(null)
+  const [panelRunningState, setPanelRunningState] = useState<{ sessionId: number | null; count: number } | null>(null)
+  const handlePanelRunningCountChange = useCallback((count: number) => {
+    setPanelRunningState({ sessionId: currentSessionId, count })
+  }, [currentSessionId])
   const [browseDirOverride, setBrowseDirOverride] = useState<string | null>(null)
   const [viewFilePath, setViewFilePath] = useState<string | null>(null)
   const [reviewFocusHint, setReviewFocusHint] = useState<string | null>(null)
@@ -121,7 +124,7 @@ export default function ChatPage() {
   const handleCloseRail = useCallback(() => {
     setRail((prev) => ({ ...prev, open: false, previewTarget: null }))
     setSelectedSubagentId(null)
-    setPanelRunningSubagents(null)
+    setPanelRunningState(null)
     setBrowseDirOverride(null)
     setViewFilePath(null)
     setReviewFocusHint(null)
@@ -133,18 +136,25 @@ export default function ChatPage() {
     }
   }, [currentSessionId])
 
+  useEffect(() => { setSelectedSubagentId(null) }, [currentSessionId])
+
   const storeRunningSubagents = useMemo(() => {
+    if (currentSessionId == null) return 0
     const activeIds = new Set<string>()
     for (const list of Object.values(subagentsByMessage)) {
       if (!Array.isArray(list)) continue
       for (const item of list) {
-        if (item?.id && (item.status === 'running' || item.status === 'stalled_suspected')) activeIds.add(item.id)
+        if (!item?.id) continue
+        if (item.parentSessionId != null && Number(item.parentSessionId) !== Number(currentSessionId)) continue
+        if (item.status === 'running' || item.status === 'stalled_suspected') activeIds.add(item.id)
       }
     }
     return activeIds.size
-  }, [subagentsByMessage])
+  }, [subagentsByMessage, currentSessionId])
 
-  const effectiveRunningSubagents = panelRunningSubagents !== null ? panelRunningSubagents : storeRunningSubagents
+  const effectiveRunningSubagents = panelRunningState && panelRunningState.sessionId === currentSessionId
+    ? panelRunningState.count
+    : storeRunningSubagents
 
   // Arena selectors
   const scoreByModel = useMemo(() => {
@@ -606,7 +616,7 @@ export default function ChatPage() {
               sessionId={currentSessionId}
               selectedSubagentId={selectedSubagentId}
               onSelectSubagent={setSelectedSubagentId}
-              onRunningCountChange={setPanelRunningSubagents}
+              onRunningCountChange={handlePanelRunningCountChange}
               initialSection={agentsSection}
               sectionNonce={agentsSectionNonce}
             />

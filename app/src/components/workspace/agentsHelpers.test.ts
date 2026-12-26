@@ -364,4 +364,41 @@ describe('agentsHelpers — structured tool-event normalizer', () => {
     expect(live.map((e) => e.name)).toEqual(['read_file', 'grep_search'])
     expect(mergeTailText('Full prior output and done.', 'done.')).toBe('Full prior output and done.')
   })
+
+  it('strictly isolates current-session subagents and never leaks unknown or other-session live deltas', () => {
+    let deltas = applySubagentStreamDelta({}, { subagentId: 'sub_no_parent', type: 'text', delta: 'mystery' })
+    deltas = applySubagentToolDelta(deltas, { subagentId: 'sub_other', parentSessionId: 99, childSessionId: 199, tool: { name: 'bash' } })
+    deltas = applySubagentStreamDelta(deltas, { subagentId: 'sub_same', parentSessionId: 10, childSessionId: 110, type: 'text', delta: 'hello' })
+
+    expect(deltas.sub_other.parentSessionId).toBe(99)
+    expect(deltas.sub_other.childSessionId).toBe(199)
+    expect(deltas.sub_same.parentSessionId).toBe(10)
+    expect(deltas.sub_same.childSessionId).toBe(110)
+
+    // Unsaved/empty chat (activeSessionId = null) must never show other sessions' subagents.
+    expect(mergeSubagentSources({
+      ipcItems: [{ id: 'sub_other', parentSessionId: 99, name: 'B', task: 'run', status: 'running' }],
+      liveDeltas: deltas,
+      activeSessionId: null,
+      filterScope: 'current',
+    })).toEqual([])
+
+    // Chat A (session 10) sees only sub_same, never sub_no_parent or sub_other.
+    const chatA = mergeSubagentSources({
+      ipcItems: [{ id: 'sub_other_ipc', parentSessionId: 99, name: 'B', task: 'run', status: 'running' }],
+      liveDeltas: deltas,
+      activeSessionId: 10,
+      filterScope: 'current',
+    })
+    expect(chatA.map((s) => s.id)).toEqual(['sub_same'])
+
+    // Explicit "all" scope still exposes all subagents.
+    const all = mergeSubagentSources({
+      ipcItems: [{ id: 'sub_other_ipc', parentSessionId: 99, name: 'B', task: 'run', status: 'running' }],
+      liveDeltas: deltas,
+      activeSessionId: 10,
+      filterScope: 'all',
+    })
+    expect(all.map((s) => s.id).sort()).toEqual(['sub_no_parent', 'sub_other', 'sub_other_ipc', 'sub_same'])
+  })
 })

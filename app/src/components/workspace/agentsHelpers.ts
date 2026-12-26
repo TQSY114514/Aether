@@ -33,11 +33,12 @@ export interface SubagentRecord {
 }
 
 export interface SubagentStreamDelta {
-  subagentId?: string; id?: string; type?: 'thinking' | 'text' | string; delta?: string; content?: string; timestamp?: number
+  subagentId?: string; id?: string; parentSessionId?: number | null; childSessionId?: number | null
+  type?: 'thinking' | 'text' | string; delta?: string; content?: string; timestamp?: number
 }
 
 export interface SubagentToolDelta {
-  subagentId?: string; id?: string; timestamp?: number
+  subagentId?: string; id?: string; parentSessionId?: number | null; childSessionId?: number | null; timestamp?: number
   tool?: { id?: string | number; name?: string; toolName?: string; args?: unknown; result?: unknown; error?: unknown; latencyMs?: number | null; startedAt?: number | null } | string
 }
 
@@ -395,6 +396,8 @@ export function mergeSubagentSources(params: {
     if (merged.childSessionId != null) idByChildSession.set(merged.childSessionId, merged.id)
   }
 
+  if (filterScope === 'current' && activeSessionId == null) return []
+
   for (const raw of ipcItems || []) if (raw && typeof raw === 'object') upsert(normalizeIncomingRecord(raw))
   for (const rec of flattenStoreSubagents(storeByMessage, activeSessionId)) upsert(rec)
   for (const [id, patch] of Object.entries(liveDeltas || {})) {
@@ -404,12 +407,15 @@ export function mergeSubagentSources(params: {
       const merged = mergeSubagentRecord(existing, { ...patch, id: existing.id }, { allowStatusRegression: false })
       byId.set(merged.id, merged)
       if (merged.childSessionId != null) idByChildSession.set(merged.childSessionId, merged.id)
-    } else upsert(normalizeIncomingRecord({ id, ...patch }, activeSessionId))
+    } else if (filterScope === 'all' || (patch.parentSessionId != null && Number(patch.parentSessionId) === Number(activeSessionId))) {
+      // Never stamp activeSessionId onto unknown live deltas lacking parentSessionId.
+      upsert(normalizeIncomingRecord({ id, ...patch }, null))
+    }
   }
 
   let items = Array.from(byId.values())
   if (filterScope === 'current' && activeSessionId != null) {
-    items = items.filter((item) => item.parentSessionId == null || Number(item.parentSessionId) === Number(activeSessionId))
+    items = items.filter((item) => item.parentSessionId != null && Number(item.parentSessionId) === Number(activeSessionId))
   }
   return items.sort((a, b) => ((isSubagentActive(a.status) ? 0 : 1) - (isSubagentActive(b.status) ? 0 : 1)) || (sortTimestamp(b) - sortTimestamp(a)))
 }
@@ -422,6 +428,11 @@ export function groupSubagents(items: SubagentRecord[]): { active: SubagentRecor
 
 // ─── Real-time delta reducers ───────────────────────────────────────────────
 
+const sessionPatch = (p: { parentSessionId?: number | null; childSessionId?: number | null }) => ({
+  ...(p.parentSessionId != null ? { parentSessionId: p.parentSessionId } : {}),
+  ...(p.childSessionId != null ? { childSessionId: p.childSessionId } : {}),
+})
+
 export function applySubagentStreamDelta(prev: Record<string, Partial<SubagentRecord>>, payload: SubagentStreamDelta): Record<string, Partial<SubagentRecord>> {
   const id = payload?.subagentId || payload?.id
   const delta = payload?.delta ?? payload?.content ?? ''
@@ -432,7 +443,7 @@ export function applySubagentStreamDelta(prev: Record<string, Partial<SubagentRe
   return {
     ...prev,
     [id]: {
-      ...cur, id, ...(nextStatus ? { status: nextStatus } : {}), idleSinceLastActivityMs: 0,
+      ...cur, id, ...sessionPatch(payload), ...(nextStatus ? { status: nextStatus } : {}), idleSinceLastActivityMs: 0,
       liveThinkingTail: isThinking ? `${cur.liveThinkingTail || ''}${delta}`.slice(-MAX_TAIL_CHARS) : cur.liveThinkingTail,
       liveOutputTail: !isThinking ? `${cur.liveOutputTail || ''}${delta}`.slice(-MAX_TAIL_CHARS) : cur.liveOutputTail,
     },
@@ -453,10 +464,7 @@ export function applySubagentToolDelta(prev: Record<string, Partial<SubagentReco
     name: toolName, args: toolObj.args, result: toolObj.result, error: toolObj.error,
     latencyMs: toolObj.latencyMs ?? undefined, content: toolObj,
   }
-  return {
-    ...prev,
-    [id]: { ...cur, id, idleSinceLastActivityMs: 0, currentTool: isFinished ? null : toolName, streamEvents: [...(cur.streamEvents || []), evt].slice(-MAX_STREAM_EVENTS) },
-  }
+  return { ...prev, [id]: { ...cur, id, ...sessionPatch(payload), idleSinceLastActivityMs: 0, currentTool: isFinished ? null : toolName, streamEvents: [...(cur.streamEvents || []), evt].slice(-MAX_STREAM_EVENTS) } }
 }
 
 const PROGRESS_TRUTHY_KEYS = ['status', 'name', 'role', 'task', 'providerName', 'modelId', 'output'] as const
@@ -467,7 +475,7 @@ export function applySubagentProgressDelta(prev: Record<string, Partial<Subagent
   if (!id) return prev
   const t = String(payload.type || '').toLowerCase()
   if ((t === 'thinking' || t === 'thinking_delta' || t === 'text' || t === 'text_delta') && (payload.delta ?? payload.content)) {
-    return applySubagentStreamDelta(prev, { subagentId: id, type: t, delta: payload.delta ?? payload.content })
+    return applySubagentStreamDelta(prev, { subagentId: id, ...sessionPatch(payload), type: t, delta: payload.delta ?? payload.content })
   }
   const cur = prev[id] || { id }
   const next: Partial<SubagentRecord> = { ...cur, id }

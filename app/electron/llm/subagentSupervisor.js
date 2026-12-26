@@ -510,12 +510,24 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           onThinkingDelta: (delta) => {
             if (record._runGeneration !== runGen) return
             if (delta) liveBuffer.appendStreamDelta('thinking', delta)
-            emitRenderer('subagent:stream', { subagentId, type: 'thinking', delta })
+            emitRenderer('subagent:stream', {
+              subagentId,
+              parentSessionId: record.parentSessionId ?? null,
+              childSessionId: record.childSessionId ?? null,
+              type: 'thinking',
+              delta,
+            })
           },
           onStreamDelta: (delta) => {
             if (record._runGeneration !== runGen) return
             if (delta) liveBuffer.appendStreamDelta('text', delta)
-            emitRenderer('subagent:stream', { subagentId, type: 'text', delta })
+            emitRenderer('subagent:stream', {
+              subagentId,
+              parentSessionId: record.parentSessionId ?? null,
+              childSessionId: record.childSessionId ?? null,
+              type: 'text',
+              delta,
+            })
           },
           onToolCall: (entry) => {
             if (record._runGeneration !== runGen) return
@@ -524,7 +536,12 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
             } else {
               liveBuffer.appendToolEvent('tool_result', entry)
             }
-            emitRenderer('subagent:tool', { subagentId, tool: entry })
+            emitRenderer('subagent:tool', {
+              subagentId,
+              parentSessionId: record.parentSessionId ?? null,
+              childSessionId: record.childSessionId ?? null,
+              tool: entry,
+            })
           },
           onTurnComplete: (msgs) => {
             if (record._runGeneration !== runGen) return
@@ -542,7 +559,12 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
             } else if (evt.type === 'tool_result' || evt.type === 'tool_end') {
               liveBuffer.appendToolEvent('tool_result', evt)
             }
-            emitRenderer('agent:subagent-progress', { subagentId, ...evt })
+            emitRenderer('agent:subagent-progress', {
+              subagentId,
+              ...evt,
+              parentSessionId: record.parentSessionId ?? null,
+              childSessionId: record.childSessionId ?? null,
+            })
           },
         })
 

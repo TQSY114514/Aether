@@ -382,58 +382,102 @@ export function ensurePlanSnapshotListener() {
   })
 }
 
+// Per-session cache of live subagent maps so switching A -> B -> A restores
+// each chat's cards while keeping `store.subagentsByMessage` strictly scoped to
+// `currentSessionId`.
+const _subagentsBySession = new Map<number, Record<number, any[]>>()
+const _deletedSessionIds = new Set<number>()
+
+export function snapshotSessionSubagents(sessionId: number | null | undefined, map: Record<number, any[]>) {
+  if (sessionId == null) return
+  const sid = Number(sessionId)
+  if (_deletedSessionIds.has(sid)) return
+  _subagentsBySession.set(sid, { ...map })
+}
+
+export function restoreSessionSubagents(sessionId: number | null | undefined): Record<number, any[]> {
+  if (sessionId == null) return {}
+  const sid = Number(sessionId)
+  if (_deletedSessionIds.has(sid)) return {}
+  const cached = _subagentsBySession.get(sid)
+  return cached ? { ...cached } : {}
+}
+
+export function clearSessionSubagents(sessionId: number | null | undefined) {
+  if (sessionId == null) return
+  const sid = Number(sessionId)
+  _deletedSessionIds.add(sid)
+  _subagentsBySession.delete(sid)
+}
+
+function mergeSubagentEntryIntoMap(
+  map: Record<number, any[]>,
+  messageId: number,
+  sessionId: number | null | undefined,
+  event: any
+): Record<number, any[]> {
+  const existing = map[messageId] || []
+  const idx = existing.findIndex((sa) => sa.id === event.id)
+  const prev = idx >= 0 ? existing[idx] : null
+  const currentTool = event.tool ? (event.tool.name || event.tool) : (event.status === 'done' || event.status === 'error' ? undefined : prev?.currentTool)
+  const currentStatus = event.text || prev?.currentStatus
+  const entry = {
+    id: event.id,
+    parentSessionId: sessionId ?? (event as any).parentSessionId ?? prev?.parentSessionId ?? null,
+    name: event.name || (event.index != null ? `子代理 ${event.index + 1}` : prev?.name || '子代理'),
+    task: event.task || prev?.task || '',
+    status: event.status || prev?.status || 'running',
+    latencyMs: event.latencyMs,
+    startedAt: event.startedAt,
+    output: event.output,
+    error: event.error,
+    taskId: event.taskId ?? prev?.taskId,
+    currentTool,
+    currentStatus,
+    providerName: (event as any).providerName ?? prev?.providerName,
+    providerId: (event as any).providerId ?? prev?.providerId,
+    endpointKind: (event as any).endpointKind ?? (event as any).baseUrlCategory ?? prev?.endpointKind,
+    baseUrlCategory: (event as any).baseUrlCategory ?? (event as any).endpointKind ?? prev?.baseUrlCategory,
+    modelId: (event as any).modelId ?? prev?.modelId,
+    ttftMs: (event as any).ttftMs !== undefined ? (event as any).ttftMs : prev?.ttftMs,
+    idleSinceLastActivityMs: (event as any).idleSinceLastActivityMs !== undefined ? (event as any).idleSinceLastActivityMs : prev?.idleSinceLastActivityMs,
+    idleSeconds: (event as any).idleSeconds !== undefined ? (event as any).idleSeconds : prev?.idleSeconds,
+    swapHistory: (event as any).swapHistory ?? prev?.swapHistory,
+    recentThinkingTail: (event as any).recentThinkingTail ?? prev?.recentThinkingTail,
+    recentTextTail: (event as any).recentTextTail ?? prev?.recentTextTail,
+    liveThinkingTail: (event as any).liveThinkingTail ?? prev?.liveThinkingTail,
+    liveOutputTail: (event as any).liveOutputTail ?? prev?.liveOutputTail,
+    streamEvents: (event as any).streamEvents ?? prev?.streamEvents,
+    events: (event as any).events ?? prev?.events,
+  }
+  const nextList = [...existing]
+  if (idx >= 0) nextList[idx] = { ...nextList[idx], ...entry }
+  else nextList.push(entry)
+  return { ...map, [messageId]: nextList }
+}
+
 // Subagent event listener (delegate_task / parallel subagents)
 export function ensureSubagentListener() {
   if (_subagentListenerInstalled) return
   _subagentListenerInstalled = true
   window.electronAPI.chat.onSubagentEvent?.(({ messageId, sessionId, event }) => {
-    if (!messageId || !event) return
+    if (!messageId || !event || !event.id) return
+    const eventSid = sessionId != null && Number.isFinite(Number(sessionId)) ? Number(sessionId) : null
+    if (eventSid != null) {
+      if (_deletedSessionIds.has(eventSid)) return
+      const prevCache = _subagentsBySession.get(eventSid) || {}
+      _subagentsBySession.set(eventSid, mergeSubagentEntryIntoMap(prevCache, messageId, eventSid, event))
+    }
     getStore().setState((s) => {
-      const existing = s.subagentsByMessage[messageId] || []
-      const idx = existing.findIndex((sa) => sa.id === event.id)
-      const prev = idx >= 0 ? existing[idx] : null
-      const currentTool = event.tool ? (event.tool.name || event.tool) : (event.status === 'done' || event.status === 'error' ? undefined : prev?.currentTool)
-      const currentStatus = event.text || prev?.currentStatus
-      const entry = {
-        id: event.id,
-        name: event.name || (event.index != null ? `子代理 ${event.index + 1}` : prev?.name || '子代理'),
-        task: event.task || prev?.task || '',
-        status: event.status || prev?.status || 'running',
-        latencyMs: event.latencyMs,
-        startedAt: event.startedAt,
-        output: event.output,
-        error: event.error,
-        taskId: event.taskId ?? prev?.taskId,
-        currentTool,
-        currentStatus,
-        providerName: (event as any).providerName ?? prev?.providerName,
-        providerId: (event as any).providerId ?? prev?.providerId,
-        endpointKind: (event as any).endpointKind ?? (event as any).baseUrlCategory ?? prev?.endpointKind,
-        baseUrlCategory: (event as any).baseUrlCategory ?? (event as any).endpointKind ?? prev?.baseUrlCategory,
-        modelId: (event as any).modelId ?? prev?.modelId,
-        ttftMs: (event as any).ttftMs !== undefined ? (event as any).ttftMs : prev?.ttftMs,
-        idleSinceLastActivityMs: (event as any).idleSinceLastActivityMs !== undefined ? (event as any).idleSinceLastActivityMs : prev?.idleSinceLastActivityMs,
-        idleSeconds: (event as any).idleSeconds !== undefined ? (event as any).idleSeconds : prev?.idleSeconds,
-        swapHistory: (event as any).swapHistory ?? prev?.swapHistory,
-        recentThinkingTail: (event as any).recentThinkingTail ?? prev?.recentThinkingTail,
-        recentTextTail: (event as any).recentTextTail ?? prev?.recentTextTail,
-        liveThinkingTail: (event as any).liveThinkingTail ?? prev?.liveThinkingTail,
-        liveOutputTail: (event as any).liveOutputTail ?? prev?.liveOutputTail,
-        streamEvents: (event as any).streamEvents ?? prev?.streamEvents,
-        events: (event as any).events ?? prev?.events,
+      const belongsToCurrent = eventSid != null
+        ? s.currentSessionId != null && Number(s.currentSessionId) === eventSid
+        : s.messages.some((m) => m.id === messageId)
+      if (!belongsToCurrent) return s
+      const nextMap = mergeSubagentEntryIntoMap(s.subagentsByMessage, messageId, eventSid ?? s.currentSessionId, event)
+      if (s.currentSessionId != null && !_deletedSessionIds.has(Number(s.currentSessionId))) {
+        _subagentsBySession.set(Number(s.currentSessionId), nextMap)
       }
-      let nextList = [...existing]
-      if (idx >= 0) {
-        nextList[idx] = { ...nextList[idx], ...entry }
-      } else {
-        nextList.push(entry)
-      }
-      return {
-        subagentsByMessage: {
-          ...s.subagentsByMessage,
-          [messageId]: nextList,
-        },
-      }
+      return { subagentsByMessage: nextMap }
     })
   })
 }
