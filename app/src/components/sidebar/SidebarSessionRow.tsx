@@ -249,7 +249,7 @@ function SidebarSessionRow({
               {workspaceHint && (
                 <span
                   title={workspaceFullPath || workspaceHint}
-                  className="inline-flex items-center gap-1 px-1 py-px rounded-[4px] text-[10px] font-mono max-w-[104px] shrink-0 opacity-80"
+                  className="inline-flex items-center gap-1 px-1 py-px rounded-[4px] text-[10px] font-mono max-w-[104px] shrink-0"
                   style={{
                     backgroundColor: 'color-mix(in srgb, var(--text-muted) 9%, transparent)',
                     color: 'var(--text-muted)',

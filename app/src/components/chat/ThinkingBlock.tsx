@@ -242,7 +242,7 @@ export default function ThinkingBlock({
         data-open={expanded ? 'true' : 'false'}
         aria-hidden={!expanded}
       >
-        <div style={{ visibility: expanded ? 'visible' : 'hidden' }}>
+        <div>
           <pre
             ref={contentRef}
             onScroll={handleScroll}
@@ -260,7 +260,7 @@ export default function ThinkingBlock({
             <button
               type="button"
               onClick={() => { userToggledRef.current = true; setOpen(true) }}
-              className="text-[10px] font-mono pb-1 hover:opacity-75 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-[4px] transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none cursor-pointer"
+              className="text-[10px] font-mono pb-1 hover:opacity-75 active:opacity-75 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] rounded-[4px] transition-opacity duration-[var(--dur-fast)] motion-reduce:transition-none cursor-pointer"
               style={{ color: 'var(--accent)' }}
             >
               {t('thinking.expand', '展开完整思考过程')} ({countLines(cleanText)} {t('thinking.lines', '行')})

@@ -716,6 +716,10 @@ div[style*="borderLeft: 2px solid"] {
   border: 1px solid #D5DDE7 !important;
 }
 
+[data-theme="metalheart"] .input-ring:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 65%, #D5DDE7) !important;
+}
+
 [data-theme="metalheart"] ::selection {
   background-color: #0284C7 !important;
   color: #FFFFFF !important;
@@ -868,6 +872,12 @@ div[style*="borderLeft: 2px solid"] {
 .disclosure-grid > div {
   overflow: hidden;
   min-height: 0;
+  visibility: hidden;
+  transition: visibility 0s linear var(--dur-base);
+}
+.disclosure-grid[data-open="true"] > div {
+  visibility: visible;
+  transition: visibility 0s linear 0s;
 }
 
 /* Alma-inspired luminance shimmer via CSS mask-image (keeps theme text color intact) */
@@ -890,19 +900,16 @@ div[style*="borderLeft: 2px solid"] {
   animation: thinkingShimmer 2s linear infinite;
 }
 
-/* Calm flat-wash copy sweep feedback on code blocks (Alma motion_craft mcCopySweep) */
+/* Calm flat-wash copy feedback on code blocks (opacity-only, no scale(0) start) */
 @keyframes mcCopySweep {
   0% {
     opacity: 0;
-    transform: scaleY(0);
   }
-  20% {
+  22% {
     opacity: 1;
-    transform: scaleY(1);
   }
   100% {
     opacity: 0;
-    transform: scaleY(1);
   }
 }
 
@@ -912,7 +919,6 @@ pre.code-block.mc-copy-sweep::after {
   inset: 0;
   pointer-events: none;
   background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  transform-origin: top;
   opacity: 0;
   animation: mcCopySweep 560ms var(--ease-out) both;
 }
@@ -933,6 +939,9 @@ pre.code-block.mc-copy-sweep::after {
   pre.code-block.mc-copy-sweep::after {
     animation: none !important;
     opacity: 0 !important;
+  }
+  pre.code-block .code-copy:active {
+    transform: none !important;
   }
 }
 

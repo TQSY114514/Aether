@@ -487,39 +487,61 @@ export default function ChatWindow() {
   const prevScrollSessionRef = useRef<number | null>(currentSessionId)
   const pendingScrollRestoreRef = useRef<{ sessionId: number; saved: SessionScrollPosition | null } | null>(null)
   const scrollPersistTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const wheelYieldedRef = useRef<boolean>(false)
+  const lastScrollTopRef = useRef<number>(0)
+
+  const scheduleScrollFlush = useCallback(() => {
+    if (!scrollPersistTimerRef.current) {
+      scrollPersistTimerRef.current = setTimeout(() => {
+        scrollPersistTimerRef.current = null
+        flushSessionScrollPositions()
+      }, 150)
+    }
+  }, [])
 
   const handleScroll = useCallback(() => {
     const el = scrollRef.current
     if (!el) return
     if (pendingScrollRestoreRef.current) return
     const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
-    const atBottom = distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
+    const rawAtBottom = distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
+    const scrollingDown = el.scrollTop > lastScrollTopRef.current + 1
+    lastScrollTopRef.current = el.scrollTop
+    if (distanceFromBottom <= 4 || (scrollingDown && rawAtBottom)) {
+      wheelYieldedRef.current = false
+    }
+    const atBottom = wheelYieldedRef.current ? false : rawAtBottom
     setIsAtBottom(atBottom)
     const sid = useStore.getState().currentSessionId
     if (sid != null) {
       saveSessionScrollPosition(sid, { distanceFromBottom, atBottom }, { persist: false })
-      if (!scrollPersistTimerRef.current) {
-        scrollPersistTimerRef.current = setTimeout(() => {
-          scrollPersistTimerRef.current = null
-          flushSessionScrollPositions()
-        }, 150)
-      }
+      scheduleScrollFlush()
     }
-  }, [])
+  }, [scheduleScrollFlush])
 
   // Alma-style wheel-up yield: release sticky bottom-follow immediately on any
-  // upward wheel notch even while still within the bottom snap threshold.
+  // real upward wheel notch on the chat transcript (ignoring zoom & nested scrollers).
   const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.deltaY >= 0) return
+    if (e.deltaY >= 0 || e.ctrlKey || e.metaKey) return
     const el = scrollRef.current
     if (!el || el.scrollHeight <= el.clientHeight + 1) return
+    let node = e.target instanceof HTMLElement ? e.target : null
+    while (node && node !== el) {
+      if (node.scrollHeight > node.clientHeight + 1 && node.scrollTop > 0) {
+        const oy = window.getComputedStyle(node).overflowY
+        if (oy === 'auto' || oy === 'scroll' || oy === 'overlay') return
+      }
+      node = node.parentElement
+    }
+    wheelYieldedRef.current = true
     setIsAtBottom(false)
     const sid = useStore.getState().currentSessionId
     if (sid != null) {
       const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
       saveSessionScrollPosition(sid, { distanceFromBottom, atBottom: false }, { persist: false })
+      scheduleScrollFlush()
     }
-  }, [])
+  }, [scheduleScrollFlush])
 
   useEffect(() => () => {
     if (scrollPersistTimerRef.current) {
@@ -532,7 +554,7 @@ export default function ChatWindow() {
       const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
       saveSessionScrollPosition(sid, {
         distanceFromBottom,
-        atBottom: distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
+        atBottom: wheelYieldedRef.current ? false : distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
       })
     } else {
       flushSessionScrollPositions()
@@ -578,9 +600,11 @@ export default function ChatWindow() {
       const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
       saveSessionScrollPosition(prevSid, {
         distanceFromBottom,
-        atBottom: distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
+        atBottom: wheelYieldedRef.current ? false : distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
       })
     }
+    wheelYieldedRef.current = false
+    lastScrollTopRef.current = 0
     prevScrollSessionRef.current = currentSessionId
 
     if (currentSessionId) {
@@ -999,6 +1023,7 @@ export default function ChatWindow() {
             type="button"
             onClick={() => {
               pendingScrollRestoreRef.current = null
+              wheelYieldedRef.current = false
               setIsAtBottom(true)
               if (currentSessionId != null) {
                 saveSessionScrollPosition(currentSessionId, { distanceFromBottom: 0, atBottom: true })
