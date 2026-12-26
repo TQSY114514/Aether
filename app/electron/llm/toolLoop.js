@@ -922,74 +922,24 @@ Reply in this format:
 
     let msg
     let hasStreamedThinking = false
-    const MAX_TRANSIENT_RETRIES = 1
     try {
-      for (let attempt = 0; ; attempt++) {
-        let sawVisibleOutput = false
-        try {
-          if (attempt === 0) {
-            try { onThinkingStart?.() } catch {}
-          }
-          msg = await completeChatMessage({
-            provider: activeProvider,
-            model: activeModel,
-            messages: convo,
-            signal,
-            options: {
-              ...opts,
-              onThinkingDelta: (delta) => {
-                if (delta) hasStreamedThinking = true
-                try { onThinkingDelta?.(delta) } catch {}
-              },
-              onStreamDelta: (delta) => {
-                if (delta) sawVisibleOutput = true
-                try { onStreamDelta?.(delta) } catch {}
-              },
-            },
-          })
-          break
-        } catch (attemptErr) {
-          const isAbort = Boolean(signal?.aborted) || attemptErr?.name === 'AbortError'
-          const errMsg = String(attemptErr?.message || '')
-          const status = Number(attemptErr?.status || 0)
-          const isQuota = /insufficient_quota|quota[_ ]exceeded|billing/i.test(errMsg)
-          const isTransient =
-            !isAbort &&
-            !isQuota &&
-            !sawVisibleOutput &&
-            !hasStreamedThinking &&
-            attempt < MAX_TRANSIENT_RETRIES &&
-            (status === 429 ||
-              status === 500 ||
-              status === 502 ||
-              status === 503 ||
-              status === 504 ||
-              /no available channel|get_channel_fail|overloaded|bad gateway|service unavailable/i.test(errMsg))
-          if (!isTransient) throw attemptErr
-          const delayMs = 1200
-          const codeLabel = status ? `HTTP ${status}` : 'upstream'
-          try { onStatus?.({ kind: 'transient_retry', text: `Retrying (${attempt + 1}/${MAX_TRANSIENT_RETRIES}) after ${codeLabel}...` }) } catch {}
-          await new Promise((resolve, reject) => {
-            const timer = setTimeout(() => {
-              if (signal) signal.removeEventListener('abort', onAbort)
-              resolve()
-            }, delayMs)
-            const onAbort = () => {
-              clearTimeout(timer)
-              const ae = new Error('Aborted')
-              ae.name = 'AbortError'
-              reject(ae)
-            }
-            if (signal) {
-              if (signal.aborted) { onAbort(); return }
-              signal.addEventListener('abort', onAbort, { once: true })
-            }
-          })
-          if (typeof opts?.waitIfPaused === 'function') {
-            await opts.waitIfPaused()
-          }
-        }
-      }
+      try { onThinkingStart?.() } catch {}
+      msg = await completeChatMessage({
+        provider: activeProvider,
+        model: activeModel,
+        messages: convo,
+        signal,
+        options: {
+          ...opts,
+          onThinkingDelta: (delta) => {
+            if (delta) hasStreamedThinking = true
+            try { onThinkingDelta?.(delta) } catch {}
+          },
+          onStreamDelta: (delta) => {
+            try { onStreamDelta?.(delta) } catch {}
+          },
+        },
+      })
       // Only emit accumulated msg.reasoning as fallback when no streaming deltas were received
       // Must be emitted BEFORE onThinkingEnd so the renderer ordering is preserved
       if (msg?.reasoning && !hasStreamedThinking) {
@@ -1010,7 +960,6 @@ Reply in this format:
       }
     } catch (e) {
       try { onThinkingEnd?.() } catch {}
-      if (Boolean(signal?.aborted) || e?.name === 'AbortError') throw e
       // 上下文超长：不在本层吞成字符串——带上完整 convo 快照抛给上层
       // 溢出自愈（chat-send runWithOverflowHeal）做 force 压缩后重试，
       // 已执行的工具历史得以保留（否则非幂等工具会被重复执行）。
