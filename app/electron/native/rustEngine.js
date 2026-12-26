@@ -569,9 +569,10 @@ function isIgnored(relPath, isDir, stack) {
  * @param {string} root
  * @param {number} maxFiles
  * @param {boolean} [includeIgnored=false]
+ * @param {boolean} [skipHidden=false]
  * @returns {{ files: Array<{ absPath: string, path: string, size: number, mtimeMs: number }>, truncated: boolean }}
  */
-function walkFallbackSync(root, maxFiles, includeIgnored = false) {
+function walkFallbackSync(root, maxFiles, includeIgnored = false, skipHidden = false) {
   /** @type {Array<{ absPath: string, path: string, size: number, mtimeMs: number }>} */
   const files = []
   let truncated = false
@@ -604,6 +605,7 @@ function walkFallbackSync(root, maxFiles, includeIgnored = false) {
         truncated = true
         break
       }
+      if (skipHidden && ent.name.startsWith('.')) continue
       if (ent.isSymbolicLink()) continue
       const rel = relDir ? `${relDir}/${ent.name}` : ent.name
       const full = path.join(dir, ent.name)
@@ -1010,13 +1012,21 @@ async function walk(opts) {
   const root = String(opts?.root || '')
   const maxFiles = Number(opts?.maxFiles || DEFAULT_MAX_FILES)
   const includeIgnored = Boolean(opts?.includeIgnored)
-  const res = await invokeBinary('walk', { root, maxFiles, includeIgnored })
-  if (res && res.ok) return res
+  const skipHidden = Boolean(opts?.skipHidden)
+  const res = await invokeBinary('walk', { root, maxFiles, includeIgnored, skipHidden })
+  if (
+    res &&
+    res.ok &&
+    (!includeIgnored || res.includeIgnored === true) &&
+    (!skipHidden || res.skipHidden === true)
+  ) {
+    return res
+  }
 
   if (!root || !fs.existsSync(root)) {
     return { ok: false, files: [], truncated: false, fallback: true, error: `Path does not exist: ${root}` }
   }
-  const out = walkFallbackSync(root, Math.max(1, maxFiles), includeIgnored)
+  const out = walkFallbackSync(root, Math.max(1, maxFiles), includeIgnored, skipHidden)
   return {
     ok: true,
     files: out.files.map(({ path: rel, size, mtimeMs }) => ({ path: rel, size, mtimeMs })),
@@ -1037,9 +1047,26 @@ async function grep(opts) {
   const maxMatches = Number(opts?.maxMatches || DEFAULT_MAX_MATCHES)
   const maxFiles = Number(opts?.maxFiles || 10000)
   const includeIgnored = Boolean(opts?.includeIgnored)
+  const skipHidden = Boolean(opts?.skipHidden)
 
-  const res = await invokeBinary('grep', { root, query, caseSensitive, extensions, maxMatches, maxFiles, includeIgnored })
-  if (res && res.ok) return res
+  const res = await invokeBinary('grep', {
+    root,
+    query,
+    caseSensitive,
+    extensions,
+    maxMatches,
+    maxFiles,
+    includeIgnored,
+    skipHidden,
+  })
+  if (
+    res &&
+    res.ok &&
+    (!includeIgnored || res.includeIgnored === true) &&
+    (!skipHidden || res.skipHidden === true)
+  ) {
+    return res
+  }
 
   const start = Date.now()
   if (!query) {
@@ -1053,7 +1080,7 @@ async function grep(opts) {
   const needle = caseSensitive ? query : query.toLowerCase()
   const trimStart = !/^\s/.test(query)
   const trimEnd = !/\s$/.test(query)
-  const { files, truncated: walkTruncated } = walkFallbackSync(root, Math.max(1, maxFiles), includeIgnored)
+  const { files, truncated: walkTruncated } = walkFallbackSync(root, Math.max(1, maxFiles), includeIgnored, skipHidden)
   /** @type {Array<{ path: string, line: number, column: number, text: string }>} */
   const matches = []
   let truncated = walkTruncated
@@ -1089,8 +1116,12 @@ async function grep(opts) {
       else if (trimStart) previewSource = line.trimStart()
       else if (trimEnd) previewSource = line.trimEnd()
       const hay = caseSensitive ? previewSource : previewSource.toLowerCase()
-      const col = hay.indexOf(needle)
+      let col = hay.indexOf(needle)
       if (col !== -1) {
+        if (!trimStart && col + query.length > 400 && /^\s+$/.test(previewSource.slice(0, col))) {
+          previewSource = previewSource.slice(col)
+          col = 0
+        }
         const preview = previewSource.length > 400 ? `${previewSource.slice(0, 400)}...` : previewSource
         matches.push({ path: f.path, line: i + 1, column: col + 1, text: preview })
       }

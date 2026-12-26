@@ -54,6 +54,10 @@ fn matches_extension(rel_path: &str, exts: &[String]) -> bool {
     })
 }
 
+fn is_trim_ws(c: char) -> bool {
+    c.is_whitespace() || c == '\u{FEFF}'
+}
+
 fn search_file(
     abs_path: &Path,
     rel_path: &str,
@@ -75,25 +79,34 @@ fn search_file(
         if out.len() >= remaining {
             break;
         }
-        let trim_start = !query.chars().next().is_some_and(char::is_whitespace);
-        let trim_end = !query.chars().last().is_some_and(char::is_whitespace);
-        let preview_source = match (trim_start, trim_end) {
-            (true, true) => line.trim(),
-            (true, false) => line.trim_start(),
-            (false, true) => line.trim_end(),
+        let trim_start = !query.chars().next().is_some_and(is_trim_ws);
+        let trim_end = !query.chars().last().is_some_and(is_trim_ws);
+        let mut preview_source = match (trim_start, trim_end) {
+            (true, true) => line.trim_matches(is_trim_ws),
+            (true, false) => line.trim_start_matches(is_trim_ws),
+            (false, true) => line.trim_end_matches(is_trim_ws),
             (false, false) => line,
         };
-        let col = if case_sensitive {
-            preview_source.find(query).map(|pos| preview_source[..pos].chars().count() + 1)
+        let found_col_idx = if case_sensitive {
+            preview_source.find(query).map(|pos| preview_source[..pos].chars().count())
         } else {
             let preview_lower = preview_source.to_lowercase();
-            preview_lower.find(query_lower).map(|pos| preview_lower[..pos].chars().count() + 1)
+            preview_lower.find(query_lower).map(|pos| preview_lower[..pos].chars().count())
         };
-        if let Some(column) = col {
+        if let Some(mut col_idx) = found_col_idx {
+            if !trim_start
+                && col_idx + query.chars().count() > MAX_LINE_PREVIEW_CHARS
+                && preview_source.chars().take(col_idx).all(is_trim_ws)
+            {
+                if let Some((byte_idx, _)) = preview_source.char_indices().nth(col_idx) {
+                    preview_source = &preview_source[byte_idx..];
+                    col_idx = 0;
+                }
+            }
             out.push(Match {
                 path: rel_path.to_string(),
                 line: idx + 1,
-                column,
+                column: col_idx + 1,
                 text: truncate_chars(preview_source, MAX_LINE_PREVIEW_CHARS),
             });
         }
@@ -110,9 +123,10 @@ pub fn run_grep(
     max_matches: usize,
     max_files: usize,
 ) -> Result<(Vec<Match>, bool, u64), String> {
-    run_grep_with_options(root, query, case_sensitive, extensions, max_matches, max_files, false)
+    run_grep_with_options(root, query, case_sensitive, extensions, max_matches, max_files, false, false)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn run_grep_with_options(
     root: &Path,
     query: &str,
@@ -121,13 +135,15 @@ pub fn run_grep_with_options(
     max_matches: usize,
     max_files: usize,
     include_ignored: bool,
+    skip_hidden: bool,
 ) -> Result<(Vec<Match>, bool, u64), String> {
     let start = Instant::now();
     if query.is_empty() {
         return Err("Query must not be empty".to_string());
     }
 
-    let (all_files, walk_truncated) = collect_files_with_options(root, max_files, include_ignored)?;
+    let (all_files, walk_truncated) =
+        collect_files_with_options(root, max_files, include_ignored, skip_hidden)?;
     let candidates: Vec<_> = all_files
         .into_iter()
         .filter(|f| f.size <= MAX_FILE_BYTES && matches_extension(&f.rel_path, extensions))
@@ -214,6 +230,7 @@ pub fn handle_grep(req: &Value) -> Value {
     let max_matches = req.get_u64("maxMatches").unwrap_or(500).clamp(1, 10_000) as usize;
     let max_files = req.get_u64("maxFiles").unwrap_or(10_000).clamp(1, 100_000) as usize;
     let include_ignored = req.get_bool("includeIgnored").unwrap_or(false);
+    let skip_hidden = req.get_bool("skipHidden").unwrap_or(false);
 
     match run_grep_with_options(
         Path::new(root_str),
@@ -223,6 +240,7 @@ pub fn handle_grep(req: &Value) -> Value {
         max_matches,
         max_files,
         include_ignored,
+        skip_hidden,
     ) {
         Ok((hits, truncated, duration_ms)) => {
             let matches = hits
@@ -241,6 +259,8 @@ pub fn handle_grep(req: &Value) -> Value {
                 ("matches", Value::Array(matches)),
                 ("truncated", Value::Bool(truncated)),
                 ("durationMs", Value::Number(duration_ms as f64)),
+                ("includeIgnored", Value::Bool(include_ignored)),
+                ("skipHidden", Value::Bool(skip_hidden)),
             ])
         }
         Err(err) => obj(vec![("ok", Value::Bool(false)), ("error", Value::String(err))]),
@@ -308,6 +328,20 @@ mod tests {
         let ws = ws_hits.iter().find(|h| h.path == "indent.txt").unwrap();
         assert_eq!(ws.text, "    needle");
         assert_eq!(ws.column, 3);
+
+        // UTF-8 BOM matches JS trim() semantics
+        fs::write(dir.join("bom.txt"), "\u{FEFF}needle\n").unwrap();
+        let (bom_hits, _, _) = run_grep(&dir, "needle", true, &[".txt".to_string()], 50, 10).unwrap();
+        let bom = bom_hits.iter().find(|h| h.path == "bom.txt").unwrap();
+        assert_eq!(bom.text, "needle");
+        assert_eq!(bom.column, 1);
+
+        // Deeply indented whitespace-prefixed query slices indentation so match remains visible
+        let (deep_hits, _, _) =
+            run_grep(&dir, "  needle_after_spaces", true, &[".txt".to_string()], 50, 10).unwrap();
+        let deep = deep_hits.iter().find(|h| h.path == "a.txt").unwrap();
+        assert_eq!(deep.text, "  needle_after_spaces");
+        assert_eq!(deep.column, 1);
 
         let _ = fs::remove_dir_all(&dir);
     }

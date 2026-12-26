@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
@@ -24,18 +24,24 @@ function seedWorkspace(dir) {
 describe('rustEngine persistent multiplexed --stdio daemon', () => {
   let tmpDir
   const savedEnv = process.env.AETHER_CORE_BIN
+  const savedDisableRg = process.env.AETHER_DISABLE_RG
 
   beforeEach(() => {
     tmpDir = makeTmpDir('aether-hotpath-')
     seedWorkspace(tmpDir)
     if (savedEnv === undefined) delete process.env.AETHER_CORE_BIN
     else process.env.AETHER_CORE_BIN = savedEnv
+    if (savedDisableRg === undefined) delete process.env.AETHER_DISABLE_RG
+    else process.env.AETHER_DISABLE_RG = savedDisableRg
   })
 
   afterEach(async () => {
+    vi.restoreAllMocks()
     await rustEngine.shutdownDaemon()
     if (savedEnv === undefined) delete process.env.AETHER_CORE_BIN
     else process.env.AETHER_CORE_BIN = savedEnv
+    if (savedDisableRg === undefined) delete process.env.AETHER_DISABLE_RG
+    else process.env.AETHER_DISABLE_RG = savedDisableRg
     fs.rmSync(tmpDir, { recursive: true, force: true })
   })
 
@@ -258,6 +264,7 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
   })
 
   it('glob_files and grep_search skip hidden files for **/* and return absolute paths for relative cwd', async () => {
+    process.env.AETHER_DISABLE_RG = '1'
     fs.mkdirSync(path.join(tmpDir, '.hidden'), { recursive: true })
     fs.writeFileSync(path.join(tmpDir, '.hidden', 'secret.js'), 'export const s = "hiddenNeedle"\n', 'utf8')
     fs.writeFileSync(path.join(tmpDir, '.dotfile.js'), 'export const d = "hiddenNeedle"\n', 'utf8')
@@ -291,34 +298,46 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
     await runCheck()
   })
 
-  it('glob_files and grep_search include dist and gitignored files on both native and JS fallback', async () => {
+  it('glob_files and grep_search include dist and gitignored files while skipping .git on both native and JS fallback', async () => {
+    process.env.AETHER_DISABLE_RG = '1'
     fs.writeFileSync(path.join(tmpDir, '.gitignore'), '*.ignored\n', 'utf8')
     fs.mkdirSync(path.join(tmpDir, 'dist'), { recursive: true })
     fs.writeFileSync(path.join(tmpDir, 'dist', 'bundle.js'), 'export const b = "ignoredNeedle"\n', 'utf8')
     fs.writeFileSync(path.join(tmpDir, 'notes.ignored'), 'ignoredNeedle\n', 'utf8')
+    fs.mkdirSync(path.join(tmpDir, '.git', 'objects'), { recursive: true })
+    fs.writeFileSync(path.join(tmpDir, '.git', 'objects', 'fake'), 'ignoredNeedle\n', 'utf8')
 
     const globTool = getTool('glob_files')
     const grepTool = getTool('grep_search')
 
-    const runCheck = async () => {
+    const runCheck = async (expectNativeSpy) => {
+      const grepSpy = expectNativeSpy ? vi.spyOn(rustEngine, 'grep') : null
       const globOut = await globTool.run({ pattern: '**/*', cwd: tmpDir }, {})
       expect(globOut).toContain(path.join(tmpDir, 'dist', 'bundle.js'))
       expect(globOut).toContain(path.join(tmpDir, 'notes.ignored'))
+      expect(globOut).not.toContain('.git')
 
       const grepOut = await grepTool.run({ pattern: 'ignoredNeedle', cwd: tmpDir }, {})
       expect(grepOut).toContain(path.join('dist', 'bundle.js'))
       expect(grepOut).toContain('notes.ignored')
+      expect(grepOut).not.toContain('.git')
+      if (grepSpy) {
+        expect(grepSpy).toHaveBeenCalledWith(expect.objectContaining({ includeIgnored: true, skipHidden: true }))
+        grepSpy.mockRestore()
+      }
     }
 
     if (rustEngine.isCoreAvailable()) {
-      await runCheck()
+      await runCheck(true)
     }
     process.env.AETHER_CORE_BIN = ''
-    await runCheck()
+    await runCheck(false)
   })
 
   it('rustEngine grep aligns column with trimmed preview in JS fallback and native', async () => {
     fs.writeFileSync(path.join(tmpDir, 'indent.txt'), '    indentedNeedle\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, 'bom.txt'), '\uFEFFbomNeedle\n', 'utf8')
+    fs.writeFileSync(path.join(tmpDir, 'deep.txt'), `${' '.repeat(450)}deepNeedle\n`, 'utf8')
     const check = async () => {
       const res = await rustEngine.grep({ root: tmpDir, query: 'indentedNeedle', caseSensitive: true, extensions: ['.txt'] })
       expect(res.ok).toBe(true)
@@ -332,6 +351,18 @@ describe('rustEngine persistent multiplexed --stdio daemon', () => {
       expect(wsHit).toBeTruthy()
       expect(wsHit.text).toBe('    indentedNeedle')
       expect(wsHit.column).toBe(3)
+
+      const bomRes = await rustEngine.grep({ root: tmpDir, query: 'bomNeedle', caseSensitive: true, extensions: ['.txt'] })
+      const bomHit = bomRes.matches.find((m) => m.path === 'bom.txt')
+      expect(bomHit).toBeTruthy()
+      expect(bomHit.text).toBe('bomNeedle')
+      expect(bomHit.column).toBe(1)
+
+      const deepRes = await rustEngine.grep({ root: tmpDir, query: '  deepNeedle', caseSensitive: true, extensions: ['.txt'] })
+      const deepHit = deepRes.matches.find((m) => m.path === 'deep.txt')
+      expect(deepHit).toBeTruthy()
+      expect(deepHit.text).toBe('  deepNeedle')
+      expect(deepHit.column).toBe(1)
     }
 
     if (rustEngine.isCoreAvailable()) {

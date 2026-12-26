@@ -169,13 +169,14 @@ pub struct FileEntry {
 
 #[cfg(test)]
 pub fn collect_files(root: &Path, max_files: usize) -> Result<(Vec<FileEntry>, bool), String> {
-    collect_files_with_options(root, max_files, false)
+    collect_files_with_options(root, max_files, false, false)
 }
 
 pub fn collect_files_with_options(
     root: &Path,
     max_files: usize,
     include_ignored: bool,
+    skip_hidden: bool,
 ) -> Result<(Vec<FileEntry>, bool), String> {
     if !root.exists() {
         return Err(format!("Path does not exist: {}", root.display()));
@@ -190,6 +191,7 @@ pub fn collect_files_with_options(
         "",
         max_files,
         include_ignored,
+        skip_hidden,
         &mut rules_stack,
         &mut results,
         &mut truncated,
@@ -204,6 +206,7 @@ fn walk_dir(
     rel_dir: &str,
     max_files: usize,
     include_ignored: bool,
+    skip_hidden: bool,
     rules_stack: &mut Vec<(String, Vec<IgnoreRule>)>,
     results: &mut Vec<FileEntry>,
     truncated: &mut bool,
@@ -247,6 +250,9 @@ fn walk_dir(
         }
 
         let name = entry.file_name().to_string_lossy().to_string();
+        if skip_hidden && name.starts_with('.') {
+            continue;
+        }
         let file_type = match entry.file_type() {
             Ok(ft) => ft,
             Err(_) => continue,
@@ -276,6 +282,7 @@ fn walk_dir(
                 &rel_path,
                 max_files,
                 include_ignored,
+                skip_hidden,
                 rules_stack,
                 results,
                 truncated,
@@ -315,9 +322,10 @@ pub fn handle_walk(req: &Value) -> Value {
     };
     let max_files = req.get_u64("maxFiles").unwrap_or(5000).clamp(1, 100_000) as usize;
     let include_ignored = req.get_bool("includeIgnored").unwrap_or(false);
+    let skip_hidden = req.get_bool("skipHidden").unwrap_or(false);
     let root = Path::new(root_str);
 
-    match collect_files_with_options(root, max_files, include_ignored) {
+    match collect_files_with_options(root, max_files, include_ignored, skip_hidden) {
         Ok((entries, truncated)) => {
             let files = entries
                 .into_iter()
@@ -333,6 +341,8 @@ pub fn handle_walk(req: &Value) -> Value {
                 ("ok", Value::Bool(true)),
                 ("files", Value::Array(files)),
                 ("truncated", Value::Bool(truncated)),
+                ("includeIgnored", Value::Bool(include_ignored)),
+                ("skipHidden", Value::Bool(skip_hidden)),
             ])
         }
         Err(err) => obj(vec![("ok", Value::Bool(false)), ("error", Value::String(err))]),
@@ -399,13 +409,25 @@ mod tests {
         fs::create_dir_all(dir.join("secret")).unwrap();
         fs::write(dir.join("secret/key.txt"), "s").unwrap();
 
-        let (files, truncated) = collect_files_with_options(&dir, 100, true).unwrap();
+        let (files, truncated) = collect_files_with_options(&dir, 100, true, false).unwrap();
         let names: Vec<&str> = files.iter().map(|f| f.rel_path.as_str()).collect();
         assert!(!truncated);
         assert!(names.contains(&"debug.log"));
         assert!(names.contains(&"dist/bundle.js"));
         assert!(names.contains(&"node_modules/pkg/index.js"));
         assert!(names.contains(&"secret/key.txt"));
+
+        fs::create_dir_all(dir.join(".git/objects")).unwrap();
+        fs::write(dir.join(".git/objects/blob"), "g").unwrap();
+        fs::write(dir.join(".env"), "k").unwrap();
+
+        let (no_hidden, _) = collect_files_with_options(&dir, 100, true, true).unwrap();
+        let nh_names: Vec<&str> = no_hidden.iter().map(|f| f.rel_path.as_str()).collect();
+        assert!(nh_names.contains(&"debug.log"));
+        assert!(nh_names.contains(&"dist/bundle.js"));
+        assert!(!nh_names.iter().any(|n| n.starts_with(".git")));
+        assert!(!nh_names.contains(&".env"));
+        assert!(!nh_names.contains(&".gitignore"));
 
         let _ = fs::remove_dir_all(&dir);
     }

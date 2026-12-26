@@ -67,6 +67,7 @@ export interface RustWalkOptions {
   root: string
   maxFiles?: number
   includeIgnored?: boolean
+  skipHidden?: boolean
 }
 
 export interface RustGrepOptions {
@@ -77,6 +78,7 @@ export interface RustGrepOptions {
   maxMatches?: number
   maxFiles?: number
   includeIgnored?: boolean
+  skipHidden?: boolean
 }
 
 export interface RustScanSecretsOptions {

@@ -328,7 +328,14 @@ function simpleGlobToRegExp(pattern) {
     if (!isLast) reStr += '/'
   }
   reStr += '$'
-  try { return new RegExp(reStr) } catch { return null }
+  try { return new RegExp(reStr, process.platform === 'win32' ? 'i' : '') } catch { return null }
+}
+
+function patternAllowsHidden(pattern) {
+  const raw = String(pattern || '')
+  const normalized = (process.platform === 'win32' ? raw.replace(/\\/g, '/') : raw).replace(/^\.\//, '')
+  if (!normalized) return false
+  return normalized.split('/').some((seg) => seg.startsWith('.'))
 }
 
 function extractSimpleExtensions(globPattern) {
@@ -355,6 +362,7 @@ function lspFullEnabled(ctx) {
 
 let _rgAvailableCache = null
 function rgAvailable() {
+  if (process.env.AETHER_DISABLE_RG === '1') return false
   if (_rgAvailableCache === null) {
     try { _rgAvailableCache = spawnSync('rg', ['--version'], { windowsHide: true }).status === 0 } catch { _rgAvailableCache = false }
   }
@@ -798,7 +806,8 @@ const TOOLS = [
         const rustEngine = require('../native/rustEngine')
         if (rustEngine.isCoreAvailable()) {
           const exts = process.platform === 'win32' ? extractSimpleExtensions(args.glob) : []
-          const globRe = simpleGlobToRegExp(args.glob || '**/*')
+          const globPattern = args.glob || '**/*'
+          const globRe = simpleGlobToRegExp(globPattern)
           if (globRe) {
             const gRes = await rustEngine.grep({
               root: cwd,
@@ -806,6 +815,7 @@ const TOOLS = [
               caseSensitive: true,
               extensions: exts,
               includeIgnored: true,
+              skipHidden: !patternAllowsHidden(globPattern),
               maxMatches: 5000,
             })
             if (gRes && gRes.ok && !gRes.fallback && !gRes.truncated && Array.isArray(gRes.matches)) {
@@ -2300,7 +2310,12 @@ TOOLS.push(
       if (rustEngine.isCoreAvailable()) {
         const re = simpleGlobToRegExp(pattern)
         if (re) {
-          const walkRes = await rustEngine.walk({ root: absCwd, maxFiles: 20000, includeIgnored: true })
+          const walkRes = await rustEngine.walk({
+            root: absCwd,
+            maxFiles: 20000,
+            includeIgnored: true,
+            skipHidden: !patternAllowsHidden(pattern),
+          })
           if (walkRes && walkRes.ok && !walkRes.fallback && !walkRes.truncated && Array.isArray(walkRes.files)) {
             const matched = []
             for (const f of walkRes.files) {

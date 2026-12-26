@@ -103,10 +103,7 @@ function buildRustCore() {
   }
 
   const cargoArgs = ['build', '--release']
-  const envTarget = process.env.CARGO_BUILD_TARGET ? process.env.CARGO_BUILD_TARGET.trim() : ''
-  let builtPath = envTarget
-    ? path.join(targetDir, envTarget, 'release', binName)
-    : path.join(targetDir, 'release', binName)
+  let builtPath = path.join(targetDir, 'release', binName)
 
   if (TARGET_WIN) {
     const targets = getInstalledRustTargets()
@@ -133,8 +130,14 @@ function buildRustCore() {
     return { ok: true, skipped: true }
   }
 
+  const cargoEnv = { ...process.env }
+  if (!TARGET_WIN) {
+    // Keep host Rust builds aligned with the host Go binary even if CARGO_BUILD_TARGET is set.
+    delete cargoEnv.CARGO_BUILD_TARGET
+  }
+
   console.log(`[build-native] building aether-core: cargo ${cargoArgs.join(' ')}`)
-  const res = spawnSync('cargo', cargoArgs, { cwd: coreDir, stdio: 'inherit', shell: false })
+  const res = spawnSync('cargo', cargoArgs, { cwd: coreDir, env: cargoEnv, stdio: 'inherit', shell: false })
   if (res.status !== 0) {
     console.error(`[build-native] aether-core build failed (exit ${res.status})`)
     return { ok: false }
