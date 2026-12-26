@@ -184,13 +184,13 @@ function extractRust(content, filePath, lang) {
   const lines = content.split('\n')
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx]
-    const m = line.match(/^use\s+([\w:]+)/)
+    const m = line.match(/^\s*use\s+([\w:]+)/)
     if (m) imports.push(m[1].split(':')[0])
-    const cm = line.match(/^(?:pub\s+)?(?:async\s+)?fn\s+(\w+)/)
+    const cm = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+(\w+)/)
     if (cm) { symbols.push(cm[1]); symbolLocs.push({ name: cm[1], locStart: idx + 1, locEnd: idx + 1 }) }
-    const sm = line.match(/^(?:pub\s+)?struct\s+(\w+)/)
+    const sm = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?struct\s+(\w+)/)
     if (sm) { symbols.push(sm[1]); symbolLocs.push({ name: sm[1], locStart: idx + 1, locEnd: idx + 1 }) }
-    const tm = line.match(/^(?:pub\s+)?trait\s+(\w+)/)
+    const tm = line.match(/^\s*(?:pub(?:\([^)]*\))?\s+)?trait\s+(\w+)/)
     if (tm) { symbols.push(tm[1]); symbolLocs.push({ name: tm[1], locStart: idx + 1, locEnd: idx + 1 }) }
   }
   return { path: filePath, imports, exports: [], symbols, symbolLocs, language: lang }
@@ -218,14 +218,18 @@ function extractJava(content, filePath, lang) {
   const symbols = []
   const symbolLocs = []
   const lines = content.split('\n')
+  const javaSkip = new Set(['if', 'for', 'while', 'switch', 'catch', 'return', 'new', 'super', 'this', 'throw', 'synchronized', 'else', 'try', 'case', 'yield', 'assert', 'do'])
   for (let idx = 0; idx < lines.length; idx++) {
     const line = lines[idx]
-    const m = line.match(/^import\s+([\w.]+)/)
+    const m = line.match(/^\s*import\s+(?:static\s+)?([\w.]+)/)
     if (m) imports.push(m[1].split('.').pop() || m[1])
-    const cm = line.match(/^(?:public\s+)?(?:abstract\s+)?class\s+(\w+)/)
-    if (cm) { symbols.push(cm[1]); symbolLocs.push({ name: cm[1], locStart: idx + 1, locEnd: idx + 1 }) }
-    const mm = line.match(/^(?:public\s+)?(?:static\s+)?(?:abstract\s+)?[\w<>\[\]]+\s+(\w+)\s*\(/)
-    if (mm) { symbols.push(mm[1]); symbolLocs.push({ name: mm[1], locStart: idx + 1, locEnd: idx + 1 }) }
+    const cm = line.match(/^\s*(?:(?:public|private|protected)\s+)?(?:abstract\s+|final\s+|static\s+)*(?:class|interface|enum|record)\s+(\w+)/)
+    if (cm) { symbols.push(cm[1]); symbolLocs.push({ name: cm[1], locStart: idx + 1, locEnd: idx + 1 }); continue }
+    const mm = line.match(/^\s*(?:(?:public|private|protected)\s+)?(?:(?:static|final|abstract|synchronized|default|native)\s+)*([\w<>\[\]]+)\s+(\w+)\s*\(/)
+    if (mm && !javaSkip.has(mm[1]) && !javaSkip.has(mm[2])) {
+      symbols.push(mm[2])
+      symbolLocs.push({ name: mm[2], locStart: idx + 1, locEnd: idx + 1 })
+    }
   }
   return { path: filePath, imports, exports: [], symbols, symbolLocs, language: lang }
 }

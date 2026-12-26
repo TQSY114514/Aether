@@ -44,14 +44,55 @@ const FRAMEWORK_SIGNATURES = {
   django: {
     dependencies: ['django'],
     indicators: ['manage.py', 'settings.py', 'wsgi.py'],
+    manifestHints: { files: ['pyproject.toml', 'requirements.txt', 'setup.py'], pattern: /\bdjango\b/i },
   },
   flask: {
     dependencies: ['flask'],
     indicators: ['app.py', 'wsgi.py', 'application.py'],
+    manifestHints: { files: ['pyproject.toml', 'requirements.txt', 'setup.py'], pattern: /\bflask\b/i },
+  },
+  fastapi: {
+    dependencies: ['fastapi'],
+    indicators: ['main.py', 'app/main.py'],
+    manifestHints: { files: ['pyproject.toml', 'requirements.txt', 'setup.py'], pattern: /\bfastapi\b/i },
+  },
+  gin: {
+    indicators: ['main.go', 'go.mod'],
+    manifestHints: { files: ['go.mod'], pattern: /github\.com\/gin-gonic\/gin/i },
+  },
+  echo: {
+    indicators: ['main.go', 'go.mod'],
+    manifestHints: { files: ['go.mod'], pattern: /github\.com\/labstack\/echo/i },
+  },
+  fiber: {
+    indicators: ['main.go', 'go.mod'],
+    manifestHints: { files: ['go.mod'], pattern: /github\.com\/gofiber\/fiber/i },
+  },
+  actix: {
+    indicators: ['Cargo.toml', 'src/main.rs'],
+    manifestHints: { files: ['Cargo.toml'], pattern: /\bactix-web\b/i },
+  },
+  axum: {
+    indicators: ['Cargo.toml', 'src/main.rs'],
+    manifestHints: { files: ['Cargo.toml'], pattern: /\baxum\b/i },
   },
   spring: {
     dependencies: ['spring-boot-starter'],
     indicators: ['Application.java', 'Application.kt', 'application.yml'],
+    manifestHints: { files: ['pom.xml', 'build.gradle', 'build.gradle.kts'], pattern: /spring-boot-starter/i },
+  },
+  aspnet: {
+    indicators: ['Program.cs', 'appsettings.json'],
+    manifestGlobExt: '.csproj',
+    manifestPattern: /Microsoft\.NET\.Sdk\.Web|Microsoft\.AspNetCore/i,
+  },
+  rails: {
+    indicators: ['config.ru', 'Gemfile'],
+    manifestHints: { files: ['Gemfile'], pattern: /gem\s+['"]rails['"]/i },
+  },
+  laravel: {
+    indicators: ['artisan', 'composer.json'],
+    manifestHints: { files: ['composer.json'], pattern: /laravel\/framework/i },
   },
   electron: {
     dependencies: ['electron'],
@@ -60,6 +101,7 @@ const FRAMEWORK_SIGNATURES = {
   tauri: {
     dependencies: ['tauri'],
     indicators: ['tauri.conf.json', 'src-tauri/'],
+    manifestHints: { files: ['Cargo.toml', 'src-tauri/Cargo.toml'], pattern: /\btauri\b/i },
   },
   vite: {
     files: ['vite.config.js', 'vite.config.ts', 'vite.config.mjs'],
@@ -69,6 +111,23 @@ const FRAMEWORK_SIGNATURES = {
     dependencies: ['astro'],
     indicators: ['astro.config.mjs', 'astro.config.ts'],
   },
+}
+
+function readManifestSnippet(filePath, maxBytes = 128 * 1024) {
+  try {
+    const st = fs.statSync(filePath)
+    if (!st.isFile()) return ''
+    const buf = Buffer.alloc(Math.min(st.size, maxBytes))
+    const fd = fs.openSync(filePath, 'r')
+    try {
+      const n = fs.readSync(fd, buf, 0, buf.length, 0)
+      return buf.subarray(0, n).toString('utf8')
+    } finally {
+      fs.closeSync(fd)
+    }
+  } catch {
+    return ''
+  }
 }
 
 function detectFrameworks(rootDir) {
@@ -83,9 +142,40 @@ function detectFrameworks(rootDir) {
       ...Object.keys(pkg?.peerDependencies || {}),
     ])
 
+    let rootEntries = []
+    try { rootEntries = fs.readdirSync(rootDir) } catch {}
+    const textCache = new Map()
+    const getText = (rel) => {
+      if (!textCache.has(rel)) {
+        const raw = readManifestSnippet(path.join(rootDir, rel))
+        if (rel.endsWith('.toml') || rel.endsWith('.txt') || rel === 'Gemfile') {
+          // Strip comment lines and pyproject prose fields (description/readme/authors) to avoid false matches.
+          const filtered = raw
+            .split(/\r?\n/)
+            .filter((line) => {
+              const t = line.trim()
+              if (!t || t.startsWith('#')) return false
+              if (rel.endsWith('.toml') && /^(?:description|readme|authors|license|keywords)\s*=/.test(t)) return false
+              return true
+            })
+            .map((line) => line.replace(/#.*$/, ''))
+            .join('\n')
+          textCache.set(rel, filtered)
+        } else {
+          textCache.set(rel, raw)
+        }
+      }
+      return textCache.get(rel)
+    }
+
     for (const [fw, sig] of Object.entries(FRAMEWORK_SIGNATURES)) {
       let score = 0
       if (sig.dependencies?.some((d) => allDeps.has(d))) score += 2
+      if (sig.manifestHints?.files?.some((f) => sig.manifestHints.pattern.test(getText(f)))) score += 2
+      if (sig.manifestGlobExt && sig.manifestPattern) {
+        const matched = rootEntries.some((name) => name.toLowerCase().endsWith(sig.manifestGlobExt) && sig.manifestPattern.test(getText(name)))
+        if (matched) score += 2
+      }
       if (sig.files?.some((f) => fs.existsSync(path.join(rootDir, f)))) score += 3
       if (sig.indicators?.some((i) => fs.existsSync(path.join(rootDir, i)))) score += 1
       if (score >= 2) results.push({ framework: fw, confidence: Math.min(score / 4, 1) })
@@ -123,9 +213,38 @@ function detectEntryPoints(rootDir, frameworks) {
     }
   }
 
-  // Generic: look for main/index/app files
-  for (const p of ['src/main.ts', 'src/main.js', 'src/index.ts', 'src/index.js', 'src/app.ts', 'src/app.js']) {
+  // Generic: look for main/index/app files across Node, Python, Go, Rust, Java, Ruby, PHP
+  for (const p of [
+    'src/main.ts', 'src/main.js', 'src/index.ts', 'src/index.js', 'src/app.ts', 'src/app.js',
+    'manage.py', 'app.py', 'main.py', 'app/main.py', 'wsgi.py',
+    'main.go', 'cmd/main.go',
+    'src/main.rs', 'src/lib.rs', 'src-tauri/src/main.rs',
+    'src/main/java/Application.java', 'src/main/java/App.java',
+    'Program.cs', 'config.ru', 'public/index.php',
+  ]) {
     if (fs.existsSync(path.join(rootDir, p))) entries.push({ type: 'generic-entry', file: p })
+  }
+
+  // Packaged Java/Kotlin Spring Boot entry points: src/main/java/**/Application.(java|kt)
+  const javaSrcDir = path.join(rootDir, 'src', 'main', 'java')
+  if (fs.existsSync(javaSrcDir)) {
+    let scanned = 0
+    const walkJava = (dir, depth) => {
+      if (depth > 6 || scanned > 200) return
+      let list
+      try { list = fs.readdirSync(dir, { withFileTypes: true }) } catch { return }
+      for (const ent of list) {
+        if (scanned++ > 200) return
+        if (ent.isSymbolicLink()) continue
+        const full = path.join(dir, ent.name)
+        if (ent.isDirectory()) walkJava(full, depth + 1)
+        else if (ent.isFile() && /^(?:Application|App)\.(?:java|kt)$/.test(ent.name)) {
+          const rel = path.relative(rootDir, full).replace(/\\/g, '/')
+          if (!entries.some((e) => e.file === rel)) entries.push({ type: 'java-entry', file: rel })
+        }
+      }
+    }
+    walkJava(javaSrcDir, 0)
   }
 
   return entries

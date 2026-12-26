@@ -230,6 +230,14 @@ function getMergedToolsPayload(mode, opts = {}) {
   if (!opts?.includeExtendedLedger) {
     list = list.filter(t => t.name !== 'report_finding')
   }
+  try {
+    const featureFlags = require('../featureFlags')
+    if (!featureFlags.isEnabled(opts?.db, 'bridge.python')) list = list.filter(t => t.name !== 'python_exec')
+    if (!featureFlags.isEnabled(opts?.db, 'bridge.wasm')) list = list.filter(t => t.name !== 'wasm_plugin_run')
+    if (!featureFlags.isEnabled(opts?.db, 'gateway.sidecar')) list = list.filter(t => t.name !== 'gateway_sidecar')
+  } catch {
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar')
+  }
 
   if (isLean) {
     const hasMcpTools = [...mergedTools.values()].some(isMcpTool)

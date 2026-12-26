@@ -69,6 +69,9 @@ const FLAG_DEFS = [
   { key: 'llm.smartPool',        default: false, category: 'agent',       description: 'Enable load balancing across multiple free-tier providers' },
   { key: 'llm.tokenCompression', default: false, category: 'agent',       description: 'Enable aggressive whitespace and structure compression for tool outputs' },
   { key: 'gateway.enabled',      default: true,  category: 'ecosystem',   description: 'Explicit toggle for the local OpenAI-compatible server' },
+  { key: 'gateway.sidecar',      default: false, category: 'ecosystem',   description: 'Optional Go aether-gateway sidecar (SSE proxy / webhooks / fanout), distinct from gateway.enabled' },
+  { key: 'bridge.python',        default: false, category: 'ecosystem',   description: 'Enable python_exec extended tool (structured JSON stdin/stdout Python sidecar)' },
+  { key: 'bridge.wasm',          default: false, category: 'ecosystem',   description: 'Enable wasm_plugin_run extended tool (sandboxed .aether/plugins/*.wasm runner)' },
   { key: 'agent.a2aProtocol',    default: false, category: 'ecosystem',   description: 'Enable Agent-to-Agent standard message framing over RPC/Gateway' },
   // Phase 6 — ecosystem
   { key: 'plugin.sdk',           default: false, category: 'ecosystem',   description: 'Third-party plugin SDK (registerTool/Skill/Agent/Provider)' },

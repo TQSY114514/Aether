@@ -15,6 +15,10 @@ const pythonPack = require('./packs/python')
 const goPack = require('./packs/go')
 const rustPack = require('./packs/rust')
 const javaPack = require('./packs/java-kotlin')
+const cppPack = require('./packs/cpp')
+const csharpPack = require('./packs/csharp')
+const rubyPack = require('./packs/ruby')
+const phpPack = require('./packs/php')
 
 const PACKS = Object.freeze([
   nodePack,
@@ -22,6 +26,10 @@ const PACKS = Object.freeze([
   goPack,
   rustPack,
   javaPack,
+  cppPack,
+  csharpPack,
+  rubyPack,
+  phpPack,
 ])
 
 const PACK_BY_ID = new Map(PACKS.map((p) => [p.id, p]))
@@ -34,10 +42,17 @@ for (const pack of PACKS) {
 }
 
 const MANIFEST_TO_PACK = new Map()
+const MANIFEST_EXT_TO_PACK = new Map()
 for (const pack of PACKS) {
   for (const manifest of pack.manifests || []) {
     if (!MANIFEST_TO_PACK.has(manifest)) {
       MANIFEST_TO_PACK.set(manifest, pack)
+    }
+  }
+  for (const ext of pack.manifestExtensions || []) {
+    const low = ext.toLowerCase()
+    if (!MANIFEST_EXT_TO_PACK.has(low)) {
+      MANIFEST_EXT_TO_PACK.set(low, pack)
     }
   }
 }
@@ -79,7 +94,8 @@ function getPackByExtension(fileOrExt) {
  */
 function getPackByManifest(fileName) {
   if (!fileName || typeof fileName !== 'string') return null
-  return MANIFEST_TO_PACK.get(path.basename(fileName)) || null
+  const base = path.basename(fileName)
+  return MANIFEST_TO_PACK.get(base) || MANIFEST_EXT_TO_PACK.get(path.extname(base).toLowerCase()) || null
 }
 
 /**

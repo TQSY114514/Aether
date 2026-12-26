@@ -353,17 +353,10 @@ const DESTRUCTIVE_GIT_PATTERN = /(?:^|\s)(?:clean|push|rebase|merge|reset|rm|res
         ]
       }
       let added = 0
-      const existingKeys = new Set()
-      try {
-        const current = this.list()
-        for (const item of current?.persisted || []) {
-          if (item && item.key) existingKeys.add(item.key)
-        }
-      } catch {}
       for (const r of rules) {
         const ruleId = `${r.name}:${r.ruleKey}`
         // Preserve user's existing deny/ask/session-scoped rules instead of clobbering them.
-        if (existingKeys.has(ruleId)) continue
+        if (persistedRules.has(ruleId)) continue
         this.persist(targetDb, r.name, r.ruleKey, 'allow')
         added++
       }

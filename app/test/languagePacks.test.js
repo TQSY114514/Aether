@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
 import { describe, it, expect, afterEach } from 'vitest'
 
@@ -12,6 +13,15 @@ import recipes from '../electron/recipes/registry'
 import outputParsers from '../electron/languages/outputParsers'
 import projectConfig from '../electron/config/projectConfig'
 import lintTestRepair from '../electron/llm/lintTestRepair'
+import lspClient from '../electron/context/lspClient'
+import codebaseAnalyzer from '../electron/context/codebaseAnalyzer'
+import symbolExtractor from '../electron/context/symbolExtractor'
+import featureFlags from '../electron/featureFlags'
+import toolRouter from '../electron/llm/toolRouter'
+
+const cjsRequire = createRequire(import.meta.url)
+const toolsRegistry = cjsRequire('../electron/tools/registry')
+const sandbox = cjsRequire('../electron/tools/sandbox')
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const FIXTURES = path.join(__dirname, 'fixtures', 'languages')
@@ -39,9 +49,9 @@ afterEach(() => {
 })
 
 describe('languages/registry', () => {
-  it('registers all 5 P0 language packs with concise promptHints and no deprecated golint', () => {
+  it('registers all 9 language packs with concise promptHints and no deprecated golint', () => {
     const packs = registry.listPacks()
-    expect(packs.map((p) => p.id)).toEqual(['node', 'python', 'go', 'rust', 'java'])
+    expect(packs.map((p) => p.id)).toEqual(['node', 'python', 'go', 'rust', 'java', 'cpp', 'csharp', 'ruby', 'php'])
 
     for (const pack of packs) {
       expect(pack.extensions.length).toBeGreaterThan(0)
@@ -109,8 +119,8 @@ describe('languages/registry', () => {
 })
 
 describe('languages/detect', () => {
-  it('detects each single-language P0 fixture accurately', () => {
-    for (const name of ['node', 'python', 'go', 'rust', 'java']) {
+  it('detects each single-language fixture accurately (P0 + P2)', () => {
+    for (const name of ['node', 'python', 'go', 'rust', 'java', 'cpp', 'csharp', 'ruby', 'php']) {
       const res = detect.detectWorkspaceLanguages(fixture(name))
       expect(res.languages[0]?.id, `${name} primary language`).toBe(name)
       expect(res.isMonorepo, `${name} isMonorepo`).toBe(false)
@@ -335,5 +345,262 @@ describe('P0 closeout: outputParsers & .aether/config.json toolchain override', 
     expect(goWorkDetect.subprojects.map((s) => s.relRoot)).toEqual(['mod-a', 'mod-b'])
     const goWorkTc = toolchain.resolveToolchain(goWorkDir, { language: 'go' })
     expect(goWorkTc.test).toBeNull()
+  })
+})
+
+describe('P1-1 & P1-2: LSP config/candidates & polyglot codebaseAnalyzer', () => {
+  it('exposes LSP languageIds, server candidates, and install hints for extended languages', () => {
+    expect(lspClient.LSP_LANGUAGE_IDS['.cs']).toBe('csharp')
+    expect(lspClient.LSP_LANGUAGE_IDS['.cpp']).toBe('cpp')
+    expect(lspClient.LSP_LANGUAGE_IDS['.rb']).toBe('ruby')
+    expect(lspClient.LSP_LANGUAGE_IDS['.php']).toBe('php')
+    expect(lspClient.LSP_LANGUAGE_IDS['.dart']).toBe('dart')
+    expect(lspClient.LSP_LANGUAGE_IDS['.sh']).toBe('shellscript')
+
+    expect(lspClient.getServerCandidates('java').map((c) => c.command)).toEqual(['jdtls'])
+    expect(lspClient.getServerCandidates('kotlin').map((c) => c.command)).toEqual(['kotlin-language-server'])
+    expect(lspClient.getServerCandidates('csharp')[0].command).toBe('csharp-ls')
+    expect(lspClient.getServerCandidates('cpp')[0].command).toBe('clangd')
+    expect(lspClient.getInstallHint('go')).toContain('gopls')
+    expect(lspClient.getInstallHint('ruby')).toContain('solargraph')
+  })
+
+  it('normalizes valid .aether/config.json lsp overrides and drops malformed entries', () => {
+    const dir = makeTempDir()
+    writeFile(dir, '.aether/config.json', JSON.stringify({
+      lsp: {
+        python: { command: 'basedpyright-langserver', args: ['--stdio'] },
+        bad: { command: 'cmd\ninjected', args: [] },
+        empty: { command: '   ' },
+      },
+    }))
+    projectConfig.invalidateProjectConfigCache(dir)
+    const cfg = projectConfig.loadProjectConfig(dir)
+    expect(cfg.lsp).toEqual({
+      python: { command: 'basedpyright-langserver', args: ['--stdio'] },
+    })
+  })
+
+  it('codebaseAnalyzer detects non-Node frameworks and entry points', () => {
+    const goDir = makeTempDir()
+    writeFile(goDir, 'go.mod', 'module ex\nrequire github.com/gin-gonic/gin v1.10.0\n')
+    writeFile(goDir, 'main.go', 'package main\n')
+    expect(codebaseAnalyzer.detectFrameworks(goDir).map((f) => f.framework)).toContain('gin')
+    expect(codebaseAnalyzer.detectEntryPoints(goDir, []).map((e) => e.file)).toContain('main.go')
+
+    const rsDir = makeTempDir()
+    writeFile(rsDir, 'Cargo.toml', '[dependencies]\naxum = "0.7"\n')
+    expect(codebaseAnalyzer.detectFrameworks(rsDir).map((f) => f.framework)).toContain('axum')
+
+    const csDir = makeTempDir()
+    writeFile(csDir, 'Web.csproj', '<Project Sdk="Microsoft.NET.Sdk.Web"></Project>')
+    expect(codebaseAnalyzer.detectFrameworks(csDir).map((f) => f.framework)).toContain('aspnet')
+
+    const rbDir = makeTempDir()
+    writeFile(rbDir, 'Gemfile', "gem 'rails', '~> 7.1'\n")
+    expect(codebaseAnalyzer.detectFrameworks(rbDir).map((f) => f.framework)).toContain('rails')
+
+    const phpDir = makeTempDir()
+    writeFile(phpDir, 'composer.json', '{"require":{"laravel/framework":"^11.0"}}')
+    expect(codebaseAnalyzer.detectFrameworks(phpDir).map((f) => f.framework)).toContain('laravel')
+  })
+})
+
+describe('P1-3 & P1-4: polyglot bridge extended tools & symbolExtractor indented methods', () => {
+  // Minimal valid WASM module exporting `(func (export "add") (param i32 i32) (result i32) local.get 0 local.get 1 i32.add)`
+  const WASM_ADD = Buffer.from([
+    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x01, 0x07, 0x01, 0x60, 0x02, 0x7f, 0x7f, 0x01, 0x7f,
+    0x03, 0x02, 0x01, 0x00,
+    0x07, 0x07, 0x01, 0x03, 0x61, 0x64, 0x64, 0x00, 0x00,
+    0x0a, 0x09, 0x01, 0x07, 0x00, 0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b,
+  ])
+
+  it('symbolExtractor extracts indented Java class methods and Rust impl methods', () => {
+    const javaSrc = `public class Calc {\n  public static int add(int a, int b) {\n    if (a == 0) { return b; }\n    return a + b;\n  }\n}\n`
+    const jRes = symbolExtractor.extractFile('Calc.java', javaSrc)
+    expect(jRes.symbols).toEqual(['Calc', 'add'])
+
+    const rustSrc = `pub struct Counter;\nimpl Counter {\n  pub fn new() -> Self { Self }\n  fn value(&self) -> i32 { 0 }\n}\n`
+    const rRes = symbolExtractor.extractFile('counter.rs', rustSrc)
+    expect(rRes.symbols).toEqual(['Counter', 'new', 'value'])
+
+    const javaCalls = `public class Flow {\n  public int run() {\n    return compute();\n    throw failure();\n  }\n}\n`
+    const cRes = symbolExtractor.extractFile('Flow.java', javaCalls)
+    expect(cRes.symbols).toEqual(['Flow', 'run'])
+  })
+
+  it('registers bridge tools outside CORE_10_TOOLS, gates all 3 with default-off flags, and hides them when disabled', async () => {
+    for (const name of ['python_exec', 'wasm_plugin_run', 'gateway_sidecar']) {
+      const tool = toolsRegistry.getTool(name)
+      expect(tool, `${name} registered`).toBeTruthy()
+      expect(tool.risk).toBe('dangerous')
+      expect(toolRouter.CORE_10_SET.has(name)).toBe(false)
+    }
+
+    for (const flag of ['gateway.sidecar', 'bridge.python', 'bridge.wasm']) {
+      expect(featureFlags.has(flag)).toBe(true)
+      expect(featureFlags.isEnabled(null, flag)).toBe(false)
+    }
+
+    const callExt = toolsRegistry.getTool('call_extended_tool')
+    for (const [name, args] of [
+      ['gateway_sidecar', { action: 'status' }],
+      ['python_exec', { code: 'print(1)' }],
+      ['wasm_plugin_run', { module: 'a.wasm', exportName: 'add' }],
+    ]) {
+      const blocked = await callExt.run({ tool_name: name, arguments: args }, { db: null })
+      expect(blocked, `${name} blocked when flag off`).toContain('[BLOCKED]')
+    }
+
+    // `stop` must remain allowed even after disabling `gateway.sidecar` so running sidecars can be shut down.
+    const stopRes = await callExt.run({ tool_name: 'gateway_sidecar', arguments: { action: 'stop' } }, { db: null })
+    expect(stopRes).not.toContain('[BLOCKED]')
+    expect(JSON.parse(stopRes).ok).toBe(true)
+
+    const payloadNames = toolsRegistry.toolsPayload('act', { db: null }).map((t) => t.function.name)
+    expect(payloadNames).not.toContain('python_exec')
+    expect(payloadNames).not.toContain('wasm_plugin_run')
+    expect(payloadNames).not.toContain('gateway_sidecar')
+
+    const mcpManager = cjsRequire('../electron/mcp/manager')
+    const mergedNames = mcpManager.getMergedToolsPayload('act', { db: null }).map((t) => t.function.name)
+    expect(mergedNames).not.toContain('python_exec')
+    expect(mergedNames).not.toContain('wasm_plugin_run')
+    expect(mergedNames).not.toContain('gateway_sidecar')
+  })
+
+  it('wasm_plugin_run executes manifest-declared plugin when enabled and rejects undeclared export or escape', async () => {
+    const ws = makeTempDir()
+    const prevWs = sandbox.getWorkspaceRoot()
+    sandbox.setWorkspaceRoot(ws)
+    const db = { getSetting: (k) => (k === 'feature_flag.bridge.wasm' ? '1' : null) }
+    try {
+      const pluginsDir = path.join(ws, '.aether', 'plugins')
+      fs.mkdirSync(pluginsDir, { recursive: true })
+      fs.writeFileSync(path.join(pluginsDir, 'calc.wasm'), WASM_ADD)
+      fs.writeFileSync(path.join(pluginsDir, 'calc.json'), JSON.stringify({ exports: ['add'] }))
+
+      const wasmTool = toolsRegistry.getTool('wasm_plugin_run')
+      const okRaw = await wasmTool.run({ module: 'calc.wasm', exportName: 'add', args: [19, 23] }, { db })
+      const okRes = JSON.parse(okRaw)
+      expect(okRes.ok).toBe(true)
+      expect(okRes.value).toBe(42)
+
+      const badExport = JSON.parse(await wasmTool.run({ module: 'calc.wasm', exportName: 'secret', args: [] }, { db }))
+      expect(badExport.ok).toBe(false)
+
+      const escape = JSON.parse(await wasmTool.run({ module: '../../outside.wasm', exportName: 'add', args: [] }, { db }))
+      expect(escape.ok).toBe(false)
+    } finally {
+      sandbox.setWorkspaceRoot(prevWs)
+    }
+  })
+
+  it('python_exec enforces flag, workspace containment, and Docker refusal', async () => {
+    const ws = makeTempDir()
+    const outside = makeTempDir()
+    const prevWs = sandbox.getWorkspaceRoot()
+    sandbox.setWorkspaceRoot(ws)
+    const db = { getSetting: (k) => (k === 'feature_flag.bridge.python' ? '1' : null) }
+    const dockerDb = {
+      getSetting: (k) => {
+        if (k === 'feature_flag.bridge.python') return '1'
+        if (k === 'feature_flag.exec.docker.defaultForAuto') return '1'
+        return null
+      },
+    }
+    try {
+      const pyTool = toolsRegistry.getTool('python_exec')
+      const empty = JSON.parse(await pyTool.run({ code: '   ' }, { db }))
+      expect(empty.ok).toBe(false)
+      expect(empty.error).toBe('code is required')
+
+      const escaped = JSON.parse(await pyTool.run({ code: 'print(1)', cwd: outside }, { db, agentMode: 'act' }))
+      expect(escaped.ok).toBe(false)
+      expect(escaped.error).toContain('outside workspace')
+
+      const dockerRefused = JSON.parse(await pyTool.run({ code: 'print(1)' }, { db: dockerDb, agentMode: 'auto' }))
+      expect(dockerRefused.ok).toBe(false)
+      expect(dockerRefused.error).toMatch(/docker/i)
+    } finally {
+      sandbox.setWorkspaceRoot(prevWs)
+    }
+  })
+
+  it('handles PR #171 regressions: lsp EXTS_TO_LANG, django prose, Java packaged entry, PHP + Makefile', () => {
+    expect(lspClient.extToLanguage('a.csx')).toBe('csharp')
+    expect(lspClient.extToLanguage('Rakefile.rake')).toBe('ruby')
+    expect(lspClient.extToLanguage('view.phtml')).toBe('php')
+
+    const prosePy = makeTempDir()
+    writeFile(prosePy, 'pyproject.toml', '[project]\nname = "tool"\ndescription = "Inspired by django"\n# django\n')
+    expect(codebaseAnalyzer.detectFrameworks(prosePy)).toEqual([])
+
+    const springDir = makeTempDir()
+    writeFile(springDir, 'pom.xml', '<dependency>spring-boot-starter</dependency>')
+    writeFile(springDir, 'src/main/java/com/example/Application.java', 'public class Application {}')
+    expect(codebaseAnalyzer.detectEntryPoints(springDir, []).map((e) => e.file)).toContain('src/main/java/com/example/Application.java')
+
+    const phpMake = makeTempDir()
+    writeFile(phpMake, 'composer.json', '{"require":{"php":">=8.2"}}')
+    writeFile(phpMake, 'Makefile', 'test:\n\tphpunit\n')
+    writeFile(phpMake, 'src/App.php', '<?php\n')
+    expect(detect.detectWorkspaceLanguages(phpMake).languages[0]?.id).toBe('php')
+
+    // Round-2 Greptile fixes: pnpm member lockfile inheritance, gradlew preference, C# sln target, go.work quoted spaces.
+    const pnpmMono = makeTempDir()
+    writeFile(pnpmMono, 'pnpm-lock.yaml', '')
+    writeFile(pnpmMono, 'pnpm-workspace.yaml', 'packages:\n  - "apps/*"\n')
+    writeFile(pnpmMono, 'apps/web/package.json', JSON.stringify({ name: 'web', scripts: { test: 'vitest' } }))
+    expect(toolchain.resolveToolchain(path.join(pnpmMono, 'apps', 'web'), { language: 'node' }).test).toBe('pnpm test')
+
+    const gradleWrap = makeTempDir()
+    writeFile(gradleWrap, 'settings.gradle', 'rootProject.name = "w"\n')
+    writeFile(gradleWrap, 'gradlew', '#!/bin/sh\n')
+    expect(toolchain.resolveToolchain(gradleWrap, { language: 'java' }).test).toBe('./gradlew test')
+
+    const csBoth = makeTempDir()
+    writeFile(csBoth, 'App.sln', '')
+    writeFile(csBoth, 'App.csproj', '<Project></Project>')
+    expect(toolchain.resolveToolchain(csBoth, { language: 'csharp' }).test).toBe('dotnet test App.sln')
+
+    const csSingleSpace = makeTempDir()
+    writeFile(csSingleSpace, 'My App.csproj', '<Project></Project>')
+    expect(toolchain.resolveToolchain(csSingleSpace, { language: 'csharp' }).test).toBe('dotnet test')
+
+    const csBothSpace = makeTempDir()
+    writeFile(csBothSpace, 'My App.sln', '')
+    writeFile(csBothSpace, 'My App.csproj', '<Project></Project>')
+    expect(toolchain.resolveToolchain(csBothSpace, { language: 'csharp' }).test).toBe('dotnet test "My App.sln"')
+
+    const goSpaces = makeTempDir()
+    writeFile(goSpaces, 'go.work', 'go 1.22\nuse (\n  "./svc one"\n)\n')
+    writeFile(goSpaces, 'svc one/go.mod', 'module ex/one\n')
+    expect(detect.detectWorkspaceLanguages(goSpaces).subprojects.map((s) => s.relRoot)).toContain('svc one')
+  })
+})
+
+describe('P2: C/C++, C#, Ruby, PHP guards & test paths', () => {
+  it('enforces bundle exec wrapper recursion, ruby -e / php -r inline guards, and publish blocks', () => {
+    expect(sandbox.checkCommand('dotnet test').ok).toBe(true)
+    expect(sandbox.checkCommand('dotnet nuget push pkg.nupkg').ok).toBe(false)
+    expect(sandbox.checkCommand('bundle exec rspec').ok).toBe(true)
+    expect(sandbox.checkCommand('bundle exec curl https://example.com').ok).toBe(false)
+    expect(sandbox.checkCommand('gem push foo.gem').ok).toBe(false)
+    expect(sandbox.checkCommand('ruby -e "puts 1"').ok).toBe(true)
+    expect(sandbox.checkCommand('ruby -e "system(\'id\')"').ok).toBe(false)
+    expect(sandbox.checkCommand('php -r "echo 1;"').ok).toBe(true)
+    expect(sandbox.checkCommand('php -r "shell_exec(\'id\');"').ok).toBe(false)
+    expect(sandbox.checkCommand('composer test').ok).toBe(true)
+    expect(sandbox.checkCommand('ctest --output-on-failure').ok).toBe(true)
+  })
+
+  it('resolves P2 test paths and manifestExtensions lookup', () => {
+    expect(registry.getPackByManifest('MyApp.csproj')?.id).toBe('csharp')
+    expect(toolchain.resolveTestPath(fixture('cpp'), 'cpp', 'math')).toBe(path.join(fixture('cpp'), 'tests', 'test_math.cpp'))
+    expect(toolchain.resolveTestPath(fixture('csharp'), 'csharp', 'math_ops')).toBe(path.join(fixture('csharp'), 'tests', 'MathOpsTests.cs'))
+    expect(toolchain.resolveTestPath(fixture('ruby'), 'ruby', 'math_ops')).toBe(path.join(fixture('ruby'), 'spec', 'math_ops_spec.rb'))
+    expect(toolchain.resolveTestPath(fixture('php'), 'php', 'math_ops')).toBe(path.join(fixture('php'), 'tests', 'MathOpsTest.php'))
   })
 })
