@@ -130,9 +130,21 @@ function withTimeout(signal) {
   return withRequestTimeout(signal, REQUEST_TIMEOUT_MS)
 }
 
+function stripInternalOptions(options = {}) {
+  const {
+    idleTimeoutMs: _itm, maxTimeoutMs: _mtm,
+    onThinkingDelta: _otd, onStreamDelta: _osd, onToolCall: _otc, onPlanStep: _ops,
+    onPlanSnapshot: _opsn, onStatus: _os, onTodoUpdate: _otu, onAskUser: _oau,
+    onStream: _ostr, onSubagentEvent: _ose, onThinkingStart: _ots, onThinkingEnd: _ote,
+    onUsage: _ou, onBudgetUpdate: _obu, onAudit: _oa, onVerification: _ov,
+    ...bodyOpts
+  } = options || {}
+  return bodyOpts
+}
+
 function streamChat({ provider, model, messages, signal, options = {} }) {
   const onThinking = typeof options?.onThinkingDelta === 'function' ? options.onThinkingDelta : null
-  const { idleTimeoutMs: _itm, maxTimeoutMs: _mtm, onThinkingDelta: _otd, onUsage: _ou, ...bodyOpts } = options || {}
+  const bodyOpts = stripInternalOptions(options)
   const gen = (async function* () {
     // Supports standalone callers (SDK/gateway) as well as callers that already wrap signal.
     const idle = createIdleTimeout(signal, { idleMs: options?.idleTimeoutMs, maxMs: options?.maxTimeoutMs })
@@ -202,7 +214,7 @@ async function completeChat({ provider, model, messages, signal, options = {} })
   const res = await fetch(`${baseUrl(provider)}/responses`, {
     method: 'POST',
     headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...options }),
+    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }),
     signal: withTimeout(signal),
   })
   if (!res.ok) {
@@ -221,7 +233,7 @@ async function completeChatMessage({ provider, model, messages, signal, options 
   const res = await fetch(`${baseUrl(provider)}/responses`, {
     method: 'POST',
     headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...options }),
+    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }),
     signal: withTimeout(signal),
   })
   if (!res.ok) {

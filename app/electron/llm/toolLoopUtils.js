@@ -300,11 +300,15 @@ function sleep(ms) {
 /** Execute a tool with abort propagation and its configured timeout. */
 async function runToolWithTimeout(tool, args, ctx, signal) {
   let configuredTimeout = TOOL_TIMEOUT_MS
+  let hasUserToolTimeout = false
   try {
     const raw = ctx && ctx.db && typeof ctx.db.getSetting === 'function' ? Number(ctx.db.getSetting('agent_tool_timeout_ms')) : 0
-    if (Number.isFinite(raw) && raw >= 5000 && raw <= 600000) configuredTimeout = raw
+    if (Number.isFinite(raw) && raw >= 5000 && raw <= 600000) {
+      configuredTimeout = raw
+      hasUserToolTimeout = true
+    }
   } catch {}
-  if (Number.isFinite(tool?.timeoutMs) && tool.timeoutMs > configuredTimeout) {
+  if (!hasUserToolTimeout && Number.isFinite(tool?.timeoutMs) && tool.timeoutMs > configuredTimeout) {
     configuredTimeout = Math.min(tool.timeoutMs, 600000)
   }
   let lastResult

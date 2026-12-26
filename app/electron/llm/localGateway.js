@@ -192,10 +192,22 @@ function start(db, port = DEFAULT_PORT) {
           if (reqAbort.signal.aborted) return
           if (out.status !== 200) { res.writeHead(out.status); res.end(JSON.stringify(out.json)); return }
           if (out.stream) {
+            const it = out.stream[Symbol.asyncIterator]()
+            const first = await it.next()
+            if (reqAbort.signal.aborted || res.destroyed) {
+              try { await it.return?.() } catch {}
+              return
+            }
             res.writeHead(200, { 'Content-Type': 'text/event-stream' })
-            for await (const line of out.stream) {
-              if (reqAbort.signal.aborted || res.destroyed) break
-              res.write(line + '\n\n')
+            if (!first.done) res.write(first.value + '\n\n')
+            while (!first.done) {
+              if (reqAbort.signal.aborted || res.destroyed) {
+                try { await it.return?.() } catch {}
+                break
+              }
+              const step = await it.next()
+              if (step.done) break
+              res.write(step.value + '\n\n')
             }
             if (!res.writableEnded && !res.destroyed) res.end()
             return
@@ -210,8 +222,14 @@ function start(db, port = DEFAULT_PORT) {
           // 详细错误只进服务端日志。
           const detail = e && e.stack ? e.stack : (e && e.message ? e.message : String(e))
           try { console.error(`[localGateway] /v1/chat/completions failed: ${detail}`) } catch {}
-          if (!res.headersSent) res.writeHead(500)
-          if (!res.writableEnded) res.end(JSON.stringify({ error: { message: 'Internal server error', type: 'internal_error', code: 500 } }))
+          const errPayload = JSON.stringify({ error: { message: 'Internal server error', type: 'internal_error', code: 500 } })
+          if (!res.headersSent) {
+            res.writeHead(500)
+            res.end(errPayload)
+          } else if (!res.writableEnded) {
+            res.write(`data: ${errPayload}\n\n`)
+            res.end()
+          }
         } finally {
           res.removeListener('close', onClientClose)
         }

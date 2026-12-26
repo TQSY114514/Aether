@@ -717,7 +717,7 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 .animate-spring-up {
-  animation: modalSpringUp 160ms var(--ease-out) both;
+  animation: modalSpringUp var(--dur-fast) var(--ease-out) both;
 }
 
 @keyframes timelineNodeEnter {
@@ -726,7 +726,7 @@ div[style*="borderLeft: 2px solid"] {
 }
 
 .timeline-node-enter {
-  animation: timelineNodeEnter 180ms var(--ease-out) both;
+  animation: timelineNodeEnter var(--dur-base) var(--ease-out) both;
 }
 
 /* ── Interactive List & Icon Micro-Interactions ──────────────────────────── */
@@ -822,11 +822,11 @@ div[style*="borderLeft: 2px solid"] {
 
 .inline-card-enter {
   transform-origin: bottom center;
-  animation: inlineCardEnter 160ms var(--ease-out) both;
+  animation: inlineCardEnter var(--dur-fast) var(--ease-out) both;
 }
 
 .backdrop-fade-plain {
-  animation: fadeIn 160ms var(--ease-out) both;
+  animation: fadeIn var(--dur-fast) var(--ease-out) both;
 }
 
 .no-scrollbar::-webkit-scrollbar {
