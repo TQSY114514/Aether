@@ -34,14 +34,40 @@ export function valueContainsQuery(val: unknown, lowerQ: string): boolean {
  * thinking trace, and tool call metadata/results (including multimodal arrays).
  */
 export function messageMatchesSearch(
-  m: Pick<Message, 'content' | 'thinking_content'>,
+  m: Pick<Message, 'content' | 'thinking_content' | 'timeline_segments'>,
   lowerQ: string,
   thinkingOverride?: string,
-  toolCalls?: ToolSummaryLike[]
+  toolCalls?: ToolSummaryLike[],
+  timelineSegments?: ReadonlyArray<{ kind: string; text?: string; tool?: ToolSummaryLike }>
 ): boolean {
   if (!lowerQ) return false
   if (valueContainsQuery(m.content, lowerQ)) return true
   if (valueContainsQuery(thinkingOverride || m.thinking_content, lowerQ)) return true
+  const segsToSearch = Array.isArray(timelineSegments) && timelineSegments.length > 0
+    ? timelineSegments
+    : (() => {
+        if (!m.timeline_segments || typeof m.timeline_segments !== 'string') return null
+        try {
+          const parsed = JSON.parse(m.timeline_segments)
+          return Array.isArray(parsed) ? parsed : null
+        } catch {
+          return null
+        }
+      })()
+  if (segsToSearch && segsToSearch.some((seg) => {
+    if (!seg || typeof seg !== 'object') return false
+    if (seg.kind === 'thinking' || seg.kind === 'text') return valueContainsQuery(seg.text, lowerQ)
+    if (seg.kind === 'tool' && seg.tool) {
+      return (
+        valueContainsQuery(seg.tool.name, lowerQ) ||
+        valueContainsQuery(seg.tool.error, lowerQ) ||
+        valueContainsQuery(seg.tool.result, lowerQ) ||
+        valueContainsQuery(seg.tool.diff, lowerQ) ||
+        valueContainsQuery(seg.tool.args, lowerQ)
+      )
+    }
+    return false
+  })) return true
   if (!Array.isArray(toolCalls) || toolCalls.length === 0) return false
   return toolCalls.some(
     (tc) =>

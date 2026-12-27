@@ -82,6 +82,7 @@ export interface Message {
   file_summary?: string | null
   thinking_content?: string | null
   thinking_duration_ms?: number | null
+  timeline_segments?: string | null
   memory_hits?: string | null
 }
 

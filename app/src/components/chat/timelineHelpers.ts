@@ -35,7 +35,37 @@ export type ToolEntry = {
   depth?: number
 }
 
+export type ThinkingSegment = {
+  kind: 'thinking'
+  seq: number
+  depth: number
+  text: string
+  startedAt?: number | null
+  durationMs?: number | null
+  streaming?: boolean
+}
+
+export type TextSegment = {
+  kind: 'text'
+  seq: number
+  depth: number
+  text: string
+  step?: number
+  stepKind?: 'plan' | 'act' | 'observe'
+}
+
+export type ToolSegment = {
+  kind: 'tool'
+  seq: number
+  depth: number
+  tool: ToolEntry
+}
+
+export type TimelineSegment = ThinkingSegment | TextSegment | ToolSegment
+
 export type TimelineNode =
+  | { kind: 'thinking'; key: string; thinking: ThinkingSegment }
+  | { kind: 'text'; key: string; text: string; depth?: number; step?: number; stepKind?: 'plan' | 'act' | 'observe' }
   | { kind: 'step'; key: string; step: PlanStep }
   | { kind: 'tool'; key: string; tool: ToolEntry }
 
@@ -412,6 +442,75 @@ export function buildTimelineNodes(planSteps?: PlanStep[], toolCalls?: ToolEntry
     }
     if (i < tools.length) {
       nodes.push({ kind: 'tool', key: `tool-${i}`, tool: tools[i] })
+    }
+  }
+  return nodes
+}
+
+/** Parse persisted `message.timeline_segments` JSON safely. */
+export function parseTimelineSegments(raw?: string | null): TimelineSegment[] {
+  if (!raw || typeof raw !== 'string') return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const out: TimelineSegment[] = []
+    for (let i = 0; i < parsed.length; i++) {
+      const item = parsed[i]
+      if (!item || typeof item !== 'object') continue
+      const seq = typeof item.seq === 'number' && Number.isFinite(item.seq) ? item.seq : i + 1
+      const depth = typeof item.depth === 'number' && Number.isFinite(item.depth) ? item.depth : 0
+      if (item.kind === 'thinking' && typeof item.text === 'string' && item.text.length > 0) {
+        out.push({
+          kind: 'thinking',
+          seq,
+          depth,
+          text: item.text,
+          startedAt: typeof item.startedAt === 'number' ? item.startedAt : null,
+          durationMs: typeof item.durationMs === 'number' ? item.durationMs : null,
+          streaming: Boolean(item.streaming),
+        })
+      } else if (item.kind === 'text' && typeof item.text === 'string' && item.text.trim().length > 0) {
+        out.push({
+          kind: 'text',
+          seq,
+          depth,
+          text: item.text,
+          step: typeof item.step === 'number' ? item.step : undefined,
+          stepKind: item.stepKind === 'plan' || item.stepKind === 'act' || item.stepKind === 'observe' ? item.stepKind : undefined,
+        })
+      } else if (item.kind === 'tool' && item.tool && typeof item.tool === 'object' && typeof item.tool.name === 'string') {
+        out.push({ kind: 'tool', seq, depth, tool: item.tool as ToolEntry })
+      }
+    }
+    return out.sort((a, b) => a.seq - b.seq)
+  } catch {
+    return []
+  }
+}
+
+/** Build strictly chronological timeline nodes from ordered segments. */
+export function buildChronologicalTimelineNodes(segments: ReadonlyArray<TimelineSegment>): TimelineNode[] {
+  const ordered = [...segments].sort((a, b) => a.seq - b.seq)
+  const nodes: TimelineNode[] = []
+  for (let i = 0; i < ordered.length; i++) {
+    const seg = ordered[i]
+    if (seg.kind === 'thinking') {
+      if (!seg.text && !seg.streaming) continue
+      nodes.push({ kind: 'thinking', key: `seg-think-${seg.seq}-${i}`, thinking: seg })
+    } else if (seg.kind === 'text') {
+      if (!seg.text.trim()) continue
+      nodes.push({
+        kind: 'step',
+        key: `seg-text-${seg.seq}-${i}`,
+        step: {
+          step: seg.step ?? seg.depth,
+          depth: seg.depth,
+          assistantText: seg.text,
+          kind: seg.stepKind,
+        },
+      })
+    } else if (seg.kind === 'tool') {
+      nodes.push({ kind: 'tool', key: `seg-tool-${seg.seq}-${i}`, tool: seg.tool })
     }
   }
   return nodes

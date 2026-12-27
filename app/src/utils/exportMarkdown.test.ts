@@ -145,5 +145,18 @@ describe('exportMarkdown utilities', () => {
     expect(messageMatchesSearch(msg, 'checking browser', undefined, multimodalCalls)).toBe(true)
     expect(messageMatchesSearch(msg, 'example.com', undefined, multimodalCalls)).toBe(true)
     expect(messageMatchesSearch(msg, 'nonexistent-needle', undefined, multimodalCalls)).toBe(false)
+    expect(messageMatchesSearch({ content: 'done', thinking_content: null }, 'checking a.ts', undefined, [], [
+      { kind: 'text', text: 'Checking a.ts before edit' },
+    ])).toBe(true)
+    expect(messageMatchesSearch({
+      content: 'done',
+      thinking_content: null,
+      timeline_segments: JSON.stringify([{ kind: 'text', seq: 1, depth: 0, text: 'persisted "note"' }]),
+    }, 'persisted "note"')).toBe(true)
+    expect(messageMatchesSearch({
+      content: 'done',
+      thinking_content: null,
+      timeline_segments: JSON.stringify([{ kind: 'text', seq: 1, depth: 0, text: 'clean text' }]),
+    }, 'seq')).toBe(false)
   })
 })

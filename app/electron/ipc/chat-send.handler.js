@@ -667,11 +667,20 @@ ipcMain.handle('chat:complete', handleChatComplete)
           allowRules: allowRulesStore,
           model,
         })
+        let isOrchestrating = false
         cb = {
           ...baseCb,
-          onStreamDelta: (delta) => {
+          onStreamDelta: (delta, meta) => {
             if (delta) streamedContent += delta
-            baseCb.onStreamDelta?.(delta)
+            baseCb.onStreamDelta?.(delta, meta)
+          },
+          onToolCall: (entry) => {
+            if (!isOrchestrating) streamedContent = ''
+            baseCb.onToolCall?.(entry)
+          },
+          onPlanStep: (step) => {
+            if (!isOrchestrating && step?.kind !== 'observe') streamedContent = ''
+            baseCb.onPlanStep?.(step)
           },
         }
         // Orchestration:复杂请求走编排器(并行子代理),简单请求走单循环。
@@ -767,10 +776,16 @@ ipcMain.handle('chat:complete', handleChatComplete)
         let orchestrateErrorMsg = null
         if (featureFlags.isEnabled(db, 'agent.orchestrator') && isComplexRequest(content, 0)) {
           try {
-            const orc = await orchestrate({ db, request: content, provider, model, signal: controller.signal, agentMode: agentMode || 'ask', parentSessionId: sessionId, callbacks: {
-              ...cb,
-              onFileSummary: (summary) => { mergeFileSummary(summary) },
-            } })
+            isOrchestrating = true
+            let orc
+            try {
+              orc = await orchestrate({ db, request: content, provider, model, signal: controller.signal, agentMode: agentMode || 'ask', parentSessionId: sessionId, callbacks: {
+                ...cb,
+                onFileSummary: (summary) => { mergeFileSummary(summary) },
+              } })
+            } finally {
+              isOrchestrating = false
+            }
             if (orc && orc.ok && orc.summary) {
               const hasFailedSubtask = Array.isArray(orc.results) && orc.results.some(r => r && r.success === false)
               loopReturned = orc.summary
@@ -818,6 +833,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
         }
         const tokens = estimateTokens(finalContent)
         const _thinking = cb.getThinkingData ? cb.getThinkingData() : null
+        let _timelineJson = null
+        try {
+          const _segs = cb.getTimelineSegments ? cb.getTimelineSegments() : null
+          if (Array.isArray(_segs) && _segs.length > 0) _timelineJson = JSON.stringify(_segs)
+        } catch {}
         db.updateMessage(msgId, {
           content: finalContent,
           status: wasAborted ? 'aborted' : (loopError ? 'error' : 'success'),
@@ -825,6 +845,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
           token_count: tokens,
           thinking_content: _thinking?.content || null,
           thinking_duration_ms: _thinking?.durationMs || null,
+          timeline_segments: _timelineJson,
         })
         const isSuccess = !wasAborted && !loopError
         if (isSuccess && needsAiSummary) await generateSummaryTitle({ sessionId, content, fullContent: finalContent, model, provider, titleLanguage, db })
@@ -927,12 +948,18 @@ ipcMain.handle('chat:complete', handleChatComplete)
         // Preserve accumulated content and file summary on abort (tool-loop path)
         const preserved = streamedContent || finalContent || ''
         const _errThinking = cb?.getThinkingData ? cb.getThinkingData() : null
+        let _errTimelineJson = null
+        try {
+          const _segs = cb?.getTimelineSegments ? cb.getTimelineSegments() : null
+          if (Array.isArray(_segs) && _segs.length > 0) _errTimelineJson = JSON.stringify(_segs)
+        } catch {}
         const updatePayload = {
           content: preserved,
           status: isAbort ? 'aborted' : 'error',
           error_message: errMsg,
           thinking_content: _errThinking?.content || null,
           thinking_duration_ms: _errThinking?.durationMs || null,
+          timeline_segments: _errTimelineJson,
         }
         if (turnFileSummary?.fileCount > 0) {
           updatePayload.file_summary = JSON.stringify(turnFileSummary)

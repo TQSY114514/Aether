@@ -422,11 +422,125 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   let roundFirstTokenAt = null
   let lastReportedOutputTokens = 0
 
+  let timelineSegments = []
+  let nextSeq = 0
+  let activeThinkingSeg = null
+  let currentRoundDepth = 0
+  let activeStreamSeq = null
+
+  const stripInlineImages = (s) =>
+    s.replace(/data:image\/[^;\s"']+;base64,[A-Za-z0-9+/=]+/g, '[image omitted]')
+  const redactText = (s) => {
+    try {
+      const { redactMiddleware } = require('../llm/toolResultMiddleware')
+      return redactMiddleware(s, { db })
+    } catch {
+      return s
+    }
+  }
+  const capText = (v, max = 4000) => {
+    if (v == null) return null
+    let str
+    if (typeof v === 'string') {
+      str = v
+    } else if (Array.isArray(v)) {
+      const parts = v.map((part) => {
+        if (typeof part === 'string') return part
+        if (part && typeof part === 'object') {
+          if (typeof part.text === 'string') return part.text
+          if (part.type === 'image' || part.type === 'image_url') return '[image omitted]'
+        }
+        try { return JSON.stringify(part) } catch { return String(part) }
+      })
+      str = parts.join('\n')
+    } else {
+      try { str = JSON.stringify(v) } catch { str = String(v) }
+    }
+    str = redactText(stripInlineImages(str))
+    return str.length > max ? str.slice(0, max) + '\n…[truncated]' : str
+  }
+  const redactArgs = (args, depth = 0) => {
+    if (args == null) return args
+    if (typeof args === 'string') return capText(args, 2000)
+    if (depth > 4) return '[nested]'
+    if (Array.isArray(args)) {
+      return args.slice(0, 40).map((item) => redactArgs(item, depth + 1))
+    }
+    if (typeof args === 'object') {
+      const out = {}
+      for (const [k, val] of Object.entries(args)) {
+        out[k] = redactArgs(val, depth + 1)
+      }
+      return out
+    }
+    return args
+  }
+  const compactToolForDb = (tool) => ({
+    name: tool.name,
+    args: redactArgs(tool.args),
+    result: capText(tool.result),
+    error: capText(tool.error, 2000),
+    failureKind: tool.failure_kind ?? tool.failureKind ?? null,
+    recoveryHint: tool.recovery_hint ?? tool.recoveryHint ?? null,
+    risk: tool.risk ?? null,
+    latencyMs: tool.latencyMs ?? null,
+    startedAt: tool.startedAt ?? null,
+    checkpointId: tool.checkpointId ?? null,
+    diff: capText(tool.diff, 4000),
+    exitCode: tool.exitCode ?? null,
+    commandFailed: tool.commandFailed ?? false,
+    timedOut: tool.timedOut ?? false,
+    added: tool.added ?? null,
+    removed: tool.removed ?? null,
+    depth: tool.depth ?? null,
+  })
+  const upsertToolSegment = (entry) => {
+    const d = typeof entry?.depth === 'number' ? entry.depth : currentRoundDepth
+    const isCompletion = entry?.result != null || entry?.error != null
+    const entryId = entry?.callId ?? entry?.id ?? null
+    // Only match a pending start when the incoming event is a completion (or shares an explicit callId);
+    // concurrent duplicate starts must each allocate their own segment so neither overwrites the other.
+    if (isCompletion || entryId != null) {
+      for (let i = 0; i < timelineSegments.length; i++) {
+        const seg = timelineSegments[i]
+        if (seg.kind !== 'tool' || seg.tool.result != null || seg.tool.error != null) continue
+        const segId = seg.tool?.callId ?? seg.tool?.id ?? null
+        const sameCall = entryId != null && segId != null
+          ? entryId === segId
+          : (entryId == null && segId == null && seg.depth === d && seg.tool.name === entry.name)
+        if (sameCall) {
+          seg.tool = entry
+          return seg.seq
+        }
+      }
+    }
+    const seq = ++nextSeq
+    timelineSegments.push({ kind: 'tool', seq, depth: d, tool: entry })
+    return seq
+  }
+
+  let pendingThinkMeta = { depth: 0, seq: undefined }
+  let pendingStreamMeta = { depth: 0, seq: undefined }
+
   const thinkingBatcher = createLeadingBatcher((delta) => {
-    safeSend('chat:thinking-chunk', { messageId: msgId, sessionId, delta, done: false })
+    safeSend('chat:thinking-chunk', {
+      messageId: msgId,
+      sessionId,
+      delta,
+      done: false,
+      depth: pendingThinkMeta.depth,
+      seq: pendingThinkMeta.seq,
+    })
   })
   const streamBatcher = createLeadingBatcher((delta) => {
-    safeSend('chat:stream-chunk', { messageId: msgId, sessionId, delta, done: false })
+    safeSend('chat:stream-chunk', {
+      messageId: msgId,
+      sessionId,
+      delta,
+      done: false,
+      depth: pendingStreamMeta.depth,
+      seq: pendingStreamMeta.seq,
+    })
   })
   const toolStreamBatcher = createLeadingBatcher((text) => {
     safeSend('chat:tool-stream', { messageId: msgId, sessionId, text, done: false })
@@ -442,21 +556,49 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   }
 
   // Always hook up thinking start/end/delta for all models so any model with reasoning or <think> tags streams live
-  callbacks.onThinkingStart = () => {
+  callbacks.onThinkingStart = (meta) => {
+    thinkingBatcher.flush()
+    streamBatcher.flush()
+    activeStreamSeq = null
+    const d = typeof meta?.depth === 'number' ? meta.depth : currentRoundDepth
+    currentRoundDepth = d
     thinkingStartedAt = Date.now()
     if (roundFirstTokenAt == null) roundFirstTokenAt = thinkingStartedAt
-    safeSend('chat:thinking-start', { messageId: msgId, sessionId, startedAt: thinkingStartedAt })
+    const seq = ++nextSeq
+    activeThinkingSeg = { kind: 'thinking', seq, depth: d, text: '', startedAt: thinkingStartedAt, durationMs: 0 }
+    pendingThinkMeta = { depth: d, seq }
+    timelineSegments.push(activeThinkingSeg)
+    safeSend('chat:thinking-start', { messageId: msgId, sessionId, startedAt: thinkingStartedAt, depth: d, seq })
   }
-  callbacks.onThinkingEnd   = () => {
+  callbacks.onThinkingEnd = (meta) => {
     thinkingBatcher.flush()
-    const durationMs = thinkingStartedAt ? Date.now() - thinkingStartedAt : 0; thinkingDurationMs += durationMs
+    const d = typeof meta?.depth === 'number' ? meta.depth : (activeThinkingSeg?.depth ?? currentRoundDepth)
+    const durationMs = thinkingStartedAt ? Date.now() - thinkingStartedAt : 0
+    thinkingDurationMs += durationMs
+    const seq = activeThinkingSeg?.seq
+    if (activeThinkingSeg) {
+      activeThinkingSeg.durationMs = durationMs
+      if (!activeThinkingSeg.text) {
+        timelineSegments = timelineSegments.filter((s) => s !== activeThinkingSeg)
+      }
+      activeThinkingSeg = null
+    }
     thinkingStartedAt = null
-    safeSend('chat:thinking-end',   { messageId: msgId, sessionId, durationMs })
+    safeSend('chat:thinking-end', { messageId: msgId, sessionId, durationMs, depth: d, seq })
   }
-  callbacks.onThinkingDelta = (text) => {
+  callbacks.onThinkingDelta = (text, meta) => {
+    const d = typeof meta?.depth === 'number' ? meta.depth : currentRoundDepth
+    currentRoundDepth = d
     if (text) {
       if (roundFirstTokenAt == null) roundFirstTokenAt = Date.now()
       accumulatedThinking += text
+      if (!activeThinkingSeg) {
+        const seq = ++nextSeq
+        activeThinkingSeg = { kind: 'thinking', seq, depth: d, text: '', startedAt: thinkingStartedAt || Date.now(), durationMs: 0 }
+        timelineSegments.push(activeThinkingSeg)
+      }
+      activeThinkingSeg.text += text
+      pendingThinkMeta = { depth: activeThinkingSeg.depth, seq: activeThinkingSeg.seq }
     }
     thinkingBatcher.push(text)
   }
@@ -464,18 +606,71 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     content: accumulatedThinking,
     durationMs: thinkingDurationMs + (thinkingStartedAt ? Date.now() - thinkingStartedAt : 0),
   })
-  callbacks.onStreamDelta = (delta) => {
-    if (delta && roundFirstTokenAt == null) roundFirstTokenAt = Date.now()
+  callbacks.getTimelineSegments = () => {
+    const now = Date.now()
+    const out = []
+    for (const seg of timelineSegments) {
+      if (seg.kind === 'thinking') {
+        if (!seg.text) continue
+        const durationMs = seg === activeThinkingSeg && thinkingStartedAt
+          ? Math.max(0, now - thinkingStartedAt)
+          : (seg.durationMs || 0)
+        out.push({ kind: 'thinking', seq: seg.seq, depth: seg.depth, text: seg.text, startedAt: seg.startedAt, durationMs })
+      } else if (seg.kind === 'text') {
+        if (!seg.text) continue
+        out.push({ kind: 'text', seq: seg.seq, depth: seg.depth, text: seg.text, step: seg.step, stepKind: seg.stepKind })
+      } else if (seg.kind === 'tool') {
+        out.push({ kind: 'tool', seq: seg.seq, depth: seg.depth, tool: compactToolForDb(seg.tool) })
+      }
+    }
+    return out.sort((a, b) => a.seq - b.seq)
+  }
+  callbacks.onStreamDelta = (delta, meta) => {
+    const d = typeof meta?.depth === 'number' ? meta.depth : currentRoundDepth
+    if (d !== currentRoundDepth) {
+      streamBatcher.flush()
+      currentRoundDepth = d
+      activeStreamSeq = null
+    }
+    if (delta) {
+      if (roundFirstTokenAt == null) roundFirstTokenAt = Date.now()
+      if (activeStreamSeq == null) activeStreamSeq = ++nextSeq
+      pendingStreamMeta = { depth: d, seq: activeStreamSeq }
+    }
     streamBatcher.push(delta)
   }
 
   callbacks.onToolCall = (entry) => {
     callbacks.flushStreams()
-    safeSend('chat:tool-call', { messageId: msgId, sessionId, tool: entry })
+    activeStreamSeq = null
+    const seq = upsertToolSegment(entry)
+    safeSend('chat:tool-call', { messageId: msgId, sessionId, tool: entry, seq })
   }
 
-  callbacks.onPlanStep = (step) =>
-    safeSend('chat:plan-step', { messageId: msgId, sessionId, step })
+  callbacks.onPlanStep = (step) => {
+    callbacks.flushStreams()
+    const d = typeof step?.depth === 'number' ? step.depth : currentRoundDepth
+    const text = step?.assistantText || ''
+    const isObserve = step?.kind === 'observe'
+    const seq = !isObserve && activeStreamSeq != null ? activeStreamSeq : ++nextSeq
+    if (!isObserve) activeStreamSeq = null
+    if (text) {
+      const seg = { kind: 'text', seq, depth: d, text, step: step.step, stepKind: step.kind }
+      if (isObserve) {
+        timelineSegments.push(seg)
+      } else {
+        const existingIdx = timelineSegments.findIndex(
+          (s) => s.kind === 'text' && s.depth === d && s.step === step.step && s.stepKind === step.kind
+        )
+        if (existingIdx >= 0) {
+          timelineSegments[existingIdx] = { ...seg, seq: timelineSegments[existingIdx].seq }
+        } else {
+          timelineSegments.push(seg)
+        }
+      }
+    }
+    safeSend('chat:plan-step', { messageId: msgId, sessionId, step, seq })
+  }
 
   callbacks.onStatus = (s) => {
     if (s.kind === 'budget_exhausted') {

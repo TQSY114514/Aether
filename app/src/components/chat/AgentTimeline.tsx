@@ -10,11 +10,13 @@ import { useMotionTransitions } from '@/utils/motion'
 import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
 import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import {
+  buildChronologicalTimelineNodes,
   buildTimelineNodes,
   deriveActivityDurationMs,
   deriveLiveFocusLabel,
   formatElapsed,
   type PlanStep,
+  type TimelineSegment,
   type TodoItem,
   type ToolEntry,
 } from './timelineHelpers'
@@ -28,6 +30,7 @@ type AgentTimelineProps = {
   thinkingStartedAt?: number | null
   toolCalls?: ToolEntry[]
   planSteps?: PlanStep[]
+  timelineSegments?: TimelineSegment[]
   todos?: TodoItem[]
   statusLines?: string[]
   latencyMs?: number | null
@@ -141,6 +144,7 @@ function AgentTimeline({
   thinkingStartedAt,
   toolCalls,
   planSteps,
+  timelineSegments,
   todos,
   statusLines,
   latencyMs,
@@ -148,10 +152,11 @@ function AgentTimeline({
   streaming = false,
 }: AgentTimelineProps) {
   const mt = useMotionTransitions()
+  const hasSegments = Boolean(timelineSegments && timelineSegments.length > 0)
   const hasThinking = Boolean(thinkingText)
   const hasTools = Boolean(toolCalls && toolCalls.length > 0)
   const hasSteps = Boolean(planSteps && planSteps.length > 0)
-  const hasActivity = hasThinking || hasTools || hasSteps
+  const hasActivity = hasSegments || hasThinking || hasTools || hasSteps
   const hasTodos = Boolean(todos && todos.length > 0)
 
   const totalTodos = todos?.length ?? 0
@@ -189,7 +194,14 @@ function AgentTimeline({
     return () => clearInterval(iv)
   }, [streaming, hasActivity, hasTodos])
 
-  const timelineNodes = useMemo(() => buildTimelineNodes(planSteps, toolCalls), [planSteps, toolCalls])
+  const chronologicalNodes = useMemo(
+    () => (timelineSegments && timelineSegments.length > 0 ? buildChronologicalTimelineNodes(timelineSegments) : null),
+    [timelineSegments]
+  )
+  const timelineNodes = useMemo(
+    () => (chronologicalNodes ? [] : buildTimelineNodes(planSteps, toolCalls)),
+    [chronologicalNodes, planSteps, toolCalls]
+  )
 
   const durationMs = useMemo(
     () =>
@@ -222,7 +234,35 @@ function AgentTimeline({
     setStepsOpen((v) => !v)
   }
 
-  const activityBody = (
+  const activityBody = chronologicalNodes ? (
+    <div className="pl-3 mt-1 space-y-1">
+      {chronologicalNodes.map((node) => {
+        if (node.kind === 'thinking') {
+          const isThinkLive = Boolean(streaming && node.thinking.streaming && thinkingStreaming !== false)
+          const thinkDurSec = node.thinking.durationMs != null && node.thinking.durationMs > 0
+            ? node.thinking.durationMs / 1000
+            : undefined
+          return (
+            <ThinkingBlock
+              key={node.key}
+              text={node.thinking.text}
+              streaming={isThinkLive}
+              collapsed={!isThinkLive}
+              duration={thinkDurSec}
+              startedAt={node.thinking.startedAt ?? undefined}
+            />
+          )
+        }
+        if (node.kind === 'step') {
+          return <StepNoteRow key={node.key} step={node.step} />
+        }
+        if (node.kind === 'tool') {
+          return <ToolCallBlock key={node.key} tool={node.tool} compact />
+        }
+        return null
+      })}
+    </div>
+  ) : (
     <div className="pl-3 mt-1 space-y-1">
       {hasThinking && (
         <ThinkingBlock
@@ -236,9 +276,9 @@ function AgentTimeline({
       {timelineNodes.map((node) =>
         node.kind === 'step' ? (
           <StepNoteRow key={node.key} step={node.step} />
-        ) : (
+        ) : node.kind === 'tool' ? (
           <ToolCallBlock key={node.key} tool={node.tool} compact />
-        )
+        ) : null
       )}
     </div>
   )

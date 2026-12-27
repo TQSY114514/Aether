@@ -316,6 +316,8 @@ export interface AppState {
   thinkingStartsByMessage: Record<number, number>
   // Per-message flag indicating active thinking phase (set on thinking-start, cleared on thinking-end).
   thinkingActiveByMessage: Record<number, boolean>
+  // Per-message ordered timeline segments (thinking / intermediate text / tool) for chronological display.
+  timelineSegmentsByMessage: Record<number, import('@/components/chat/timelineHelpers').TimelineSegment[]>
   // Inline status lines per message (compaction notice, budget-exhausted, etc.).
   statusLinesByMessage: Record<number, string[]>
   // Per-message file modification summary for Git-like change deck.

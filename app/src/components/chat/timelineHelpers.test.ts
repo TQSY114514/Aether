@@ -8,6 +8,8 @@ import {
   resolveActiveTodoMessageId,
   applyTodoStepWithRollback,
   buildTimelineNodes,
+  buildChronologicalTimelineNodes,
+  parseTimelineSegments,
   detectCommandFailure,
   formatToolLabel,
   type ToolEntry,
@@ -379,6 +381,40 @@ describe('timelineHelpers', () => {
       const tools: ToolEntry[] = [{ name: 'git_status', args: {}, result: 'ok', error: null }]
       const nodes = buildTimelineNodes(steps, tools)
       expect(nodes.map((n) => n.kind)).toEqual(['step', 'tool'])
+    })
+  })
+
+  describe('parseTimelineSegments & buildChronologicalTimelineNodes', () => {
+    it('interleaves thinking, intermediate text, and tools strictly by seq', () => {
+      const raw = JSON.stringify([
+        { kind: 'tool', seq: 3, depth: 0, tool: { name: 'read_file', args: { path: 'a.ts' }, result: 'ok', error: null } },
+        { kind: 'thinking', seq: 1, depth: 0, text: 'Plan read', durationMs: 250 },
+        { kind: 'text', seq: 2, depth: 0, text: 'Checking a.ts', step: 0, stepKind: 'act' },
+        { kind: 'thinking', seq: 4, depth: 1, text: 'Analyze result', durationMs: 180 },
+        { kind: 'tool', seq: 5, depth: 1, tool: { name: 'edit_file', args: { path: 'a.ts' }, result: 'ok', error: null } },
+      ])
+      const parsed = parseTimelineSegments(raw)
+      expect(parsed.map((s) => `${s.kind}:${s.seq}`)).toEqual([
+        'thinking:1',
+        'text:2',
+        'tool:3',
+        'thinking:4',
+        'tool:5',
+      ])
+      const nodes = buildChronologicalTimelineNodes(parsed)
+      expect(nodes.map((n) => n.kind)).toEqual(['thinking', 'step', 'tool', 'thinking', 'tool'])
+      if (nodes[0].kind === 'thinking') expect(nodes[0].thinking.text).toBe('Plan read')
+      if (nodes[3].kind === 'thinking') expect(nodes[3].thinking.text).toBe('Analyze result')
+    })
+
+    it('drops invalid JSON, empty thinking segments, and malformed entries safely', () => {
+      expect(parseTimelineSegments('not-json')).toEqual([])
+      expect(parseTimelineSegments(null)).toEqual([])
+      expect(parseTimelineSegments(JSON.stringify([
+        { kind: 'thinking', seq: 1, depth: 0, text: '' },
+        { kind: 'text', seq: 2, depth: 0, text: '   ' },
+        { kind: 'tool', seq: 3, depth: 0, tool: {} },
+      ]))).toEqual([])
     })
   })
 })

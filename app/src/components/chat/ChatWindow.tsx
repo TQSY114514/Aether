@@ -58,6 +58,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const lastStartRef = useRef<number | null>(null)
   const lastToolCallsRef = useRef<any[]>(EMPTY_ARRAY)
   const lastPlanStepsRef = useRef<any[]>(EMPTY_ARRAY)
+  const lastTimelineSegmentsRef = useRef<any[]>(EMPTY_ARRAY)
   const lastTodosRef = useRef<any[]>(EMPTY_ARRAY)
   const lastStatusLinesRef = useRef<string[]>(EMPTY_ARRAY)
   const lastSubagentsRef = useRef<SubagentItem[]>(EMPTY_ARRAY)
@@ -71,6 +72,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const [thinkingStartedAt, setThinkingStartedAt] = useState<number | null>(null)
   const [toolCalls, setToolCalls] = useState<any[]>(EMPTY_ARRAY)
   const [planSteps, setPlanSteps] = useState<any[]>(EMPTY_ARRAY)
+  const [timelineSegments, setTimelineSegments] = useState<any[]>(EMPTY_ARRAY)
   const [todos, setTodos] = useState<any[]>(EMPTY_ARRAY)
   const [statusLines, setStatusLines] = useState<string[]>(EMPTY_ARRAY)
   const [turnStartedAt, setTurnStartedAt] = useState<number | null>(
@@ -121,6 +123,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     lastStartRef.current = null
     lastToolCallsRef.current = EMPTY_ARRAY
     lastPlanStepsRef.current = EMPTY_ARRAY
+    lastTimelineSegmentsRef.current = EMPTY_ARRAY
     lastTodosRef.current = EMPTY_ARRAY
     lastStatusLinesRef.current = EMPTY_ARRAY
     lastSubagentsRef.current = EMPTY_ARRAY
@@ -131,6 +134,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     setThinkingStartedAt(null)
     setToolCalls(EMPTY_ARRAY)
     setPlanSteps(EMPTY_ARRAY)
+    setTimelineSegments(EMPTY_ARRAY)
     setTodos(EMPTY_ARRAY)
     setStatusLines(EMPTY_ARRAY)
     setTurnStartedAt(useStore.getState().turnStartsBySession?.[sessionId] ?? Date.now())
@@ -250,6 +254,8 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         if (tc !== lastToolCallsRef.current) { lastToolCallsRef.current = tc; setToolCalls(tc) }
         const ps = initialState.planStepsByMessage[initMid] || EMPTY_ARRAY
         if (ps !== lastPlanStepsRef.current) { lastPlanStepsRef.current = ps; setPlanSteps(ps) }
+        const segs = initialState.timelineSegmentsByMessage?.[initMid] || EMPTY_ARRAY
+        if (segs !== lastTimelineSegmentsRef.current) { lastTimelineSegmentsRef.current = segs; setTimelineSegments(segs) }
         const td = initialState.todosByMessage[initMid] || EMPTY_ARRAY
         if (td !== lastTodosRef.current) { lastTodosRef.current = td; setTodos(td) }
         const sl = initialState.statusLinesByMessage[initMid] || EMPTY_ARRAY
@@ -323,6 +329,11 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
           lastPlanStepsRef.current = ps
           setPlanSteps(ps)
         }
+        const segs = s.timelineSegmentsByMessage?.[mid] || EMPTY_ARRAY
+        if (segs !== lastTimelineSegmentsRef.current) {
+          lastTimelineSegmentsRef.current = segs
+          setTimelineSegments(segs)
+        }
         const td = s.todosByMessage[mid] || EMPTY_ARRAY
         if (td !== lastTodosRef.current) {
           lastTodosRef.current = td
@@ -343,6 +354,25 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
       // -- Main content: rAF-smoothed incremental block DOM render --
       if (!committedRef.current || !tailRef.current) return
       const newLen = buf.content.length
+      if (newLen < lastLenRef.current) {
+        if (smoothRafRef.current) {
+          cancelAnimationFrame(smoothRafRef.current)
+          smoothRafRef.current = 0
+        }
+        committedRef.current.innerHTML = ''
+        tailRef.current.innerHTML = ''
+        committedCountRef.current = 0
+        lastLenRef.current = newLen
+        lastDisplayedLenRef.current = newLen
+        targetContentRef.current = buf.content
+        smootherRef.current = createStreamSmootherState()
+        if (newLen === 0) return
+        stepStreamSmoother(smootherRef.current, buf.content, performance.now(), true, { alignMarkdownLinks: true })
+        lastDisplayedLenRef.current = smootherRef.current.displayedLen
+        renderIncrementalContent(buf.content, false)
+        scrollToBottomSoon()
+        return
+      }
       if (newLen === lastLenRef.current) return
       lastLenRef.current = newLen
       targetContentRef.current = buf.content
@@ -378,6 +408,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
             thinkingStartedAt={thinkingStartedAt}
             toolCalls={toolCalls.length > 0 ? toolCalls : undefined}
             planSteps={planSteps.length > 0 ? planSteps : undefined}
+            timelineSegments={timelineSegments.length > 0 ? timelineSegments : undefined}
             todos={todos.length > 0 ? todos : undefined}
             statusLines={statusLines.length > 0 ? statusLines : undefined}
             turnStartedAt={turnStartedAt}
@@ -781,9 +812,9 @@ export default function ChatWindow() {
   const matchIds = useMemo(() => {
     if (!debouncedQuery.trim()) return [] as number[]
     const q = debouncedQuery.toLowerCase()
-    const { thinkingBlocksByMessage, toolCallsByMessage } = useStore.getState()
+    const { thinkingBlocksByMessage, toolCallsByMessage, timelineSegmentsByMessage } = useStore.getState()
     return messages
-      .filter((m) => messageMatchesSearch(m, q, thinkingBlocksByMessage[m.id], toolCallsByMessage[m.id]))
+      .filter((m) => messageMatchesSearch(m, q, thinkingBlocksByMessage[m.id], toolCallsByMessage[m.id], timelineSegmentsByMessage[m.id]))
       .map((m) => m.id)
   }, [messages, debouncedQuery])
   const [matchIdx, setMatchIdx] = useState(0)
