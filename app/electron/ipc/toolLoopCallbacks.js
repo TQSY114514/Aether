@@ -481,13 +481,15 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
       const prevKey = ctx.key
       ctx.key = ''
       ctx.budget -= 2
+      let processed = 0
       for (const item of args.slice(0, 40)) {
-        if (ctx.budget <= 14) { out.push('[truncated]'); break }
+        if (ctx.budget <= 14) break
         ctx.budget -= 1
         out.push(redactArgs(item, depth + 1, ctx))
+        processed++
       }
-      if (args.length > 40) {
-        out.push(`…[+${args.length - 40} truncated]`)
+      if (args.length > processed) {
+        out.push(`…[+${args.length - processed} truncated]`)
       }
       ctx.key = prevKey
       return out

@@ -488,11 +488,11 @@ function initDatabase() {
   addCol("agent_checkpoint", "skipped_only", "INTEGER NOT NULL DEFAULT 0");
   if (!hadSkippedOnlyCol) {
     try {
-      const legacyRows = db
-        .prepare("SELECT id, snapshot FROM agent_checkpoint WHERE rolled_back_at IS NULL AND snapshot LIKE '%skippedReason%'")
-        .all();
+      const legacyStmt = db.prepare(
+        "SELECT id, snapshot FROM agent_checkpoint WHERE rolled_back_at IS NULL AND snapshot LIKE '%skippedReason%'"
+      );
       const upd = db.prepare("UPDATE agent_checkpoint SET skipped_only = ? WHERE id = ?");
-      for (const r of legacyRows) {
+      for (const r of legacyStmt.iterate()) {
         try {
           const snap = JSON.parse(r.snapshot || "{}");
           if (isCheckpointSnapshotSkippedOnly(snap)) {

@@ -157,10 +157,10 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
           const activeCheckpoints = list.filter((cp: any) => !cp.rolled_back_at)
           const restorableCheckpoints = activeCheckpoints.filter((cp: any) => !cp.skipped_only)
           setCheckpointCount(activeCheckpoints.length)
-          if (activeCheckpoints.length > 0) {
+          if (restorableCheckpoints.length > 0) {
             const sorted = restorableCheckpoints.slice().sort((a, b) => b.id - a.id)
             setHasCheckpoints(true)
-            setLatestCheckpointId(sorted.length > 0 ? sorted[0].id : null)
+            setLatestCheckpointId(sorted[0].id)
           } else {
             setHasCheckpoints(false)
             setLatestCheckpointId(null)

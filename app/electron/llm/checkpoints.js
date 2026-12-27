@@ -793,7 +793,10 @@ function rollbackCheckpoint(id, opts = {}) {
   }
 
   if (snapshot.preWrite) {
-    const preRes = preWriteRes || rollbackPreWriteSnapshot(snapshot.preWrite)
+    const targetPaths = Array.isArray(cp.affected_paths) && cp.affected_paths.length > 0
+      ? cp.affected_paths
+      : null
+    const preRes = preWriteRes || rollbackPreWriteSnapshot(snapshot.preWrite, targetPaths)
     if (preRes.success) {
       db.markAgentCheckpointRolledBack(id)
       return { success: true, restored: preRes.restored, sessionId: cp.session_id, method: preRes.method }
