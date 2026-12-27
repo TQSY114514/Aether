@@ -18,10 +18,10 @@ function tr(key: string, fallback: string, ...args: (string | number)[]): string
 }
 
 const HEADER_ICON_BTN =
-  'h-7 w-7 flex items-center justify-center rounded-[6px] border text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0'
+  'h-7 w-7 flex items-center justify-center rounded-[6px] border text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0'
 
 const HEADER_PILL_BTN =
-  'h-7 flex items-center gap-1.5 rounded-[6px] border text-[11px] font-medium hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer select-none shrink-0'
+  'h-7 flex items-center gap-1.5 rounded-[6px] border text-[11px] font-medium hover:opacity-90 active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer select-none shrink-0'
 
 export interface ChatHeaderProps {
   currentSessionId: number | null
@@ -49,6 +49,7 @@ export interface ChatHeaderProps {
   onToggleRailTab: (tab: WorkspaceTab) => void
   onOpenRailTab: (tab: WorkspaceTab) => void
   onToggleRailOpen: () => void
+  onToggleAgents: () => void
   onOpenAgents: () => void
   onInspectSubagent: (id: string) => void
   onOpenArtifact: (target: PreviewTarget) => void
@@ -82,6 +83,7 @@ export default function ChatHeader({
   onToggleRailTab,
   onOpenRailTab,
   onToggleRailOpen,
+  onToggleAgents,
   onOpenAgents,
   onInspectSubagent,
   onOpenArtifact,
@@ -200,7 +202,7 @@ export default function ChatHeader({
           <Tooltip text={tr('workspace.subagents_running', '{0} subagent(s) running', effectiveRunningSubagents)}>
             <button
               type="button"
-              onClick={onOpenAgents}
+              onClick={onToggleAgents}
               className={`${HEADER_PILL_BTN} px-2`}
               style={{
                 borderColor: isAgentsActive ? 'var(--accent)' : 'var(--border)',

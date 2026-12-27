@@ -394,6 +394,7 @@ export default function ChatPage() {
         onToggleRailTab={toggleRailTab}
         onOpenRailTab={openRailTab}
         onToggleRailOpen={() => setRail((prev) => ({ ...prev, open: !prev.open }))}
+        onToggleAgents={() => { setAgentsSection('subagents'); toggleRailTab('agents') }}
         onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); openRailTab('agents') }}
         onInspectSubagent={(id) => { setSelectedSubagentId(id); setAgentsSection('subagents'); openRailTab('agents') }}
         onOpenArtifact={handleOpenPreview}

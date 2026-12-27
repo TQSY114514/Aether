@@ -905,15 +905,18 @@ describe('Aether 3.0 Production Architecture E2E Test Suite', () => {
 
     // Feature 4: Header CWD Navigator Capsule (relocated from ChatInput)
     describe('F04: Header CWD Indicator Capsule', () => {
-      it('T1-F04-01: CwdNavigator.tsx and ChatPage.tsx contain CWD indicator capsule with FolderOpen icon', () => {
+      it('T1-F04-01: CwdNavigator.tsx and ChatHeader.tsx contain CWD indicator capsule with FolderOpen icon', () => {
         const cwdNavPath = path.resolve(__dirname, '../src/components/chat/CwdNavigator.tsx')
+        const chatHeaderPath = path.resolve(__dirname, '../src/components/chat/ChatHeader.tsx')
         const chatPagePath = path.resolve(__dirname, '../src/pages/ChatPage.tsx')
         const navContent = fs.readFileSync(cwdNavPath, 'utf-8')
+        const headerContent = fs.readFileSync(chatHeaderPath, 'utf-8')
         const pageContent = fs.readFileSync(chatPagePath, 'utf-8')
         expect(navContent).toContain('FolderOpen')
         expect(navContent).toContain('activeCwd')
         expect(navContent).toContain('pickDirectory')
-        expect(pageContent).toContain('CwdNavigator')
+        expect(headerContent).toContain('CwdNavigator')
+        expect(pageContent).toContain('ChatHeader')
         expect(pageContent).toContain('currentSession?.cwd')
       })
 
