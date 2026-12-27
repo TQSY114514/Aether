@@ -1076,31 +1076,19 @@ pre.code-block.mc-copy-sweep::after {
 [data-window-blurred="true"] .cm-smooth-caret-bar {
   animation-play-state: paused;
 }
-@keyframes aetherCaretTrailFade {
-  from {
-    opacity: 0.55;
-    transform: scaleX(1);
-  }
-  to {
-    opacity: 0;
-    transform: scaleX(0);
-  }
-}
 .cm-smooth-caret-trail {
   position: absolute;
   top: 0;
   left: 0;
   border-radius: 1px;
   pointer-events: none;
-  animation: aetherCaretTrailFade var(--dur-base) var(--ease-out) forwards;
+  will-change: transform, opacity;
 }
 .cm-smooth-caret-trail[data-dir="right"] {
-  transform-origin: right center;
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 65%, transparent));
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, transparent));
 }
 .cm-smooth-caret-trail[data-dir="left"] {
-  transform-origin: left center;
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), transparent);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent), transparent);
 }
 
 /* Windows High Contrast / forced-colors: restore native OS caret */

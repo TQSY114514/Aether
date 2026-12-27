@@ -359,11 +359,10 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         </div>
       )}
       <div
-        className="transition-[grid-template-rows] duration-250 ease-out motion-reduce:transition-none"
-        style={{
-          display: 'grid',
-          gridTemplateRows: open ? '1fr' : '0fr',
-        }}
+        className="disclosure-grid"
+        data-open={open ? 'true' : 'false'}
+        aria-hidden={!open}
+        inert={!open}
       >
         <div className="overflow-hidden">
           <div className="px-2.5 pb-2 pt-1 border-t border-[var(--border)] space-y-1.5" style={{ backgroundColor: 'var(--content-bg)' }}>
@@ -527,13 +526,20 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
         <span className="text-[10px] ml-auto font-mono" style={{ color: 'var(--text-muted)' }}>
           {snapshot.content.length.toLocaleString()} chars {snapshot.truncated && '…'}
         </span>
-        {open ? <ChevronDown size={10} style={{ color: 'var(--text-muted)' }} /> : <ChevronRight size={10} style={{ color: 'var(--text-muted)' }} />}
+        <ChevronRight size={10} className={`shrink-0 transition-transform duration-[var(--dur-base)] ease-[var(--ease-out)] motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} style={{ color: 'var(--text-muted)' }} />
       </button>
-      {open && (
-        <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>
-          {snapshot.content.slice(0, 4000)}{snapshot.truncated ? '\n\n[… content truncated …]' : ''}
-        </pre>
-      )}
+      <div
+        className="disclosure-grid"
+        data-open={open ? 'true' : 'false'}
+        aria-hidden={!open}
+        inert={!open}
+      >
+        <div className="overflow-hidden">
+          <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>
+            {snapshot.content.slice(0, 4000)}{snapshot.truncated ? '\n\n[… content truncated …]' : ''}
+          </pre>
+        </div>
+      </div>
     </div>
   )
 }

@@ -1,4 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
+import { AnimatePresence, m } from 'motion/react'
+import { useMotionTransitions } from '@/utils/motion'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
 import {
@@ -327,7 +329,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
     return () => window.removeEventListener('keydown', onKey)
   }, [open, filtered, sel, onClose])
 
-  if (!open) return null
+  const mt = useMotionTransitions()
 
   const groups: { name: string; cmds: Cmd[] }[] = []
   filtered.forEach((c) => {
@@ -338,85 +340,103 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   let flatIdx = 0
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-start justify-center pt-[12vh] p-4">
-      <div className="absolute inset-0 bg-black/40 modal-backdrop-fade" onClick={onClose} />
-      <div
-        className="relative w-full max-w-lg rounded-[12px] border overflow-hidden"
-        style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-lg)' }}
-      >
-        <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
-          <Search size={15} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
-          <input
-            ref={inputRef}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder={t('cmd.placeholder')}
-            className="flex-1 bg-transparent outline-none text-sm"
-            style={{ color: 'var(--text-primary)' }}
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-[110] flex items-start justify-center pt-[12vh] p-4">
+          <m.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: mt.snappy }}
+            exit={{ opacity: 0, transition: mt.exit }}
+            className="absolute inset-0 bg-black/40"
+            onClick={onClose}
           />
-          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] border" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>ESC</span>
-        </div>
-
-        <div role="tablist" aria-label="Command categories" className="flex items-center gap-1 px-3 py-1.5 border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}>
-          {TABS.map((tab) => {
-            const active = activeTab === tab.id
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => { setActiveTab(tab.id); inputRef.current?.focus() }}
-                className="px-2 py-0.5 rounded-[6px] border text-[11px] font-medium hover:text-[var(--text-primary)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
-                style={{
-                  borderColor: active ? 'var(--accent)' : 'transparent',
-                  backgroundColor: active ? 'var(--bg-primary)' : 'transparent',
-                  color: active ? 'var(--text-primary)' : 'var(--text-muted)',
-                }}
-              >
-                {tab.label}
-              </button>
-            )
-          })}
-          <span className="ms-auto text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>Tab</span>
-        </div>
-
-        <div className="max-h-[50vh] overflow-y-auto py-1">
-          {filtered.length === 0 && (
-            <div className="px-4 py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
-              {activeTab === 'files' && !activeCwd
-                ? 'No active workspace directory'
-                : (searching || filesLoading)
-                  ? t('cmd.searching', 'Searching...')
-                  : t('cmd.empty')}
+          <m.div
+            initial={{ opacity: 0, scale: 0.96, y: -8 }}
+            animate={{ opacity: 1, scale: 1, y: 0, transition: mt.snappy }}
+            exit={{ opacity: 0, scale: 0.97, y: -4, transition: mt.exit }}
+            className="relative w-full max-w-lg rounded-[12px] border overflow-hidden"
+            style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', boxShadow: 'var(--shadow-lg)' }}
+          >
+            <div className="flex items-center gap-2 px-4 py-3 border-b" style={{ borderColor: 'var(--border)' }}>
+              <Search size={15} className="shrink-0" style={{ color: 'var(--text-muted)' }} aria-hidden="true" />
+              <input
+                ref={inputRef}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder={t('cmd.placeholder')}
+                className="flex-1 bg-transparent outline-none text-sm"
+                style={{ color: 'var(--text-primary)' }}
+              />
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded-[4px] border" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>ESC</span>
             </div>
-          )}
-          {groups.map((g) => (
-            <div key={g.name}>
-              <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{g.name}</div>
-              {g.cmds.map((c) => {
-                const idx = flatIdx++
-                const active = idx === sel
-                const Icon = c.icon
+
+            <div role="tablist" aria-label="Command categories" className="flex items-center gap-1 px-3 py-1.5 border-b" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}>
+              {TABS.map((tab) => {
+                const active = activeTab === tab.id
                 return (
                   <button
-                    key={c.id}
+                    key={tab.id}
                     type="button"
-                    onMouseEnter={() => setSel(idx)}
-                    onClick={() => c.run()}
-                    className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-[var(--bg-secondary)] active:opacity-80 focus-visible:outline-none focus-visible:bg-[var(--bg-secondary)] transition-colors motion-reduce:transition-none cursor-pointer"
-                    style={active ? { backgroundColor: 'var(--bg-secondary)' } : undefined}
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => { setActiveTab(tab.id); inputRef.current?.focus() }}
+                    className="relative px-2 py-0.5 rounded-[6px] text-[11px] font-medium hover:text-[var(--text-primary)] active:scale-[0.97] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
+                    style={{ color: active ? 'var(--text-primary)' : 'var(--text-muted)' }}
                   >
-                    <Icon size={14} className="shrink-0" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }} aria-hidden="true" />
-                    <span className="flex-1 text-xs truncate" style={{ color: 'var(--text-primary)' }}>{c.label}</span>
-                    {c.hint && <span className="text-[10px] shrink-0" style={{ color: 'var(--text-muted)' }}>{c.hint}</span>}
+                    {active && (
+                      <m.span
+                        layoutId="cmd-tab-pill"
+                        transition={mt.pill}
+                        className="absolute inset-0 rounded-[6px] border"
+                        style={{ borderColor: 'var(--accent)', backgroundColor: 'var(--bg-primary)' }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="relative z-10">{tab.label}</span>
                   </button>
                 )
               })}
+              <span className="ms-auto text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>Tab</span>
             </div>
-          ))}
+
+            <div className="max-h-[50vh] overflow-y-auto py-1">
+              {filtered.length === 0 && (
+                <div className="px-4 py-6 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+                  {activeTab === 'files' && !activeCwd
+                    ? 'No active workspace directory'
+                    : (searching || filesLoading)
+                      ? t('cmd.searching', 'Searching...')
+                      : t('cmd.empty')}
+                </div>
+              )}
+              {groups.map((g) => (
+                <div key={g.name}>
+                  <div className="px-3 py-1 text-[10px] font-medium uppercase tracking-wide" style={{ color: 'var(--text-muted)' }}>{g.name}</div>
+                  {g.cmds.map((c) => {
+                    const idx = flatIdx++
+                    const active = idx === sel
+                    const Icon = c.icon
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onMouseEnter={() => setSel(idx)}
+                        onClick={() => c.run()}
+                        className="w-full flex items-center gap-2.5 px-3 py-2 text-left hover:bg-[var(--bg-secondary)] active:opacity-80 focus-visible:outline-none focus-visible:bg-[var(--bg-secondary)] transition-colors motion-reduce:transition-none cursor-pointer"
+                        style={active ? { backgroundColor: 'var(--bg-secondary)' } : undefined}
+                      >
+                        <Icon size={14} className="shrink-0" style={{ color: active ? 'var(--accent)' : 'var(--text-muted)' }} aria-hidden="true" />
+                        <span className="flex-1 text-xs truncate" style={{ color: 'var(--text-primary)' }}>{c.label}</span>
+                        {c.hint && <span className="text-[10px] shrink-0" style={{ color: 'var(--text-muted)' }}>{c.hint}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              ))}
+            </div>
+          </m.div>
         </div>
-      </div>
-    </div>
+      )}
+    </AnimatePresence>
   )
 }

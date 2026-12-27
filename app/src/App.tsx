@@ -18,6 +18,8 @@ import HandoffModal from '@/components/chat/HandoffModal'
 import FirstRunWizard from '@/components/onboarding/FirstRunWizard'
 import { useFeatureFlag } from '@/utils/featureFlags'
 import { PanelLeft, ChevronLeft } from 'lucide-react'
+import { AnimatePresence, m } from 'motion/react'
+import { useMotionTransitions } from '@/utils/motion'
 import { t } from '@/utils/i18n'
 
 const VIEW_TITLES: Record<string, string> = {
@@ -295,6 +297,7 @@ export default function App() {
   const handoffOpen = useStore((s) => s.handoffOpen)
   const hasPendingPermission = useStore((s) => s.permissionRequests.some((r) => r.sessionId == null || r.sessionId === s.currentSessionId))
   const stageRecessed = Boolean(btwOpen || checkpointsOpen || handoffOpen || hasPendingPermission)
+  const mt = useMotionTransitions()
 
   useEffect(() => {
     const syncBlur = () => {
@@ -337,29 +340,37 @@ export default function App() {
         >
           <Sidebar />
           <main className="flex-1 flex flex-col min-w-0 relative">
-            <div key={currentView} className="flex-1 flex flex-col min-h-0 page-fade-in">
-              {currentView !== 'chat' && (
-                <div className="h-12 border-b flex items-center justify-between px-4 shrink-0 bg-[var(--content-bg)] app-drag wco-pr" style={{ borderColor: 'var(--border)' }}>
-                  <div className="flex items-center gap-2">
-                    <button
-                      onClick={() => setCurrentView('chat')}
-                      className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border hover:bg-[var(--bg-secondary)] transition-colors app-no-drag cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-                      style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-                      title={t('chat.mode.normal')}
-                    >
-                      <ChevronLeft size={14} />
-                      <span>{t('chat.mode.normal')}</span>
-                    </button>
-                    <span className="text-sm font-semibold tracking-tight ml-1" style={{ color: 'var(--text-primary)' }}>
-                      {VIEW_TITLES[currentView] ? t(VIEW_TITLES[currentView]) : currentView}
-                    </span>
+            <AnimatePresence mode="wait" initial={false}>
+              <m.div
+                key={currentView}
+                initial={{ opacity: 0, y: 5 }}
+                animate={{ opacity: 1, y: 0, transition: mt.snappy }}
+                exit={{ opacity: 0, y: -3, transition: mt.exit }}
+                className="flex-1 flex flex-col min-h-0"
+              >
+                {currentView !== 'chat' && (
+                  <div className="h-12 border-b flex items-center justify-between px-4 shrink-0 bg-[var(--content-bg)] app-drag wco-pr" style={{ borderColor: 'var(--border)' }}>
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => setCurrentView('chat')}
+                        className="flex items-center gap-1 text-xs px-2.5 py-1 rounded-md border hover:bg-[var(--bg-secondary)] transition-colors app-no-drag cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                        style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+                        title={t('chat.mode.normal')}
+                      >
+                        <ChevronLeft size={14} />
+                        <span>{t('chat.mode.normal')}</span>
+                      </button>
+                      <span className="text-sm font-semibold tracking-tight ml-1" style={{ color: 'var(--text-primary)' }}>
+                        {VIEW_TITLES[currentView] ? t(VIEW_TITLES[currentView]) : currentView}
+                      </span>
+                    </div>
                   </div>
+                )}
+                <div className="flex-1 flex flex-col min-h-0">
+                  {renderPage()}
                 </div>
-              )}
-              <div className="flex-1 flex flex-col min-h-0">
-                {renderPage()}
-              </div>
-            </div>
+              </m.div>
+            </AnimatePresence>
           </main>
         </div>
         {/* Fixed overlays stay outside .spatial-stage so transform never traps position:fixed */}
