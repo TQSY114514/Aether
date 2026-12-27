@@ -76,7 +76,7 @@ export function stepAnalyticalSpring(
   animationLength: number,
   dt: number
 ): { position: number; velocity: number; moving: boolean } {
-  if (animationLength <= dt || Math.abs(position) < 0.001) {
+  if (animationLength <= dt || (Math.abs(position) < 0.001 && Math.abs(velocity) < 0.5)) {
     return { position: 0, velocity: 0, moving: false }
   }
   const o = 4.0 / animationLength
@@ -85,6 +85,9 @@ export function stepAnalyticalSpring(
   const c = Math.exp(-o * dt)
   const nextPos = (a + b * dt) * c
   const nextVel = c * (-a * o - b * dt * o + b)
+  if (position !== 0 && nextPos * position < 0) {
+    return { position: 0, velocity: 0, moving: false }
+  }
   return {
     position: nextPos,
     velocity: nextVel,
@@ -152,6 +155,9 @@ class Corner {
     if (len > ANIM_RESET_THRESHOLD) {
       this.ax.reset()
       this.ay.reset()
+    } else {
+      this.ax.velocity = 0
+      this.ay.velocity = 0
     }
   }
 
@@ -235,10 +241,13 @@ class SmoothCaretPlugin {
   private lastScrollLeft = 0
   private lastScrollTop = 0
   private clip = { left: 0, top: 0, width: 0, height: 0 }
+  private cssW = 0
+  private cssH = 0
   private canvasW = 0
   private canvasH = 0
   private dpr = 1
-  private color = '#18181b'
+  private dprMql: MediaQueryList | null = null
+  private color = ''
 
   private rafId: number | null = null
   private lastFrameAt = 0
@@ -263,10 +272,11 @@ class SmoothCaretPlugin {
 
     this.refreshColor()
     this.syncCanvasSize()
+    this.observeDpr()
 
     this.resizeObserver = typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => {
-          this.syncCanvasSize()
+          if (this.syncCanvasSize() && !this.rafId) this.drawFrame()
           this.scheduleMeasure(false)
         })
       : null
@@ -275,7 +285,7 @@ class SmoothCaretPlugin {
     this.themeObserver = typeof MutationObserver === 'function'
       ? new MutationObserver(() => {
           this.refreshColor()
-          this.drawFrame()
+          if (!this.rafId) this.drawFrame()
         })
       : null
     this.themeObserver?.observe(document.documentElement, {
@@ -293,24 +303,47 @@ class SmoothCaretPlugin {
     }
   }
 
+  private handleDprChange = () => {
+    if (this.destroyed) return
+    this.observeDpr()
+    if (this.syncCanvasSize() && !this.rafId) this.drawFrame()
+  }
+
+  private observeDpr() {
+    if (this.dprMql) {
+      this.dprMql.removeEventListener('change', this.handleDprChange)
+      this.dprMql = null
+    }
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
+    const nextDpr = Math.min(3, window.devicePixelRatio || 1)
+    this.dprMql = window.matchMedia(`(resolution: ${nextDpr}dppx)`)
+    this.dprMql.addEventListener('change', this.handleDprChange)
+  }
+
   private refreshColor() {
     if (typeof window === 'undefined') return
     const raw = getComputedStyle(this.view.dom).getPropertyValue('--accent').trim()
       || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()
+      || getComputedStyle(this.view.dom).getPropertyValue('--text-primary').trim()
     if (raw) this.color = raw
   }
 
-  private syncCanvasSize() {
+  private syncCanvasSize(): boolean {
     const rect = this.view.dom.getBoundingClientRect()
-    const nextW = Math.max(1, Math.ceil(rect.width))
-    const nextH = Math.max(1, Math.ceil(rect.height))
+    const nextCssW = Math.max(1, rect.width)
+    const nextCssH = Math.max(1, rect.height)
     const nextDpr = Math.min(3, window.devicePixelRatio || 1)
-    if (nextW === this.canvasW && nextH === this.canvasH && nextDpr === this.dpr) return
+    const nextW = Math.max(1, Math.round(nextCssW * nextDpr))
+    const nextH = Math.max(1, Math.round(nextCssH * nextDpr))
+    this.cssW = nextCssW
+    this.cssH = nextCssH
+    if (nextW === this.canvasW && nextH === this.canvasH && nextDpr === this.dpr) return false
     this.canvasW = nextW
     this.canvasH = nextH
     this.dpr = nextDpr
-    this.canvas.width = Math.round(nextW * nextDpr)
-    this.canvas.height = Math.round(nextH * nextDpr)
+    this.canvas.width = nextW
+    this.canvas.height = nextH
+    return true
   }
 
   private handleScroll = () => {
@@ -385,8 +418,11 @@ class SmoothCaretPlugin {
   private drawFrame() {
     const ctx = this.ctx
     if (!ctx || !this.visible || !this.initialized) return
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0)
-    ctx.clearRect(0, 0, this.canvasW, this.canvasH)
+    const sx = this.cssW > 0 ? this.canvasW / this.cssW : this.dpr
+    const sy = this.cssH > 0 ? this.canvasH / this.cssH : this.dpr
+    ctx.setTransform(sx, 0, 0, sy, 0, 0)
+    ctx.clearRect(0, 0, this.cssW || this.canvasW, this.cssH || this.canvasH)
+    if (!this.color) return
 
     ctx.save()
     if (this.clip.width > 0 && this.clip.height > 0) {
@@ -500,8 +536,8 @@ class SmoothCaretPlugin {
           scrollTop: view.scrollDOM.scrollTop,
           clipLeft: Math.max(0, scrollRect.left - hostRect.left),
           clipTop: Math.max(0, scrollRect.top - hostRect.top),
-          clipWidth: Math.max(0, scrollRect.width),
-          clipHeight: Math.max(0, scrollRect.height),
+          clipWidth: Math.max(0, view.scrollDOM.clientWidth),
+          clipHeight: Math.max(0, view.scrollDOM.clientHeight),
         }
       },
       write: (m) => {
@@ -518,7 +554,7 @@ class SmoothCaretPlugin {
           return
         }
 
-        this.syncCanvasSize()
+        const resized = this.syncCanvasSize()
         this.clip = { left: m.clipLeft, top: m.clipTop, width: m.clipWidth, height: m.clipHeight }
         this.width = CARET_WIDTH_PX
         this.height = m.h
@@ -546,7 +582,8 @@ class SmoothCaretPlugin {
           return
         }
 
-        if (fromScroll && (dsx !== 0 || dsy !== 0)) {
+        const scrolled = dsx !== 0 || dsy !== 0
+        if (scrolled) {
           for (const c of this.corners) c.shiftBy(-dsx, -dsy)
           this.centerX -= dsx
           this.centerY -= dsy
@@ -562,7 +599,7 @@ class SmoothCaretPlugin {
           this.jumped = true
           this.resetBlinkCycle()
           this.ensureLoop()
-        } else if (fromScroll) {
+        } else if (fromScroll || scrolled || resized) {
           this.drawFrame()
         }
       },
@@ -588,6 +625,10 @@ class SmoothCaretPlugin {
     this.clearBlinkTimers()
     this.resizeObserver?.disconnect()
     this.themeObserver?.disconnect()
+    if (this.dprMql) {
+      this.dprMql.removeEventListener('change', this.handleDprChange)
+      this.dprMql = null
+    }
     this.view.scrollDOM.removeEventListener('scroll', this.handleScroll)
     if (this.mql) {
       this.mql.removeEventListener('change', this.handleReducedMotionChange)

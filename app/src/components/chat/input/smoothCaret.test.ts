@@ -38,4 +38,15 @@ describe('stepAnalyticalSpring', () => {
     }
     expect(Math.abs(pos)).toBeLessThan(0.05)
   })
+
+  it('does not wrongly snap a near-zero position when velocity is still high', () => {
+    const res = stepAnalyticalSpring(0.0005, 50, 0.085, 1 / 60)
+    expect(res.moving).toBe(true)
+    expect(res.position).toBeGreaterThan(0)
+  })
+
+  it('clamps zero crossing cleanly on rapid target reversal', () => {
+    const res = stepAnalyticalSpring(2, -500, 0.085, 1 / 120)
+    expect(res).toEqual({ position: 0, velocity: 0, moving: false })
+  })
 })
