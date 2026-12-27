@@ -1,3 +1,5 @@
+import { completeTrailingWord, type WordCorpus } from './wordCompletion'
+
 export interface GhostCommandLike {
   id: string
   name?: string
@@ -29,11 +31,12 @@ export interface GhostCompletionInput {
   slashSelectedIndex?: number
   activeReference?: ActiveReferenceSuggestion | null
   recentUserPrompts?: string[]
+  wordCorpus?: WordCorpus | null
 }
 
 export interface GhostCompletionResult {
   ghostSuffix: string
-  source: 'none' | 'slash-cmd' | 'slash-arg' | 'reference' | 'history'
+  source: 'none' | 'slash-cmd' | 'slash-arg' | 'reference' | 'history' | 'word'
   slashArgCandidates: SlashArgCandidate[]
   activeSlashCommandId: string | null
 }
@@ -106,6 +109,7 @@ export function computeGhostCompletion(opts: GhostCompletionInput): GhostComplet
     slashSelectedIndex = 0,
     activeReference = null,
     recentUserPrompts = [],
+    wordCorpus = null,
   } = opts
 
   const beforeCursor = input.slice(0, Math.max(0, Math.min(cursorPos, input.length)))
@@ -220,12 +224,34 @@ export function computeGhostCompletion(opts: GhostCompletionInput): GhostComplet
     }
   }
 
+  // 5. Session/history word & bigram completion (oh-my-pi style)
+  if (wordCorpus) {
+    const wordHit = completeTrailingWord(beforeCursor, wordCorpus)
+    if (wordHit && wordHit.suffix) {
+      return {
+        ghostSuffix: wordHit.suffix,
+        source: 'word',
+        slashArgCandidates: [],
+        activeSlashCommandId: null,
+      }
+    }
+  }
+
   return {
     ghostSuffix: '',
     source: 'none',
     slashArgCandidates: [],
     activeSlashCommandId: null,
   }
+}
+
+/**
+ * Return the next logical word/chunk from a ghost suffix for word-by-word acceptance (Alt+ArrowRight).
+ */
+export function takeNextGhostWord(ghostSuffix: string): string {
+  if (!ghostSuffix) return ''
+  const match = /^\s*(?:[\u4e00-\u9fa5]{1,2}|[A-Za-z0-9_.-]+|\S)/.exec(ghostSuffix)
+  return match ? match[0] : ghostSuffix
 }
 
 /**

@@ -20,7 +20,7 @@ import { Search, X, Brain, Lightbulb, ChevronUp, ChevronDown, History, ShieldAle
 import { useShallow } from 'zustand/react/shallow'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, m } from 'motion/react'
-import { FAST_EXIT, SPRING_SNAPPY } from '@/utils/motion'
+import { useMotionTransitions } from '@/utils/motion'
 import ArenaResultsDeck from '@/components/arena/ArenaResultsDeck'
 import ThinkingBlock from './ThinkingBlock'
 import ToolCallBlock from './ToolCallBlock'
@@ -391,6 +391,7 @@ export default function ChatWindow() {
   const pendingJumpTarget = useStore((s) => s.pendingJumpTarget)
   const setPendingJumpTarget = useStore((s) => s.setPendingJumpTarget)
 
+  const mt = useMotionTransitions()
   const hasBg = !!backgroundImage
 
   // Memoize the messages array for referential stability. Streaming chunks
@@ -1044,13 +1045,13 @@ export default function ChatWindow() {
         {!isAtBottom && !isEmptyChat && (
           <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
             <m.button
-              key={isCurrentStreaming ? 'streaming' : 'idle'}
+              key="scroll-to-bottom"
               type="button"
               initial={{ opacity: 0, y: 10, scale: 0.9 }}
-              animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING_SNAPPY }}
-              exit={{ opacity: 0, y: 6, scale: 0.92, transition: FAST_EXIT }}
-              whileHover={{ scale: 1.06 }}
-              whileTap={{ scale: 0.94 }}
+              animate={{ opacity: 1, y: 0, scale: 1, pointerEvents: 'auto', transition: mt.snappy }}
+              exit={{ opacity: 0, y: 6, scale: 0.92, pointerEvents: 'none', transition: mt.exit }}
+              whileHover={mt.reduced ? undefined : { scale: 1.06 }}
+              whileTap={mt.reduced ? undefined : { scale: 0.94 }}
               onClick={() => {
                 pendingScrollRestoreRef.current = null
                 wheelYieldedRef.current = false

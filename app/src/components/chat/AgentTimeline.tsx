@@ -5,8 +5,8 @@ import ToolCallBlock from './ToolCallBlock'
 import ThinkingBlock from './ThinkingBlock'
 import InlineStepsCard from './InlineStepsCard'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
-import { getLang, t } from '@/utils/i18n'
-import { FAST_EXIT, SPRING_SOFT } from '@/utils/motion'
+import { t } from '@/utils/i18n'
+import { useMotionTransitions } from '@/utils/motion'
 import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
 import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import {
@@ -147,6 +147,7 @@ function AgentTimeline({
   turnStartedAt,
   streaming = false,
 }: AgentTimelineProps) {
+  const mt = useMotionTransitions()
   const hasThinking = Boolean(thinkingText)
   const hasTools = Boolean(toolCalls && toolCalls.length > 0)
   const hasSteps = Boolean(planSteps && planSteps.length > 0)
@@ -287,9 +288,10 @@ function AgentTimeline({
   }
 
   const toolCount = toolCalls?.length ?? 0
-  const isZh = getLang().startsWith('zh')
-  const toolCountLabel = toolCount > 0
-    ? (isZh ? `${toolCount} 个工具 · ` : `${toolCount} tool${toolCount === 1 ? '' : 's'} · `)
+  const toolCountLabel = toolCount === 1
+    ? t('timeline.tools_count_prefix_one')
+    : toolCount > 1
+    ? t('timeline.tools_count_prefix', toolCount)
     : ''
   const settledSummary = `${toolCountLabel}${durationMs != null ? t('timeline.worked_for', formatElapsed(durationMs)) : t('timeline.activity')}`
 
@@ -334,8 +336,8 @@ function AgentTimeline({
           <m.div
             key="activity-body"
             initial={{ opacity: 0, y: -4 }}
-            animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }}
-            exit={{ opacity: 0, y: -3, transition: FAST_EXIT }}
+            animate={{ opacity: 1, y: 0, pointerEvents: 'auto', transition: mt.soft }}
+            exit={{ opacity: 0, y: -3, pointerEvents: 'none', transition: mt.exit }}
             className="mb-1.5"
           >
             {activityBody}

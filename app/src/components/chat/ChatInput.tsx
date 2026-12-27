@@ -390,7 +390,7 @@ export default function ChatInput() {
     activeModelId,
     isStreaming,
     isArenaRunning,
-    nextPromptEnabled: nextPromptEnabled && !poorMode && agentMode !== 'plan',
+    nextPromptEnabled: nextPromptEnabled && !poorMode,
   })
 
   const handleActiveRefChange = useCallback((sug: ActiveReferenceSuggestion | null) => {
@@ -779,7 +779,7 @@ export default function ChatInput() {
             >
               <span className="inline-flex items-center gap-1 min-w-0 truncate">
                 <ChevronRight size={11} className="shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <span className="truncate">Tab / Right to accept · Esc to dismiss</span>
+                <span className="truncate">{t('composer.ghost.hint_accept')}</span>
               </span>
               <div className="inline-flex items-center gap-1 shrink-0">
                 <button
@@ -788,17 +788,17 @@ export default function ChatInput() {
                   className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-medium hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
                 >
-                  Accept
+                  {t('habit.proposed.accept')}
                 </button>
                 {predictionCount > 1 && (
                   <button
                     type="button"
                     onClick={() => cyclePrediction(1)}
-                    title="Next suggestion (Alt+])"
+                    title={t('composer.ghost.next_btn', predictionIndex + 1, predictionCount)}
                     className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-mono tabular-nums hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                     style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
                   >
-                    Next ({predictionIndex + 1}/{predictionCount})
+                    {t('composer.ghost.next_btn', predictionIndex + 1, predictionCount)}
                   </button>
                 )}
                 <button
@@ -807,7 +807,7 @@ export default function ChatInput() {
                   className="px-1.5 py-0.5 rounded-[4px] border border-transparent text-[10.5px] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  Dismiss
+                  {t('common.dismiss')}
                 </button>
               </div>
             </div>

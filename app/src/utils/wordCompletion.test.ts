@@ -1,0 +1,47 @@
+import { describe, it, expect } from 'vitest'
+import { buildWordCorpus, completeTrailingWord } from './wordCompletion'
+
+describe('wordCompletion engine', () => {
+  it('completes identifiers learned from session messages', () => {
+    const corpus = buildWordCorpus(
+      [
+        { role: 'assistant', content: 'Updated SubagentSupervisor to track active child sessions.' },
+        { role: 'user', content: 'Please review SubagentSupervisor again.' },
+      ],
+      []
+    )
+    const hit = completeTrailingWord('Check SubagentSup', corpus)
+    expect(hit).toEqual({ suffix: 'ervisor', word: 'SubagentSupervisor' })
+  })
+
+  it('completes Chinese phrases learned from prompt history', () => {
+    const corpus = buildWordCorpus(
+      [],
+      ['帮我排查一下这个问题', '帮我排查一下侧边栏掉帧']
+    )
+    const hit = completeTrailingWord('帮我排', corpus)
+    expect(hit).not.toBeNull()
+    expect(hit!.suffix.length).toBeGreaterThan(0)
+    expect(hit!.word.startsWith('帮我排')).toBe(true)
+  })
+
+  it('suggests next-word bigram after a space when repeated in history', () => {
+    const corpus = buildWordCorpus(
+      [],
+      ['run tests now', 'run tests after fixing the bug']
+    )
+    expect(completeTrailingWord('run ', corpus)).toEqual({ suffix: 'tests', word: 'tests' })
+    expect(completeTrailingWord('unknownword ', corpus)).toBeNull()
+  })
+
+  it('skips slash commands, URLs, paths, and @ references', () => {
+    const corpus = buildWordCorpus(
+      [{ role: 'user', content: 'Check SubagentSupervisor and https://github.com/example/repo' }],
+      ['SubagentSupervisor check']
+    )
+    expect(completeTrailingWord('/sub', corpus)).toBeNull()
+    expect(completeTrailingWord('see https://git', corpus)).toBeNull()
+    expect(completeTrailingWord('edit @Sub', corpus)).toBeNull()
+    expect(completeTrailingWord('open src/Sub', corpus)).toBeNull()
+  })
+})

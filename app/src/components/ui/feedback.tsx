@@ -1,7 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import { Check, AlertCircle, AlertTriangle, Info, Bell, X, Sparkles } from 'lucide-react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
+import { useMotionTransitions } from '@/utils/motion'
 
 // ───────────────────────────────────────────────────────────────────────────
 // Lightweight toast + confirm-dialog system (zero-dependency, shadcn-flavored).
@@ -144,13 +146,12 @@ const ACCENTS = {
 }
 
 function Toaster() {
+  const mt = useMotionTransitions()
   const toasts = useStore((s) => s.toasts)
   const completionToasts = useStore((s) => s.completionToasts)
   const dismiss = useStore((s) => s.dismissToast)
   const selectSession = useStore((s) => s.selectSession)
   const setCurrentView = useStore((s) => s.setCurrentView)
-
-  if (toasts.length === 0 && completionToasts.length === 0) return null
 
   const handleSessionClick = (tItem: { id: number; sessionId: number; sessionTitle: string }) => {
     selectSession(tItem.sessionId)
@@ -159,61 +160,69 @@ function Toaster() {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 animate-blur-fade pointer-events-none">
-      {/* Background session completion notices */}
-      {completionToasts.map((ct) => (
-        <div
-          key={ct.id}
-          onClick={() => handleSessionClick(ct)}
-          className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs cursor-pointer hover:opacity-90 transition-[opacity,transform] motion-reduce:transition-none max-w-sm"
-          style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--accent)', color: 'var(--text-primary)' }}
-        >
-          <Bell size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />
-          <div className="flex-1 min-w-0">
-            <div className="font-medium truncate">{t('chat.task_complete', '任务已完成')}</div>
-            <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{ct.sessionTitle || '会话'}</div>
-          </div>
-          <button
-            onClick={(e) => {
-              e.stopPropagation()
-              dismiss(ct.id)
-            }}
-            className="p-1 rounded hover:bg-[var(--border)] transition-colors shrink-0"
-            aria-label={t('common.dismiss', '关闭')}
+    <div className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 pointer-events-none">
+      <AnimatePresence initial={false}>
+        {completionToasts.map((ct) => (
+          <m.div
+            key={`c-${ct.id}`}
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1, pointerEvents: 'auto', transition: mt.snappy }}
+            exit={{ opacity: 0, y: 6, scale: 0.96, pointerEvents: 'none', transition: mt.exit }}
+            onClick={() => handleSessionClick(ct)}
+            className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs cursor-pointer hover:opacity-95 max-w-sm"
+            style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--accent)', color: 'var(--text-primary)' }}
           >
-            <X size={12} style={{ color: 'var(--text-muted)' }} />
-          </button>
-        </div>
-      ))}
-
-      {/* Standard status toasts */}
-      {toasts.map((tItem) => {
-        const type = tItem.type || 'info'
-        const Icon = ICONS[type] || Info
-        const isSpecial = tItem.message.includes('Self-improvement') || tItem.message.includes('Skill')
-
-        return (
-          <div
-            key={tItem.id}
-            className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs max-w-sm transition-[opacity,transform] motion-reduce:transition-none"
-            style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-          >
-            {isSpecial ? (
-              <Sparkles size={14} style={{ color: 'var(--accent)' }} className="shrink-0" />
-            ) : (
-              <Icon size={14} style={{ color: ACCENTS[type] }} className="shrink-0" />
-            )}
-            <span className="flex-1 font-medium leading-relaxed break-words">{tItem.message}</span>
+            <Bell size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />
+            <div className="flex-1 min-w-0">
+              <div className="font-medium truncate">{t('chat.task_complete', '任务已完成')}</div>
+              <div className="text-[11px] truncate" style={{ color: 'var(--text-muted)' }}>{ct.sessionTitle || '会话'}</div>
+            </div>
             <button
-              onClick={() => dismiss(tItem.id)}
-              className="p-1 rounded hover:bg-[var(--border)] transition-colors shrink-0"
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation()
+                dismiss(ct.id)
+              }}
+              className="w-5 h-5 inline-flex items-center justify-center rounded-[6px] opacity-60 hover:opacity-100 hover:bg-[var(--bg-secondary)] transition-colors shrink-0 cursor-pointer"
               aria-label={t('common.dismiss', '关闭')}
             >
               <X size={12} style={{ color: 'var(--text-muted)' }} />
             </button>
-          </div>
-        )
-      })}
+          </m.div>
+        ))}
+
+        {toasts.map((tItem) => {
+          const type = tItem.type || 'info'
+          const Icon = ICONS[type] || Info
+          const isSpecial = tItem.message.includes('Self-improvement') || tItem.message.includes('Skill')
+
+          return (
+            <m.div
+              key={`t-${tItem.id}`}
+              initial={{ opacity: 0, y: 12, scale: 0.96 }}
+              animate={{ opacity: 1, y: 0, scale: 1, pointerEvents: 'auto', transition: mt.snappy }}
+              exit={{ opacity: 0, y: 6, scale: 0.96, pointerEvents: 'none', transition: mt.exit }}
+              className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs max-w-sm"
+              style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+            >
+              {isSpecial ? (
+                <Sparkles size={14} style={{ color: 'var(--accent)' }} className="shrink-0" />
+              ) : (
+                <Icon size={14} style={{ color: ACCENTS[type] }} className="shrink-0" />
+              )}
+              <span className="flex-1 font-medium leading-relaxed break-words">{tItem.message}</span>
+              <button
+                type="button"
+                onClick={() => dismiss(tItem.id)}
+                className="w-5 h-5 inline-flex items-center justify-center rounded-[6px] opacity-60 hover:opacity-100 hover:bg-[var(--bg-secondary)] transition-colors shrink-0 cursor-pointer"
+                aria-label={t('common.dismiss', '关闭')}
+              >
+                <X size={12} style={{ color: 'var(--text-muted)' }} />
+              </button>
+            </m.div>
+          )
+        })}
+      </AnimatePresence>
     </div>
   )
 }

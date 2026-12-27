@@ -2,23 +2,28 @@ import { useMemo, useState } from 'react'
 import { AnimatePresence, m } from 'motion/react'
 import { ChevronDown, ChevronRight, FileDiff, RotateCcw, WrapText } from 'lucide-react'
 import { cleanDiffLines, countDiffLines } from '@/utils/diff'
-import { getLang, t } from '@/utils/i18n'
-import { FAST_EXIT, SPRING_SOFT } from '@/utils/motion'
+import { t } from '@/utils/i18n'
+import { useMotionTransitions } from '@/utils/motion'
 
 export interface ParsedDiffRow {
-  kind: 'add' | 'del' | 'hunk' | 'ctx'
+  kind: 'add' | 'del' | 'hunk' | 'ctx' | 'meta'
   oldLine: number | null
   newLine: number | null
   text: string
 }
 
-export function parseDiffWithLineNumbers(diff: string): ParsedDiffRow[] {
+export function parseDiffWithLineNumbers(diff: string, toolName?: string): ParsedDiffRow[] {
   const lines = cleanDiffLines(diff)
+  const hasHunkHeader = lines.some((l) => l.startsWith('@@'))
   const rows: ParsedDiffRow[] = []
-  let oldLn: number | null = null
-  let newLn: number | null = null
+  let oldLn: number | null = toolName === 'write_file' && !hasHunkHeader ? 1 : null
+  let newLn: number | null = toolName === 'write_file' && !hasHunkHeader ? 1 : null
 
   for (const line of lines) {
+    if (line.startsWith('\\')) {
+      rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line })
+      continue
+    }
     if (line.startsWith('@@')) {
       const match = /@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@/.exec(line)
       if (match) {
@@ -74,11 +79,12 @@ export default function CompactDiffCard({
   onRevert,
   defaultOpen = true,
 }: CompactDiffCardProps) {
+  const mt = useMotionTransitions()
   const [open, setOpen] = useState(defaultOpen)
   const [showFull, setShowFull] = useState(false)
   const [wrap, setWrap] = useState(true)
 
-  const parsedRows = useMemo(() => parseDiffWithLineNumbers(diff), [diff])
+  const parsedRows = useMemo(() => parseDiffWithLineNumbers(diff, toolName), [diff, toolName])
   const { added: addedCount, removed: removedCount } = useMemo(() => countDiffLines(diff), [diff])
 
   const maxShow = 60
@@ -90,7 +96,6 @@ export default function CompactDiffCard({
       : toolName === 'apply_patch'
       ? t('diff.title_patch')
       : t('diff.title_edit')
-  const isZh = getLang().startsWith('zh')
 
   return (
     <div
@@ -105,7 +110,7 @@ export default function CompactDiffCard({
           type="button"
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
-          className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer rounded-[4px] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+          className="flex-1 flex items-center gap-1.5 min-w-0 text-left cursor-pointer rounded-[4px] px-1 py-0.5 -mx-1 hover:bg-[var(--content-bg)]/60 active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
           title={filePath || undefined}
         >
           <FileDiff size={12} style={{ color: 'var(--accent)' }} className="shrink-0" aria-hidden="true" />
@@ -130,9 +135,9 @@ export default function CompactDiffCard({
           type="button"
           onClick={() => setWrap((v) => !v)}
           aria-pressed={wrap}
-          title={isZh ? (wrap ? '切换为横向滚动' : '切换为自动换行') : (wrap ? 'Switch to horizontal scroll' : 'Switch to soft wrap')}
-          aria-label={isZh ? '切换代码换行' : 'Toggle line wrap'}
-          className="p-1 rounded-[4px] border border-transparent hover:bg-[var(--bg-primary)] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] shrink-0"
+          title={wrap ? t('diff.wrap_to_scroll') : t('diff.wrap_to_soft')}
+          aria-label={t('diff.wrap_toggle')}
+          className="p-1 rounded-[4px] border border-transparent hover:bg-[var(--bg-primary)] active:opacity-80 cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] shrink-0"
           style={{ color: wrap ? 'var(--accent)' : 'var(--text-muted)' }}
         >
           <WrapText size={11} aria-hidden="true" />
@@ -169,8 +174,8 @@ export default function CompactDiffCard({
           <m.div
             key="diff-body"
             initial={{ opacity: 0, y: -3 }}
-            animate={{ opacity: 1, y: 0, transition: SPRING_SOFT }}
-            exit={{ opacity: 0, y: -2, transition: FAST_EXIT }}
+            animate={{ opacity: 1, y: 0, pointerEvents: 'auto', transition: mt.soft }}
+            exit={{ opacity: 0, y: -2, pointerEvents: 'none', transition: mt.exit }}
           >
             <div className="relative">
               <div
@@ -182,10 +187,24 @@ export default function CompactDiffCard({
                     return (
                       <div
                         key={i}
-                        className="px-2.5 py-0.5 text-[10px] font-semibold my-0.5 whitespace-pre"
+                        className={`px-2.5 py-0.5 text-[10px] font-semibold my-0.5 ${
+                          wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'
+                        }`}
                         style={{ color: 'var(--accent)', backgroundColor: 'var(--bg-secondary)' }}
                       >
                         {row.text}
+                      </div>
+                    )
+                  }
+                  if (row.kind === 'meta') {
+                    return (
+                      <div
+                        key={i}
+                        className="flex items-start px-2.5 py-px text-[10px] italic opacity-70"
+                        style={{ color: 'var(--text-muted)' }}
+                      >
+                        <span className="w-9 shrink-0" aria-hidden="true" />
+                        <span className={wrap ? 'whitespace-pre-wrap break-words' : 'whitespace-pre'}>{row.text}</span>
                       </div>
                     )
                   }

@@ -329,4 +329,35 @@ describe('ghostCompletion engine', () => {
     expect(cyclePredictionIndex(1, 3, -1)).toBe(0)
     expect(cyclePredictionIndex(0, 0, 1)).toBe(0)
   })
+
+  it('uses wordCorpus fallback with source word and prioritizes history over word', async () => {
+    const { buildWordCorpus } = await import('./wordCompletion')
+    const { takeNextGhostWord } = await import('./ghostCompletion')
+    const corpus = buildWordCorpus(
+      [{ role: 'assistant', content: 'Refactor SubagentSupervisor cleanly.' }],
+      ['SubagentSupervisor check']
+    )
+
+    const wordHit = computeGhostCompletion({
+      input: 'inspect SubagentSup',
+      cursorPos: 19,
+      wordCorpus: corpus,
+      recentUserPrompts: ['Something unrelated'],
+    })
+    expect(wordHit.source).toBe('word')
+    expect(wordHit.ghostSuffix).toBe('ervisor')
+
+    const historyWins = computeGhostCompletion({
+      input: 'SubagentSup',
+      cursorPos: 11,
+      wordCorpus: corpus,
+      recentUserPrompts: ['SubagentSupervisor full prompt'],
+    })
+    expect(historyWins.source).toBe('history')
+    expect(historyWins.ghostSuffix).toBe('ervisor full prompt')
+
+    expect(takeNextGhostWord(' next word here')).toBe(' next')
+    expect(takeNextGhostWord('排查一下问题')).toBe('排查')
+    expect(takeNextGhostWord('')).toBe('')
+  })
 })

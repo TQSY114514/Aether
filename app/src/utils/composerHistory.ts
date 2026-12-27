@@ -192,6 +192,33 @@ export function getPromptHistory(
   return out
 }
 
+/**
+ * Merge current-session and global prompt histories (single-line, newest first,
+ * skipping slash commands and attachment prefixes) for inline ghost completion.
+ */
+export function getCombinedPromptHistory(
+  sessionId: number | null,
+  limit = 80,
+  storage?: Storage | null
+): string[] {
+  const sessionItems = sessionId != null ? getPromptHistory(sessionId, { storage, includeGlobalFallback: false }) : []
+  const globalItems = getPromptHistory(null, { storage, includeGlobalFallback: true })
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of [...sessionItems, ...globalItems]) {
+    const trimmed = (raw || '').trim()
+    if (!trimmed || trimmed.startsWith('/') || trimmed.startsWith('[File:') || trimmed.startsWith('[Snippet') || trimmed.startsWith('📎 ')) {
+      continue
+    }
+    const firstLine = trimmed.split(/\r?\n/)[0].trim()
+    if (!firstLine || firstLine.length < 3 || seen.has(firstLine)) continue
+    seen.add(firstLine)
+    out.push(firstLine)
+    if (out.length >= limit) break
+  }
+  return out
+}
+
 export function clearPromptHistory(sessionId?: number | null, storageOverride?: Storage | null): void {
   const storage = resolveLocalStorage(storageOverride)
   if (!storage) return

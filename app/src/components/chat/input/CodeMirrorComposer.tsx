@@ -270,6 +270,7 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
       } finally {
         syncExternalRef.current = false
       }
+      callbacksRef.current.onCursorChange?.(nextPos, nextPos)
     }, [value])
 
     // Undo must not cross chat boundaries: a session switch replaces the doc,

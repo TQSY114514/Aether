@@ -40,7 +40,15 @@ export function aggregateSessionFileChanges(
   const map = new Map<string, AggregatedFileChange>()
 
   for (const msg of messages) {
-    const summary = fileSummariesByMessage[msg.id]
+    let summary: TurnFileSummary | undefined = fileSummariesByMessage[msg.id]
+    if (!summary && (msg as { file_summary?: unknown }).file_summary) {
+      try {
+        const raw = (msg as { file_summary?: unknown }).file_summary
+        summary = (typeof raw === 'string' ? JSON.parse(raw) : raw) as TurnFileSummary
+      } catch {
+        summary = undefined
+      }
+    }
     if (!summary?.files || summary.files.length === 0) continue
 
     for (const f of summary.files) {
