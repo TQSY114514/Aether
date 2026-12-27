@@ -710,11 +710,12 @@ function rollbackCheckpoint(id, opts = {}) {
   const snapshot = cp.snapshot || {}
 
   // If git stash snapshot exists, restore via git checkout from stash/tree object
+  let preWriteRes = null
   if (snapshot.preWrite && snapshot.preWrite.method === 'git_stash_create') {
-    const preRes = rollbackPreWriteSnapshot(snapshot.preWrite)
-    if (preRes.success) {
+    preWriteRes = rollbackPreWriteSnapshot(snapshot.preWrite)
+    if (preWriteRes.success) {
       db.markAgentCheckpointRolledBack(id)
-      return { success: true, restored: preRes.restored, sessionId: cp.session_id, method: preRes.method }
+      return { success: true, restored: preWriteRes.restored, sessionId: cp.session_id, method: preWriteRes.method }
     }
   }
 
@@ -728,6 +729,17 @@ function rollbackCheckpoint(id, opts = {}) {
       if (f.isDirectory) continue
       if (f.existed && f.skippedReason && (f.content === null || f.content === undefined)) {
         failed.push({ path: f.path, error: `snapshot skipped (${f.skippedReason})` })
+        continue
+      }
+      if (!f.existed && !f.error && !f.skippedReason) {
+        try {
+          if (fs.existsSync(f.path)) {
+            fs.rmSync(f.path, { force: true, recursive: true })
+            restored.push(f.path)
+          }
+        } catch (e) {
+          failed.push({ path: f.path, error: e.message })
+        }
         continue
       }
       if (f.content === null || f.content === undefined) continue
@@ -755,10 +767,20 @@ function rollbackCheckpoint(id, opts = {}) {
   }
 
   if (snapshot.preWrite) {
-    const preRes = rollbackPreWriteSnapshot(snapshot.preWrite)
+    const preRes = preWriteRes || rollbackPreWriteSnapshot(snapshot.preWrite)
     if (preRes.success) {
       db.markAgentCheckpointRolledBack(id)
       return { success: true, restored: preRes.restored, sessionId: cp.session_id, method: preRes.method }
+    }
+    if ((preRes.failed && preRes.failed.length > 0) || (preRes.restored && preRes.restored.length > 0)) {
+      return {
+        success: false,
+        error: preRes.error || 'some files could not be restored',
+        restored: preRes.restored || [],
+        failed: preRes.failed || [],
+        sessionId: cp.session_id,
+        method: preRes.method,
+      }
     }
   }
 

@@ -517,17 +517,22 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     ctx.budget -= jsonLen(args)
     return args
   }
-  const shrinkNestedArgs = (v, maxStr = 256, maxArr = 5, depth = 0) => {
+  const shrinkNestedArgs = (v, maxStr = 256, maxArr = 5, depth = 0, key = '') => {
     if (typeof v === 'string') {
       return v.length > maxStr ? v.slice(0, maxStr) + '\n…[truncated]' : v
     }
     if (depth > 4 || v == null || typeof v !== 'object') return v
     if (Array.isArray(v)) {
-      return v.slice(0, maxArr).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1))
+      const limit = key === 'write_paths' ? Math.max(maxArr, 25) : maxArr
+      const items = v.slice(0, limit).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1, ''))
+      if (v.length > limit) {
+        items.push(`…[+${v.length - limit} truncated]`)
+      }
+      return items
     }
     const out = {}
     for (const [k, val] of Object.entries(v)) {
-      out[k] = shrinkNestedArgs(val, maxStr, maxArr, depth + 1)
+      out[k] = shrinkNestedArgs(val, maxStr, maxArr, depth + 1, k)
     }
     return out
   }
@@ -539,7 +544,7 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
         for (const k of Object.keys(compacted)) {
           if (jsonLen(compacted) <= MAX_ARGS_BUDGET) break
           if (PRIORITY_ARG_KEYS.includes(k)) continue
-          compacted[k] = shrinkNestedArgs(compacted[k], maxStr, 5, 0)
+          compacted[k] = shrinkNestedArgs(compacted[k], maxStr, 5, 0, k)
         }
       }
       const keys = Object.keys(compacted)

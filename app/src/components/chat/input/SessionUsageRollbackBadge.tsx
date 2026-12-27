@@ -154,7 +154,7 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
       .then((list: any[]) => {
         if (cancelled) return
         if (Array.isArray(list) && list.length > 0) {
-          const activeCheckpoints = list.filter((cp: any) => !cp.rolled_back_at)
+          const activeCheckpoints = list.filter((cp: any) => !cp.rolled_back_at && !cp.skipped_only)
           setCheckpointCount(activeCheckpoints.length)
           if (activeCheckpoints.length > 0) {
             const sorted = activeCheckpoints.slice().sort((a, b) => b.id - a.id)
@@ -244,9 +244,9 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
         const list = await window.electronAPI.agentCheckpoint?.list?.({ sessionId })
         if (Array.isArray(list)) {
           const newest = list
-            .filter((cp: { rolled_back_at?: unknown }) => !cp.rolled_back_at)
+            .filter((cp: { rolled_back_at?: unknown; skipped_only?: boolean }) => !cp.rolled_back_at && !cp.skipped_only)
             .reduce((max: number, cp: { id: number }) => Math.max(max, Number(cp.id) || 0), 0)
-          if (newest > 0) targetId = newest
+          targetId = newest > 0 ? newest : null
         }
       } catch {}
       if (!targetId) {
@@ -260,6 +260,9 @@ export default function SessionUsageRollbackBadge({ sessionId }: SessionUsageRol
         })
         if (res.success) {
           useStore.getState().triggerToast(t('hud.rollback_success'), 'success')
+        } else if (res.conflict) {
+          useStore.getState().triggerToast(res.error || t('hud.rollback_failed'), 'warning')
+          setCheckpointsOpen(true)
         } else {
           useStore.getState().triggerToast(res.error || t('hud.rollback_failed'), 'warning')
         }

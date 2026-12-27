@@ -2412,10 +2412,31 @@ function listAgentCheckpoints(sessionId, messageId = null) {
   const params = messageId ? [sessionId, messageId] : [sessionId];
   const rows = db
     .prepare(
-      `SELECT id, session_id, message_id, tool_name, args, affected_paths, rolled_back_at, created_at FROM agent_checkpoint WHERE ${where} ORDER BY id DESC`,
+      `SELECT id, session_id, message_id, tool_name, args, affected_paths, rolled_back_at, created_at,
+        CASE
+          WHEN json_valid(snapshot)
+            AND COALESCE(json_extract(snapshot, '$.preWrite.method'), '') != 'git_stash_create'
+            AND json_type(snapshot, '$.files') = 'array'
+            AND EXISTS (
+              SELECT 1 FROM json_each(snapshot, '$.files')
+              WHERE COALESCE(json_extract(value, '$.isDirectory'), 0) = 0
+            )
+            AND NOT EXISTS (
+              SELECT 1 FROM json_each(snapshot, '$.files')
+              WHERE COALESCE(json_extract(value, '$.isDirectory'), 0) = 0
+                AND NOT (
+                  COALESCE(json_extract(value, '$.existed'), 0) = 1
+                  AND json_extract(value, '$.skippedReason') IS NOT NULL
+                  AND json_extract(value, '$.content') IS NULL
+                )
+            )
+          THEN 1 ELSE 0
+        END AS skipped_only
+      FROM agent_checkpoint WHERE ${where} ORDER BY id DESC`,
     )
     .all(...params);
   for (const row of rows) {
+    row.skipped_only = Boolean(row.skipped_only);
     try {
       row.args = JSON.parse(row.args || "{}");
     } catch {

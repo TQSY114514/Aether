@@ -1019,6 +1019,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
         directStreamBatcher = createLeadingBatcher((chunk) => {
           try { wc?.send('chat:stream-chunk', { messageId: msgId, delta: chunk, done: false, sessionId }) } catch {}
         })
+        let thinkingSuppressedClose = false
         const stream = streamChat({
           provider: p,
           model: m,
@@ -1027,10 +1028,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
           options: {
             ...mergedOpts,
             idleTimeoutMs: effectiveIdleMs,
-            onThinkingDelta: (delta) => {
+            onThinkingDelta: (delta, meta) => {
               if (delta) {
                 idle.touch()
                 streamThinkingContent += delta
+                thinkingSuppressedClose = Boolean(meta?.sameEventHasContent)
                 if (!hasThinking || thinkingEnded) {
                   hasThinking = true
                   thinkingEnded = false
@@ -1047,8 +1049,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
           idle.touch()
           if (delta) {
             fullContent += delta
-            // Signal thinking is complete as soon as main content tokens start flowing
-            if (hasThinking && !thinkingEnded) {
+            // Defer closing thinking if this same SSE event also carried reasoning deltas;
+            // otherwise relays that interleave reasoning+content split every event into a new card.
+            if (thinkingSuppressedClose) {
+              thinkingSuppressedClose = false
+            } else if (hasThinking && !thinkingEnded) {
               thinkingEnded = true
               directThinkingBatcher.flush()
               const durationMs = thinkingStartedAt ? Date.now() - thinkingStartedAt : 0; streamThinkingDurationMs += durationMs
