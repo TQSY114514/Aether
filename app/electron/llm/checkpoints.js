@@ -692,11 +692,32 @@ function rollbackCheckpoint(id, opts = {}) {
 
   if (!opts.force && db.prepare && cp.session_id) {
     try {
-      const newer = db.prepare(`
-        SELECT id, tool_name, created_at FROM agent_checkpoint
+      const normPath = (p) => {
+        const resolved = path.resolve(String(p || ''))
+        return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+      }
+      const cpPaths = Array.isArray(cp.affected_paths)
+        ? cp.affected_paths.filter(Boolean).map(normPath)
+        : []
+      const cpPathSet = new Set(cpPaths)
+      const hasConflictWithSkipped = (row) => {
+        if (!row.skipped_only) return true
+        let otherPaths = []
+        try {
+          const parsed = typeof row.affected_paths === 'string' ? JSON.parse(row.affected_paths || '[]') : row.affected_paths
+          otherPaths = Array.isArray(parsed) ? parsed.filter(Boolean).map(normPath) : []
+        } catch {
+          return true
+        }
+        if (cpPathSet.size === 0 || otherPaths.length === 0) return true
+        return otherPaths.some((p) => cpPathSet.has(p))
+      }
+      const newerRows = db.prepare(`
+        SELECT id, tool_name, created_at, affected_paths, skipped_only FROM agent_checkpoint
         WHERE session_id = ? AND id > ? AND rolled_back_at IS NULL
       `).all(cp.session_id, id)
-      if (newer && newer.length > 0) {
+      const newer = (newerRows || []).filter(hasConflictWithSkipped)
+      if (newer.length > 0) {
         return {
           success: false,
           conflict: true,
@@ -710,11 +731,12 @@ function rollbackCheckpoint(id, opts = {}) {
   const snapshot = cp.snapshot || {}
 
   // If git stash snapshot exists, restore via git checkout from stash/tree object
+  let preWriteRes = null
   if (snapshot.preWrite && snapshot.preWrite.method === 'git_stash_create') {
-    const preRes = rollbackPreWriteSnapshot(snapshot.preWrite)
-    if (preRes.success) {
+    preWriteRes = rollbackPreWriteSnapshot(snapshot.preWrite)
+    if (preWriteRes.success) {
       db.markAgentCheckpointRolledBack(id)
-      return { success: true, restored: preRes.restored, sessionId: cp.session_id, method: preRes.method }
+      return { success: true, restored: preWriteRes.restored, sessionId: cp.session_id, method: preWriteRes.method }
     }
   }
 
@@ -728,6 +750,22 @@ function rollbackCheckpoint(id, opts = {}) {
       if (f.isDirectory) continue
       if (f.existed && f.skippedReason && (f.content === null || f.content === undefined)) {
         failed.push({ path: f.path, error: `snapshot skipped (${f.skippedReason})` })
+        continue
+      }
+      if (!f.existed && !f.error && !f.skippedReason) {
+        try {
+          if (fs.existsSync(f.path)) {
+            const st = fs.lstatSync(f.path)
+            if (st.isDirectory()) {
+              failed.push({ path: f.path, error: 'path is now a directory (refusing to delete)' })
+            } else {
+              fs.rmSync(f.path, { force: true })
+              restored.push(f.path)
+            }
+          }
+        } catch (e) {
+          failed.push({ path: f.path, error: e.message })
+        }
         continue
       }
       if (f.content === null || f.content === undefined) continue
@@ -755,10 +793,35 @@ function rollbackCheckpoint(id, opts = {}) {
   }
 
   if (snapshot.preWrite) {
-    const preRes = rollbackPreWriteSnapshot(snapshot.preWrite)
+    const dirSet = new Set(
+      (snapshot.files || [])
+        .filter((f) => f && f.isDirectory && f.path)
+        .map((f) => (process.platform === 'win32' ? path.resolve(f.path).toLowerCase() : path.resolve(f.path)))
+    )
+    const fileTargets = Array.isArray(cp.affected_paths)
+      ? cp.affected_paths.filter((p) => {
+          if (!p) return false
+          const norm = process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p)
+          if (dirSet.has(norm)) return false
+          try { if (fs.statSync(p).isDirectory()) return false } catch {}
+          return true
+        })
+      : []
+    const targetPaths = fileTargets.length > 0 ? fileTargets : null
+    const preRes = preWriteRes || rollbackPreWriteSnapshot(snapshot.preWrite, targetPaths)
     if (preRes.success) {
       db.markAgentCheckpointRolledBack(id)
       return { success: true, restored: preRes.restored, sessionId: cp.session_id, method: preRes.method }
+    }
+    if ((preRes.failed && preRes.failed.length > 0) || (preRes.restored && preRes.restored.length > 0)) {
+      return {
+        success: false,
+        error: preRes.error || 'some files could not be restored',
+        restored: preRes.restored || [],
+        failed: preRes.failed || [],
+        sessionId: cp.session_id,
+        method: preRes.method,
+      }
     }
   }
 

@@ -828,7 +828,9 @@ const TOOLS = [
                 hits.push(`${relOs}:${m.line}: ${String(m.text || '').trim().slice(0, 200)}`)
                 if (hits.length >= 200) break
               }
-              return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
+              if (hits.length > 0) {
+                return hits.join('\n').slice(0, MAX_GREP_BYTES)
+              }
             }
           }
         }

@@ -79,4 +79,159 @@ describe('checkpoint snapshot limits & GC', () => {
       fs.rmSync(outside, { recursive: true, force: true })
     }
   })
+
+  it('propagates restored and failed entries on mixed skipped+created rollback and preWrite fallback', () => {
+    const checkpoints = require('../electron/llm/checkpoints')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-snap-mixed-'))
+    const createdPath = path.join(tmp, 'new.txt')
+    const skippedPath = path.join(tmp, 'big.bin')
+    const markedRolledBack = []
+    try {
+      fs.writeFileSync(createdPath, 'created-content', 'utf-8')
+      fs.writeFileSync(skippedPath, 'big-content', 'utf-8')
+
+      // Case 1: mixed skipped + created file in snapshot.files
+      checkpoints.setDb({
+        getAgentCheckpoint: () => ({
+          id: 1,
+          session_id: 10,
+          rolled_back_at: null,
+          snapshot: {
+            version: 2,
+            files: [
+              { path: createdPath, existed: false, isDirectory: false, content: null },
+              { path: skippedPath, existed: true, isDirectory: false, content: null, skippedReason: 'too_large' },
+            ],
+            preWrite: null,
+          },
+        }),
+        markAgentCheckpointRolledBack: (id) => markedRolledBack.push(id),
+      })
+      const mixedRes = checkpoints.rollbackCheckpoint(1, { force: true })
+      expect(mixedRes.success).toBe(false)
+      expect(mixedRes.restored).toEqual([createdPath])
+      expect(mixedRes.failed).toHaveLength(1)
+      expect(mixedRes.failed[0].path).toBe(skippedPath)
+      expect(fs.existsSync(createdPath)).toBe(false)
+      expect(markedRolledBack).toHaveLength(0)
+
+      // Case 2: preWrite-only partial failure must NOT fall through to success: true, restored: []
+      fs.writeFileSync(createdPath, 'created-again', 'utf-8')
+      checkpoints.setDb({
+        getAgentCheckpoint: () => ({
+          id: 2,
+          session_id: 10,
+          rolled_back_at: null,
+          snapshot: {
+            version: 2,
+            files: [],
+            preWrite: {
+              method: 'dir_incremental',
+              entries: {
+                [createdPath]: { path: createdPath, existed: false },
+                [skippedPath]: { path: skippedPath, existed: true, skippedReason: 'too_large', content: null },
+              },
+            },
+          },
+        }),
+        markAgentCheckpointRolledBack: (id) => markedRolledBack.push(id),
+      })
+      const preRes = checkpoints.rollbackCheckpoint(2, { force: true })
+      expect(preRes.success).toBe(false)
+      expect(preRes.restored).toEqual([createdPath])
+      expect(preRes.failed).toHaveLength(1)
+      expect(preRes.failed[0].path).toBe(skippedPath)
+      expect(fs.existsSync(createdPath)).toBe(false)
+      expect(markedRolledBack).toHaveLength(0)
+    } finally {
+      checkpoints.setDb(null)
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses to delete a replacement directory occupying a created-file path during mixed rollback', () => {
+    const checkpoints = require('../electron/llm/checkpoints')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-snap-dir-'))
+    const replacedPath = path.join(tmp, 'was-file-now-dir')
+    const keepFile = path.join(replacedPath, 'keep.txt')
+    const skippedPath = path.join(tmp, 'big.bin')
+    try {
+      fs.mkdirSync(replacedPath, { recursive: true })
+      fs.writeFileSync(keepFile, 'do-not-delete', 'utf-8')
+      fs.writeFileSync(skippedPath, 'big-content', 'utf-8')
+      checkpoints.setDb({
+        getAgentCheckpoint: () => ({
+          id: 3,
+          session_id: 10,
+          rolled_back_at: null,
+          snapshot: {
+            version: 2,
+            files: [
+              { path: replacedPath, existed: false, isDirectory: false, content: null },
+              { path: skippedPath, existed: true, isDirectory: false, content: null, skippedReason: 'too_large' },
+            ],
+            preWrite: null,
+          },
+        }),
+        markAgentCheckpointRolledBack: () => {},
+      })
+      const res = checkpoints.rollbackCheckpoint(3, { force: true })
+      expect(res.success).toBe(false)
+      expect(res.restored).toEqual([])
+      expect(res.failed.some((f) => f.path === replacedPath)).toBe(true)
+      expect(fs.existsSync(keepFile)).toBe(true)
+    } finally {
+      checkpoints.setDb(null)
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('ignores disjoint newer skipped_only checkpoints during conflict check but still blocks overlapping ones', () => {
+    const checkpoints = require('../electron/llm/checkpoints')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-snap-conflict-'))
+    const fileA = path.join(tmp, 'a.txt')
+    const fileB = path.join(tmp, 'b.txt')
+    let marked = 0
+    try {
+      fs.writeFileSync(fileA, 'after', 'utf-8')
+      const makeMockDb = (newerRows) => ({
+        prepare: () => ({ all: () => newerRows }),
+        getAgentCheckpoint: () => ({
+          id: 1,
+          session_id: 10,
+          affected_paths: [fileA],
+          rolled_back_at: null,
+          snapshot: {
+            version: 2,
+            files: [{ path: fileA, existed: true, isDirectory: false, content: 'before' }],
+            preWrite: null,
+          },
+        }),
+        markAgentCheckpointRolledBack: () => { marked++ },
+      })
+
+      // Disjoint skipped_only newer checkpoint should NOT block rollback
+      checkpoints.setDb(makeMockDb([
+        { id: 2, tool_name: 'edit_file', created_at: '2026-01-01', affected_paths: JSON.stringify([fileB]), skipped_only: 1 },
+      ]))
+      const disjointRes = checkpoints.rollbackCheckpoint(1)
+      expect(disjointRes.success).toBe(true)
+      expect(fs.readFileSync(fileA, 'utf-8')).toBe('before')
+      expect(marked).toBe(1)
+
+      // Overlapping skipped_only newer checkpoint MUST still conflict
+      fs.writeFileSync(fileA, 'after-2', 'utf-8')
+      checkpoints.setDb(makeMockDb([
+        { id: 3, tool_name: 'edit_file', created_at: '2026-01-01', affected_paths: JSON.stringify([fileA]), skipped_only: 1 },
+      ]))
+      const overlapRes = checkpoints.rollbackCheckpoint(1)
+      expect(overlapRes.success).toBe(false)
+      expect(overlapRes.conflict).toBe(true)
+      expect(overlapRes.newerIds).toEqual([3])
+    } finally {
+      checkpoints.setDb(null)
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })
+

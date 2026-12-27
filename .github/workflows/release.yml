@@ -25,6 +25,36 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master (2026-12-10)
+        with:
+          toolchain: stable
+
+      - name: Setup Go toolchain
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: services/aether-gateway/go.mod
+          cache: false
+
+      - name: Build native Rust engine (aether-core)
+        run: cargo build --release --locked --manifest-path native/aether-core/Cargo.toml
+
+      - name: Build Go gateway sidecar (aether-gateway)
+        working-directory: services/aether-gateway
+        run: go build -trimpath -ldflags="-s -w" -o aether-gateway.exe .
+
+      - name: Stage native binaries into app/resources/bin
+        run: |
+          New-Item -ItemType Directory -Force -Path app/resources/bin | Out-Null
+          Copy-Item -Force native/aether-core/target/release/aether-core.exe app/resources/bin/aether-core.exe
+          Copy-Item -Force services/aether-gateway/aether-gateway.exe app/resources/bin/aether-gateway.exe
+          foreach ($bin in @('app/resources/bin/aether-core.exe', 'app/resources/bin/aether-gateway.exe')) {
+            if (-not (Test-Path $bin) -or (Get-Item $bin).Length -eq 0) {
+              throw "Staged native binary missing or empty: $bin"
+            }
+          }
+          Get-ChildItem app/resources/bin | Select-Object Name, Length
+
       - name: Install dependencies
         working-directory: app
         run: npm ci
@@ -54,7 +84,7 @@ jobs:
       # Guard against a silent regression of the <=0.7.2 bug (one target's
       # artifact overwriting the other, latest.yml pointing at the portable
       # exe): fail the release BEFORE publishing if artifacts look wrong.
-      - name: Verify build artifacts (setup + portable + latest.yml)
+      - name: Verify build artifacts (setup + portable + latest.yml + native binaries)
         working-directory: app/release
         run: |
           $setup = Get-ChildItem -Filter 'aetherai-setup-*.exe' -ErrorAction SilentlyContinue
@@ -63,7 +93,15 @@ jobs:
           if (-not $portable) { throw 'portable exe missing from build output' }
           $yml = Get-Content latest.yml -Raw
           if ($yml -notmatch 'aetherai-setup-[\d.]+\.exe') { throw "latest.yml does not reference the NSIS setup exe (electron-updater would download the portable exe):`n$yml" }
+          $nativeBinDir = 'win-unpacked/resources/resources/bin'
+          foreach ($bin in @('aether-core.exe', 'aether-gateway.exe')) {
+            $binPath = Join-Path $nativeBinDir $bin
+            if (-not (Test-Path $binPath) -or (Get-Item $binPath).Length -eq 0) {
+              throw "Bundled native binary missing or empty: $binPath"
+            }
+          }
           echo 'Artifacts OK:'; Get-ChildItem -Filter *.exe | Select-Object -ExpandProperty Name
+          echo 'Bundled native binaries OK:'; Get-ChildItem $nativeBinDir | Select-Object Name, Length
 
       # Checksums give users a way to verify downloads without code signing
       # (see docs/smart-screen-faq.md). Generated AFTER the guard above so a

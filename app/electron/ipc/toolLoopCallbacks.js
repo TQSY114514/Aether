@@ -481,10 +481,18 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
       const prevKey = ctx.key
       ctx.key = ''
       ctx.budget -= 2
+      let processed = 0
+      const markerReserve = jsonLen(`…[+${args.length} truncated]`) + 2
       for (const item of args.slice(0, 40)) {
-        if (ctx.budget <= 14) { out.push('[truncated]'); break }
+        if (ctx.budget <= markerReserve) break
         ctx.budget -= 1
         out.push(redactArgs(item, depth + 1, ctx))
+        processed++
+      }
+      if (args.length > processed) {
+        const marker = `…[+${args.length - processed} truncated]`
+        ctx.budget -= jsonLen(marker) + 1
+        out.push(marker)
       }
       ctx.key = prevKey
       return out
@@ -517,17 +525,32 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     ctx.budget -= jsonLen(args)
     return args
   }
-  const shrinkNestedArgs = (v, maxStr = 256, maxArr = 5, depth = 0) => {
+  const TRUNC_MARKER_RE = /^…\[\+(\d+) truncated\]$/
+  const shrinkNestedArgs = (v, maxStr = 256, maxArr = 5, depth = 0, key = '') => {
     if (typeof v === 'string') {
       return v.length > maxStr ? v.slice(0, maxStr) + '\n…[truncated]' : v
     }
     if (depth > 4 || v == null || typeof v !== 'object') return v
     if (Array.isArray(v)) {
-      return v.slice(0, maxArr).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1))
+      let priorOmitted = 0
+      let rawItems = v
+      const last = v.length > 0 ? v[v.length - 1] : null
+      const markerMatch = typeof last === 'string' ? TRUNC_MARKER_RE.exec(last) : null
+      if (markerMatch) {
+        priorOmitted = Number(markerMatch[1]) || 0
+        rawItems = v.slice(0, -1)
+      }
+      const limit = key === 'write_paths' ? Math.max(maxArr, 25) : maxArr
+      const items = rawItems.slice(0, limit).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1, ''))
+      const totalOmitted = priorOmitted + Math.max(0, rawItems.length - limit)
+      if (totalOmitted > 0) {
+        items.push(`…[+${totalOmitted} truncated]`)
+      }
+      return items
     }
     const out = {}
     for (const [k, val] of Object.entries(v)) {
-      out[k] = shrinkNestedArgs(val, maxStr, maxArr, depth + 1)
+      out[k] = shrinkNestedArgs(val, maxStr, maxArr, depth + 1, k)
     }
     return out
   }
@@ -539,7 +562,7 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
         for (const k of Object.keys(compacted)) {
           if (jsonLen(compacted) <= MAX_ARGS_BUDGET) break
           if (PRIORITY_ARG_KEYS.includes(k)) continue
-          compacted[k] = shrinkNestedArgs(compacted[k], maxStr, 5, 0)
+          compacted[k] = shrinkNestedArgs(compacted[k], maxStr, 5, 0, k)
         }
       }
       const keys = Object.keys(compacted)

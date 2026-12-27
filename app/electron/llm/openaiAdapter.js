@@ -247,16 +247,13 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
             gen.usage = usage
             try { options?.onUsage?.(usage) } catch {}
           }
-          if (reasoning) {
-            try { onThinking?.(reasoning) } catch {}
+          const ext = delta ? thinkExtractor.process(delta) : { reasoning: '', content: '' }
+          const hasNativeInterleaved = Boolean(reasoning && ext.content && !ext.reasoning)
+          const combinedReasoning = (reasoning || '') + (ext.reasoning || '')
+          if (combinedReasoning) {
+            try { onThinking?.(combinedReasoning, hasNativeInterleaved ? { sameEventHasContent: true } : undefined) } catch {}
           }
-          if (delta) {
-            const ext = thinkExtractor.process(delta)
-            if (ext.reasoning) {
-              try { onThinking?.(ext.reasoning) } catch {}
-            }
-            if (ext.content) { yield ext.content }
-          }
+          if (ext.content) { yield ext.content }
         }
       }
       // Flush any trailing buffered line.
@@ -266,16 +263,13 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
           gen.usage = usage
           try { options?.onUsage?.(usage) } catch {}
         }
-        if (reasoning) {
-          try { onThinking?.(reasoning) } catch {}
+        const ext = delta ? thinkExtractor.process(delta) : { reasoning: '', content: '' }
+        const hasNativeInterleaved = Boolean(reasoning && ext.content && !ext.reasoning)
+        const combinedReasoning = (reasoning || '') + (ext.reasoning || '')
+        if (combinedReasoning) {
+          try { onThinking?.(combinedReasoning, hasNativeInterleaved ? { sameEventHasContent: true } : undefined) } catch {}
         }
-        if (delta) {
-          const ext = thinkExtractor.process(delta)
-          if (ext.reasoning) {
-            try { onThinking?.(ext.reasoning) } catch {}
-          }
-          if (ext.content) { yield ext.content }
-        }
+        if (ext.content) { yield ext.content }
       }
       const flushed = thinkExtractor.flush()
       if (flushed.reasoning) {
