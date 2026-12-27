@@ -486,6 +486,9 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
         ctx.budget -= 1
         out.push(redactArgs(item, depth + 1, ctx))
       }
+      if (args.length > 40) {
+        out.push(`…[+${args.length - 40} truncated]`)
+      }
       ctx.key = prevKey
       return out
     }
@@ -517,16 +520,26 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     ctx.budget -= jsonLen(args)
     return args
   }
+  const TRUNC_MARKER_RE = /^…\[\+(\d+) truncated\]$/
   const shrinkNestedArgs = (v, maxStr = 256, maxArr = 5, depth = 0, key = '') => {
     if (typeof v === 'string') {
       return v.length > maxStr ? v.slice(0, maxStr) + '\n…[truncated]' : v
     }
     if (depth > 4 || v == null || typeof v !== 'object') return v
     if (Array.isArray(v)) {
+      let priorOmitted = 0
+      let rawItems = v
+      const last = v.length > 0 ? v[v.length - 1] : null
+      const markerMatch = typeof last === 'string' ? TRUNC_MARKER_RE.exec(last) : null
+      if (markerMatch) {
+        priorOmitted = Number(markerMatch[1]) || 0
+        rawItems = v.slice(0, -1)
+      }
       const limit = key === 'write_paths' ? Math.max(maxArr, 25) : maxArr
-      const items = v.slice(0, limit).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1, ''))
-      if (v.length > limit) {
-        items.push(`…[+${v.length - limit} truncated]`)
+      const items = rawItems.slice(0, limit).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1, ''))
+      const totalOmitted = priorOmitted + Math.max(0, rawItems.length - limit)
+      if (totalOmitted > 0) {
+        items.push(`…[+${totalOmitted} truncated]`)
       }
       return items
     }

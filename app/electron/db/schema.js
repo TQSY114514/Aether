@@ -142,6 +142,7 @@ function createEmptyDatabase(dbPath) {
     args TEXT NOT NULL,
     affected_paths TEXT NOT NULL,
     snapshot TEXT NOT NULL,
+    skipped_only INTEGER NOT NULL DEFAULT 0,
     rolled_back_at DATETIME,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`);

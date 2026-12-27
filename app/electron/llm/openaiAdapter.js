@@ -248,10 +248,10 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
             try { options?.onUsage?.(usage) } catch {}
           }
           const ext = delta ? thinkExtractor.process(delta) : { reasoning: '', content: '' }
-          const hasChunkContent = Boolean(ext.content)
+          const hasNativeInterleaved = Boolean(reasoning && ext.content && !ext.reasoning)
           const combinedReasoning = (reasoning || '') + (ext.reasoning || '')
           if (combinedReasoning) {
-            try { onThinking?.(combinedReasoning, hasChunkContent ? { sameEventHasContent: true } : undefined) } catch {}
+            try { onThinking?.(combinedReasoning, hasNativeInterleaved ? { sameEventHasContent: true } : undefined) } catch {}
           }
           if (ext.content) { yield ext.content }
         }
@@ -264,10 +264,10 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
           try { options?.onUsage?.(usage) } catch {}
         }
         const ext = delta ? thinkExtractor.process(delta) : { reasoning: '', content: '' }
-        const hasChunkContent = Boolean(ext.content)
+        const hasNativeInterleaved = Boolean(reasoning && ext.content && !ext.reasoning)
         const combinedReasoning = (reasoning || '') + (ext.reasoning || '')
         if (combinedReasoning) {
-          try { onThinking?.(combinedReasoning, hasChunkContent ? { sameEventHasContent: true } : undefined) } catch {}
+          try { onThinking?.(combinedReasoning, hasNativeInterleaved ? { sameEventHasContent: true } : undefined) } catch {}
         }
         if (ext.content) { yield ext.content }
       }

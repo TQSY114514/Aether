@@ -692,11 +692,32 @@ function rollbackCheckpoint(id, opts = {}) {
 
   if (!opts.force && db.prepare && cp.session_id) {
     try {
-      const newer = db.prepare(`
-        SELECT id, tool_name, created_at FROM agent_checkpoint
+      const normPath = (p) => {
+        const resolved = path.resolve(String(p || ''))
+        return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+      }
+      const cpPaths = Array.isArray(cp.affected_paths)
+        ? cp.affected_paths.filter(Boolean).map(normPath)
+        : []
+      const cpPathSet = new Set(cpPaths)
+      const hasConflictWithSkipped = (row) => {
+        if (!row.skipped_only) return true
+        let otherPaths = []
+        try {
+          const parsed = typeof row.affected_paths === 'string' ? JSON.parse(row.affected_paths || '[]') : row.affected_paths
+          otherPaths = Array.isArray(parsed) ? parsed.filter(Boolean).map(normPath) : []
+        } catch {
+          return true
+        }
+        if (cpPathSet.size === 0 || otherPaths.length === 0) return true
+        return otherPaths.some((p) => cpPathSet.has(p))
+      }
+      const newerRows = db.prepare(`
+        SELECT id, tool_name, created_at, affected_paths, skipped_only FROM agent_checkpoint
         WHERE session_id = ? AND id > ? AND rolled_back_at IS NULL
       `).all(cp.session_id, id)
-      if (newer && newer.length > 0) {
+      const newer = (newerRows || []).filter(hasConflictWithSkipped)
+      if (newer.length > 0) {
         return {
           success: false,
           conflict: true,
@@ -734,8 +755,13 @@ function rollbackCheckpoint(id, opts = {}) {
       if (!f.existed && !f.error && !f.skippedReason) {
         try {
           if (fs.existsSync(f.path)) {
-            fs.rmSync(f.path, { force: true, recursive: true })
-            restored.push(f.path)
+            const st = fs.lstatSync(f.path)
+            if (st.isDirectory()) {
+              failed.push({ path: f.path, error: 'path is now a directory (refusing to delete)' })
+            } else {
+              fs.rmSync(f.path, { force: true })
+              restored.push(f.path)
+            }
           }
         } catch (e) {
           failed.push({ path: f.path, error: e.message })

@@ -483,7 +483,25 @@ function initDatabase() {
   addCol("message", "timeline_segments", "TEXT");
   addCol("message", "attachment", "TEXT");
   addCol("user_habit", "proposed", "INTEGER NOT NULL DEFAULT 0");
+  const hadSkippedOnlyCol = cols.agent_checkpoint.includes("skipped_only");
   addCol("agent_checkpoint", "rolled_back_at", "DATETIME");
+  addCol("agent_checkpoint", "skipped_only", "INTEGER NOT NULL DEFAULT 0");
+  if (!hadSkippedOnlyCol) {
+    try {
+      const legacyRows = db
+        .prepare("SELECT id, snapshot FROM agent_checkpoint WHERE rolled_back_at IS NULL AND snapshot LIKE '%skippedReason%'")
+        .all();
+      const upd = db.prepare("UPDATE agent_checkpoint SET skipped_only = ? WHERE id = ?");
+      for (const r of legacyRows) {
+        try {
+          const snap = JSON.parse(r.snapshot || "{}");
+          if (isCheckpointSnapshotSkippedOnly(snap)) {
+            upd.run(1, r.id);
+          }
+        } catch {}
+      }
+    } catch {}
+  }
   addCol("skill_patterns", "params_json", "TEXT");
   addCol("session", "trust_score", "INTEGER DEFAULT 50");
   addCol("session", "last_update", "DATETIME");
@@ -2349,6 +2367,20 @@ function deleteCheckpoint(id) {
   const cm = require("./llm/checkpointManager");
   cm.deleteOne(db, id);
 }
+function isCheckpointSnapshotSkippedOnly(snapshot) {
+  if (!snapshot || typeof snapshot !== "object") return false;
+  if (snapshot.preWrite && snapshot.preWrite.method === "git_stash_create") return false;
+  const files = Array.isArray(snapshot.files) ? snapshot.files : [];
+  let nonDirCount = 0;
+  for (const f of files) {
+    if (!f || f.isDirectory) continue;
+    nonDirCount++;
+    if (!(f.existed && f.skippedReason && f.content == null)) {
+      return false;
+    }
+  }
+  return nonDirCount > 0;
+}
 function addAgentCheckpoint({
   sessionId,
   messageId,
@@ -2357,9 +2389,10 @@ function addAgentCheckpoint({
   affectedPaths,
   snapshot,
 }) {
+  const skippedOnly = isCheckpointSnapshotSkippedOnly(snapshot) ? 1 : 0;
   const info = db
     .prepare(
-      "INSERT INTO agent_checkpoint (session_id, message_id, tool_name, args, affected_paths, snapshot) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO agent_checkpoint (session_id, message_id, tool_name, args, affected_paths, snapshot, skipped_only) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       sessionId,
@@ -2368,6 +2401,7 @@ function addAgentCheckpoint({
       JSON.stringify(args || {}),
       JSON.stringify(affectedPaths || []),
       JSON.stringify(snapshot || {}),
+      skippedOnly,
     );
   return { lastInsertRowid: Number(info.lastInsertRowid) };
 }
@@ -2412,31 +2446,11 @@ function listAgentCheckpoints(sessionId, messageId = null) {
   const params = messageId ? [sessionId, messageId] : [sessionId];
   const rows = db
     .prepare(
-      `SELECT id, session_id, message_id, tool_name, args, affected_paths, rolled_back_at, created_at,
-        CASE
-          WHEN json_valid(snapshot)
-            AND COALESCE(json_extract(snapshot, '$.preWrite.method'), '') != 'git_stash_create'
-            AND json_type(snapshot, '$.files') = 'array'
-            AND EXISTS (
-              SELECT 1 FROM json_each(snapshot, '$.files')
-              WHERE COALESCE(json_extract(value, '$.isDirectory'), 0) = 0
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM json_each(snapshot, '$.files')
-              WHERE COALESCE(json_extract(value, '$.isDirectory'), 0) = 0
-                AND NOT (
-                  COALESCE(json_extract(value, '$.existed'), 0) = 1
-                  AND json_extract(value, '$.skippedReason') IS NOT NULL
-                  AND json_extract(value, '$.content') IS NULL
-                )
-            )
-          THEN 1 ELSE 0
-        END AS skipped_only
-      FROM agent_checkpoint WHERE ${where} ORDER BY id DESC`,
+      `SELECT id, session_id, message_id, tool_name, args, affected_paths, skipped_only, rolled_back_at, created_at FROM agent_checkpoint WHERE ${where} ORDER BY id DESC`,
     )
     .all(...params);
   for (const row of rows) {
-    row.skipped_only = Boolean(row.skipped_only);
+    row.skipped_only = Boolean(row.skipped_only && !row.rolled_back_at);
     try {
       row.args = JSON.parse(row.args || "{}");
     } catch {
