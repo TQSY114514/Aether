@@ -111,11 +111,11 @@ Aether は、以下のオープンソースプロジェクト、開発ツール�
 - **[Claude Code](https://claude.ai/code) (Anthropic)** — カスケード型のプロジェクト指示探索、ライフサイクルフック、段階的な権限ラダー。
 - **[OpenAI Codex CLI](https://github.com/openai/codex)** — 証拠に基づく検証ループ、単一キーの承認ショートカット、チェックポイントの巻き戻し。
 - **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — Agent メッセージと通信層の分離、統合イベントストリーム、実行中のステアリング。
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — ハッシュアンカー編集、シンボル認識のコードインテリジェンス、マルチ Worktree のサブエージェント編成。
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — ハッシュアンカー編集、シンボル認識のコードインテリジェンス、ローカル単語/バイグラムのゴースト補完、マルチ Worktree のサブエージェント編成。
 - **[Aider](https://github.com/Aider-AI/aider)** — 耐障害性のある SEARCH/REPLACE パッチワークフローと Git ネイティブな編集。
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — コンテキスト圧縮の計画、破損したツール呼び出しの修復、機密を伏せるツール結果ミドルウェア。
-- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 反復バジェットと優雅な終了、SQLite + FTS5 の長期メモリ、ローカルでの Prompt Cache テレメトリ。
-- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — ゼロ依存の標準ライブラリ製 Go サイドカーゲートウェイと、サイドバー優先のコンパクトなデスクトップシェル。
+- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 反復バジェットと優雅な終了、SQLite + FTS5 の長期メモリ、ローカルでの Prompt Cache テレメトリ、履歴ゴースト補完と次プロンプト予測。
+- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — ゼロ依存の標準ライブラリ製 Go サイドカーゲートウェイ、滑らかなキャレット移動、単語単位のストリーミングフェード、低ジャンクでサイドバー優先のコンパクトなデスクトップシェル。
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — ローカルゲートウェイのループバックバインドと HTTP Host 検証、高密度なサイドバー構成。
 - **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Git Worktree で隔離するマルチモデルアリーナと思考パラメータの適応。
 
@@ -127,8 +127,8 @@ Aether は、以下のオープンソースプロジェクト、開発ツール�
 ### コアインフラストラクチャと UI エコシステム
 - **ランタイム・ビルド・多言語コア**：[Electron](https://www.electronjs.org) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (Joshua Wise) · [Ink v5](https://github.com/vadimdemedes/ink) (Vadim Demedes) · [React](https://react.dev) · [Zustand](https://github.com/pmndrs/zustand) (Poimandres) · [Tailwind CSS](https://tailwindcss.com) · [Vite](https://vite.dev) / [Rolldown](https://rolldown.rs) · [Rust](https://www.rust-lang.org) · [Go](https://go.dev) · [Python](https://www.python.org)（[uv](https://docs.astral.sh/uv/)）· [WebAssembly](https://webassembly.org)。
 - **テスト・検証基盤**：[Vitest](https://vitest.dev) · [Playwright](https://playwright.dev)。
-- **UI・エディタ・描画パイプライン**：[CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
-- **デザインエンジニアリング・モーション**：[Microsoft Fluent 2](https://fluent2.microsoft.design/layout) · [IBM Carbon](https://carbondesignsystem.com/building-blocks/foundations/spacing/overview)（`DESIGN.md` 4px グリッドと高密度デスクトップ設計）· [affectUI](https://github.com/flohoeller/affectui)（Trace Waterfall・Context Map・コンテナクエリ Agent UI パターン）· [Emil Kowalski](https://emilkowal.ski)（イージング曲線・起点認識ポップオーバー・押下マイクロインタラクション）· [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)（`docs/ui-design.md` の反 AI-Slop 設計指針）。
+- **UI・エディタ・描画パイプライン**：[CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [Motion](https://motion.dev) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
+- **デザインエンジニアリング・モーション**：[Microsoft Fluent 2](https://fluent2.microsoft.design/layout) · [IBM Carbon](https://carbondesignsystem.com/building-blocks/foundations/spacing/overview)（`DESIGN.md` 4px グリッドと高密度デスクトップ設計）· [affectUI](https://github.com/flohoeller/affectui)（Trace Waterfall・Context Map・コンテナクエリ Agent UI パターン）· [Emil Kowalski](https://emilkowal.ski)（イージング曲線・起点認識ポップオーバー・押下マイクロインタラクション）· [Impeccable](https://github.com/pbakaus/impeccable) · [LottieFiles Motion Design Skill](https://github.com/LottieFiles/motion-design-skill) · [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)（`docs/ui-design.md` の反 AI-Slop 設計指針）。
 - **コンポーネントとプロトコル設計**：[Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api)。
 
 ---
