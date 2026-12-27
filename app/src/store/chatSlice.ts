@@ -34,6 +34,7 @@ interface ChatUndoSnapshot {
   thinkingDurationsByMessage: Record<number, any>
   thinkingStartsByMessage: Record<number, any>
   thinkingActiveByMessage: Record<number, any>
+  timelineSegmentsByMessage: Record<number, any>
   statusLinesByMessage: Record<number, any>
   fileSummariesByMessage: Record<number, any>
 }
@@ -56,6 +57,7 @@ function pushUndo(sessionId: number, messages: Message[], clearRedo = true, extr
     thinkingDurationsByMessage: { ...(extra?.thinkingDurationsByMessage || {}) },
     thinkingStartsByMessage: { ...(extra?.thinkingStartsByMessage || {}) },
     thinkingActiveByMessage: { ...(extra?.thinkingActiveByMessage || {}) },
+    timelineSegmentsByMessage: { ...(extra?.timelineSegmentsByMessage || {}) },
     statusLinesByMessage: { ...(extra?.statusLinesByMessage || {}) },
     fileSummariesByMessage: { ...(extra?.fileSummariesByMessage || {}) },
   })
@@ -103,6 +105,7 @@ function sameMessageContent(a: Message, b: Message): boolean {
     a.error_message !== b.error_message ||
     a.thinking_content !== b.thinking_content ||
     a.thinking_duration_ms !== b.thinking_duration_ms ||
+    a.timeline_segments !== b.timeline_segments ||
     a.memory_hits !== b.memory_hits ||
     a.file_summary !== b.file_summary ||
     a.model_used !== b.model_used ||
@@ -209,6 +212,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
   thinkingDurationsByMessage: {},
   thinkingStartsByMessage: {},
   thinkingActiveByMessage: {},
+  timelineSegmentsByMessage: {},
   statusLinesByMessage: {},
   fileSummariesByMessage: {},
   memoryHitsByMessage: {},
@@ -561,6 +565,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       thinkingDurationsByMessage: omitDropped(s.thinkingDurationsByMessage),
       thinkingStartsByMessage: omitDropped(s.thinkingStartsByMessage),
       thinkingActiveByMessage: omitDropped(s.thinkingActiveByMessage),
+      timelineSegmentsByMessage: omitDropped(s.timelineSegmentsByMessage),
       statusLinesByMessage: omitDropped(s.statusLinesByMessage),
       planSnapshotsByMessage: omitDropped(s.planSnapshotsByMessage),
       subagentsByMessage: omitDropped(s.subagentsByMessage),
@@ -619,6 +624,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           thinkingDurationsByMessage: { ...get().thinkingDurationsByMessage },
           thinkingStartsByMessage: { ...get().thinkingStartsByMessage },
           thinkingActiveByMessage: { ...get().thinkingActiveByMessage },
+          timelineSegmentsByMessage: { ...get().timelineSegmentsByMessage },
           statusLinesByMessage: { ...get().statusLinesByMessage },
           fileSummariesByMessage: { ...get().fileSummariesByMessage },
         })
@@ -634,6 +640,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           thinkingDurationsByMessage: entry.thinkingDurationsByMessage || {},
           thinkingStartsByMessage: entry.thinkingStartsByMessage || {},
           thinkingActiveByMessage: entry.thinkingActiveByMessage || {},
+          timelineSegmentsByMessage: entry.timelineSegmentsByMessage || {},
           statusLinesByMessage: entry.statusLinesByMessage,
           fileSummariesByMessage: entry.fileSummariesByMessage || {},
         })
@@ -661,6 +668,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           thinkingDurationsByMessage: entry.thinkingDurationsByMessage || {},
           thinkingStartsByMessage: entry.thinkingStartsByMessage || {},
           thinkingActiveByMessage: entry.thinkingActiveByMessage || {},
+          timelineSegmentsByMessage: entry.timelineSegmentsByMessage || {},
           statusLinesByMessage: entry.statusLinesByMessage,
           fileSummariesByMessage: entry.fileSummariesByMessage || {},
         })

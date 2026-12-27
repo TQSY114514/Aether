@@ -923,7 +923,8 @@ Reply in this format:
     let msg
     let hasStreamedThinking = false
     try {
-      try { onThinkingStart?.() } catch {}
+      const roundMeta = { depth }
+      try { onThinkingStart?.(roundMeta) } catch {}
       msg = await completeChatMessage({
         provider: activeProvider,
         model: activeModel,
@@ -933,19 +934,19 @@ Reply in this format:
           ...opts,
           onThinkingDelta: (delta) => {
             if (delta) hasStreamedThinking = true
-            try { onThinkingDelta?.(delta) } catch {}
+            try { onThinkingDelta?.(delta, roundMeta) } catch {}
           },
           onStreamDelta: (delta) => {
-            try { onStreamDelta?.(delta) } catch {}
+            try { onStreamDelta?.(delta, roundMeta) } catch {}
           },
         },
       })
       // Only emit accumulated msg.reasoning as fallback when no streaming deltas were received
       // Must be emitted BEFORE onThinkingEnd so the renderer ordering is preserved
       if (msg?.reasoning && !hasStreamedThinking) {
-        try { onThinkingDelta?.(msg.reasoning) } catch {}
+        try { onThinkingDelta?.(msg.reasoning, roundMeta) } catch {}
       }
-      try { onThinkingEnd?.() } catch {}
+      try { onThinkingEnd?.(roundMeta) } catch {}
       // 实时 token 用量: 累计每次请求 usage 并上报(onUsage → TUI 状态栏显示)
       if (msg && msg.usage) {
         usageAccum.input += Number(msg.usage.prompt_tokens || msg.usage.input_tokens || 0)
@@ -959,7 +960,7 @@ Reply in this format:
         accountToolLoopUsage({ db, sessionId, provider: activeProvider, model: activeModel, usage: msg.usage, latencyMs: Date.now() - loopStart })
       }
     } catch (e) {
-      try { onThinkingEnd?.() } catch {}
+      try { onThinkingEnd?.({ depth }) } catch {}
       // 上下文超长：不在本层吞成字符串——带上完整 convo 快照抛给上层
       // 溢出自愈（chat-send runWithOverflowHeal）做 force 压缩后重试，
       // 已执行的工具历史得以保留（否则非幂等工具会被重复执行）。
@@ -1849,7 +1850,8 @@ Reply ONLY with JSON:
         convo.push({ role: 'system', content: summary })
         try {
           let hasStreamedPlanThinking = false
-          try { onThinkingStart?.() } catch {}
+          const finalMeta = { depth: budget.used }
+          try { onThinkingStart?.(finalMeta) } catch {}
           const finalMsg = await completeChatMessage({
             provider: activeProvider,
             model: activeModel,
@@ -1860,17 +1862,17 @@ Reply ONLY with JSON:
               ...options,
               onThinkingDelta: (delta) => {
                 if (delta) hasStreamedPlanThinking = true
-                try { onThinkingDelta?.(delta) } catch {}
+                try { onThinkingDelta?.(delta, finalMeta) } catch {}
               },
               onStreamDelta: (delta) => {
-                try { onStreamDelta?.(delta) } catch {}
+                try { onStreamDelta?.(delta, finalMeta) } catch {}
               },
             },
           })
           if (finalMsg?.reasoning && !hasStreamedPlanThinking) {
-            try { onThinkingDelta?.(finalMsg.reasoning) } catch {}
+            try { onThinkingDelta?.(finalMsg.reasoning, finalMeta) } catch {}
           }
-          try { onThinkingEnd?.() } catch {}
+          try { onThinkingEnd?.(finalMeta) } catch {}
           accountToolLoopUsage({ db, sessionId, provider: activeProvider, model: activeModel, usage: finalMsg && finalMsg.usage, status: 200 })
           if (db && db.clearSessionPlan) db.clearSessionPlan(sessionId)
           if (finalMsg?.content) {

@@ -15,6 +15,7 @@ const MIGRATIONS = [
   require('./005_deepwiki_kg_relations'),
   require('./006_project_multi_workspace'),
   require('./007_message_thinking_content'),
+  require('./008_message_timeline_segments'),
 ].sort((a, b) => a.version - b.version)
 
 /**

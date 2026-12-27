@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import migration007 from '../electron/migrations/007_message_thinking_content.js'
+import migration008 from '../electron/migrations/008_message_timeline_segments.js'
 import { createEmptyDatabase } from '../electron/db/schema.js'
 import { buildToolLoopCallbacks } from '../electron/ipc/toolLoopCallbacks.js'
 
@@ -118,5 +119,56 @@ describe('Feature 1: Thinking Content Persistence in SQLite', () => {
     expect(thinkingData.content).toBe('Thinking step 1... Step 2 completes.')
     expect(typeof thinkingData.durationMs).toBe('number')
     expect(thinkingData.durationMs).toBeGreaterThanOrEqual(0)
+  })
+
+  it('Migration 008 adds timeline_segments column and fresh schema includes it', () => {
+    const { db, dir } = makeTempDb()
+    db.exec('CREATE TABLE message (id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL)')
+    migration007.up(db)
+    expect(db.prepare('PRAGMA table_info(message)').all().map(c => c.name)).not.toContain('timeline_segments')
+    migration008.up(db)
+    expect(db.prepare('PRAGMA table_info(message)').all().map(c => c.name)).toContain('timeline_segments')
+    expect(() => migration008.down(db)).not.toThrow()
+    db.close()
+
+    const freshDb = createEmptyDatabase(join(dir, 'fresh-v8.db'))
+    expect(freshDb.prepare('PRAGMA table_info(message)').all().map(c => c.name)).toContain('timeline_segments')
+    freshDb.close()
+  })
+
+  it('toolLoopCallbacks records thinking, intermediate text, and tools in strict chronological order and compacts large results', () => {
+    const events = []
+    const callbacks = buildToolLoopCallbacks({
+      db: {},
+      send: (ch, payload) => events.push({ ch, payload }),
+      getWc: () => null,
+      sessionId: 10,
+      msgId: 42,
+    })
+
+    callbacks.onThinkingStart({ depth: 0 })
+    callbacks.onThinkingDelta('Round 0 thought', { depth: 0 })
+    callbacks.onThinkingEnd({ depth: 0 })
+    callbacks.onStreamDelta('Let me read a.ts', { depth: 0 })
+    callbacks.onPlanStep({ step: 0, depth: 0, assistantText: 'Let me read a.ts', kind: 'act' })
+    callbacks.onToolCall({ name: 'read_file', args: { path: 'a.ts' }, result: null, error: null, depth: 0 })
+    callbacks.onToolCall({ name: 'read_file', args: { path: 'a.ts' }, result: 'x'.repeat(6000), error: null, depth: 0, liveOutput: 'noise' })
+    callbacks.onThinkingStart({ depth: 1 })
+    callbacks.onThinkingDelta('Round 1 thought', { depth: 1 })
+    callbacks.onThinkingEnd({ depth: 1 })
+    callbacks.onToolCall({ name: 'edit_file', args: { path: 'a.ts' }, result: 'done', error: null, depth: 1 })
+
+    const segs = callbacks.getTimelineSegments()
+    expect(segs.map(s => s.kind)).toEqual(['thinking', 'text', 'tool', 'thinking', 'tool'])
+    expect(segs[0].text).toBe('Round 0 thought')
+    expect(segs[1].text).toBe('Let me read a.ts')
+    expect(segs[2].tool.name).toBe('read_file')
+    expect(segs[2].tool.result.length).toBeLessThan(4100)
+    expect(segs[2].tool.liveOutput).toBeUndefined()
+    expect(segs[3].text).toBe('Round 1 thought')
+    expect(segs[4].tool.name).toBe('edit_file')
+    expect(segs[0].seq < segs[1].seq && segs[1].seq < segs[2].seq && segs[2].seq < segs[3].seq && segs[3].seq < segs[4].seq).toBe(true)
+    expect(callbacks.getThinkingData().content).toBe('Round 0 thoughtRound 1 thought')
+    expect(events.some(e => e.ch === 'chat:thinking-start' && typeof e.payload.seq === 'number')).toBe(true)
   })
 })

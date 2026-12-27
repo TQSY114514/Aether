@@ -34,6 +34,9 @@ let _streamRaf = 0
 let _pendingDeltas: Record<number, string> = {}
 let _thinkingStreamRaf = 0
 let _pendingThinkingDeltas: Record<number, string> = {}
+let _pendingThinkingSegDeltas: Record<number, Array<{ seq?: number; depth?: number; delta: string }>> = {}
+let _streamRoundSeqBySession: Record<number, number> = {}
+let _localSeqByMessage: Record<number, number> = {}
 let _toolStreamRaf = 0
 let _pendingToolStreams: Record<number, { text: string; done: boolean }> = {}
 let _queueDrainTimer: ReturnType<typeof setTimeout> | null = null
@@ -53,17 +56,64 @@ let _turnSummaryListenerInstalled = false
 let _memorySavedListenerInstalled = false
 let _skillPatchedListenerInstalled = false
 
+function nextTimelineSeq(mid: number, explicitSeq?: number): number {
+  const prev = _localSeqByMessage[mid] || 0
+  if (typeof explicitSeq === 'number' && Number.isFinite(explicitSeq)) {
+    if (explicitSeq > prev) _localSeqByMessage[mid] = explicitSeq
+    return explicitSeq
+  }
+  const next = prev + 1
+  _localSeqByMessage[mid] = next
+  return next
+}
+
 function flushThinkingUpdates() {
   const deltas = _pendingThinkingDeltas
+  const segDeltas = _pendingThinkingSegDeltas
   _pendingThinkingDeltas = {}
-  if (Object.keys(deltas).length === 0) return
+  _pendingThinkingSegDeltas = {}
+  if (Object.keys(deltas).length === 0 && Object.keys(segDeltas).length === 0) return
   getStore().setState((s) => {
     const next = { ...s.thinkingBlocksByMessage }
     for (const [mid, delta] of Object.entries(deltas)) {
       const n = Number(mid)
       next[n] = (next[n] || "") + delta
     }
-    return { thinkingBlocksByMessage: next }
+    const nextSegs = { ...s.timelineSegmentsByMessage }
+    for (const [mid, items] of Object.entries(segDeltas)) {
+      const n = Number(mid)
+      const list = nextSegs[n] ? [...nextSegs[n]] : []
+      for (const item of items) {
+        if (!item.delta) continue
+        let idx = -1
+        if (typeof item.seq === 'number') {
+          idx = list.findIndex((seg) => seg.kind === 'thinking' && seg.seq === item.seq)
+        }
+        if (idx < 0) {
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].kind === 'thinking' && (list[i] as any).streaming) { idx = i; break }
+          }
+        }
+        if (idx >= 0) {
+          const prev = list[idx] as Extract<import('../components/chat/timelineHelpers').TimelineSegment, { kind: 'thinking' }>
+          list[idx] = { ...prev, text: prev.text + item.delta }
+        } else {
+          const seq = nextTimelineSeq(n, item.seq)
+          list.push({
+            kind: 'thinking',
+            seq,
+            depth: typeof item.depth === 'number' ? item.depth : 0,
+            text: item.delta,
+            startedAt: Date.now(),
+            durationMs: 0,
+            streaming: true,
+          })
+        }
+      }
+      list.sort((a, b) => a.seq - b.seq)
+      nextSegs[n] = list
+    }
+    return { thinkingBlocksByMessage: next, timelineSegmentsByMessage: nextSegs }
   })
 }
 
@@ -87,8 +137,12 @@ function flushStreamUpdates() {
 export function ensureChunkListener() {
   if (chunkListenerInstalled) return
   chunkListenerInstalled = true
-  window.electronAPI.chat.onChunk(({ messageId, delta, done, sessionId }) => {
+  window.electronAPI.chat.onChunk(({ messageId, delta, done, sessionId, seq }) => {
     if (!sessionId) return
+    if (!done && typeof seq === 'number' && Number.isFinite(seq) && _streamRoundSeqBySession[sessionId] == null) {
+      _streamRoundSeqBySession[sessionId] = seq
+      if (messageId != null) nextTimelineSeq(messageId, seq)
+    }
     const state = getStore().getState()
     const buf = state.streamingBySession[sessionId]
     if (!buf && !done) {
@@ -117,23 +171,37 @@ export function ensureChunkListener() {
       if (_toolStreamRaf) { cancelAnimationFrame(_toolStreamRaf); _toolStreamRaf = 0 }
       _pendingDeltas = {}
       _pendingThinkingDeltas = {}
+      _pendingThinkingSegDeltas = {}
       _pendingToolStreams = {}
+      delete _streamRoundSeqBySession[sessionId]
       const sid = sessionId
       const finishedMsgId = messageId || (buf && buf.messageId) || null
       if (finishedMsgId != null) {
+        delete _localSeqByMessage[finishedMsgId]
         getStore().setState((s) => {
           const startedAt = s.turnStartsBySession?.[sid]
           const hasThinkingActive = Boolean(s.thinkingActiveByMessage?.[finishedMsgId])
-          if (!hasThinkingActive && startedAt == null) return s
+          const existingSegs = s.timelineSegmentsByMessage?.[finishedMsgId]
+          const hasStreamingThinkSeg = Boolean(existingSegs?.some((seg) => seg.kind === 'thinking' && seg.streaming))
+          if (!hasThinkingActive && startedAt == null && !hasStreamingThinkSeg) return s
           const nextThinking = hasThinkingActive
             ? (() => { const n = { ...s.thinkingActiveByMessage }; delete n[finishedMsgId]; return n })()
             : s.thinkingActiveByMessage
           const nextDurations = startedAt != null && s.turnDurationsByMessage?.[finishedMsgId] == null
             ? { ...s.turnDurationsByMessage, [finishedMsgId]: Math.max(1, Date.now() - startedAt) }
             : s.turnDurationsByMessage
+          const nextSegs = hasStreamingThinkSeg && existingSegs
+            ? {
+                ...s.timelineSegmentsByMessage,
+                [finishedMsgId]: existingSegs.map((seg) =>
+                  seg.kind === 'thinking' && seg.streaming ? { ...seg, streaming: false } : seg
+                ),
+              }
+            : s.timelineSegmentsByMessage
           return {
             thinkingActiveByMessage: nextThinking,
             turnDurationsByMessage: nextDurations,
+            timelineSegmentsByMessage: nextSegs,
           }
         })
       }
@@ -241,23 +309,34 @@ export function ensureChunkListener() {
 export function ensureToolCallListener() {
   if (_toolCallListenerInstalled) return
   _toolCallListenerInstalled = true
-  window.electronAPI.chat.onToolCall(({ messageId, sessionId, tool }) => {
+  window.electronAPI.chat.onToolCall(({ messageId, sessionId, tool, seq }) => {
     // Attribute buffered stdout to the still-running call before this new entry
     // lands, otherwise a cancelled/failed tool's output can leak or be dropped.
     flushToolStreamUpdates()
+    flushThinkingUpdates()
+    if (_thinkingStreamRaf) { cancelAnimationFrame(_thinkingStreamRaf); _thinkingStreamRaf = 0 }
+    flushStreamUpdates()
+    if (_streamRaf) { cancelAnimationFrame(_streamRaf); _streamRaf = 0 }
     const entry = { name: tool.name, args: tool.args, result: tool.result, error: tool.error, failureKind: tool.failure_kind ?? null, recoveryHint: tool.recovery_hint ?? null, risk: tool.risk, latencyMs: tool.latencyMs ?? null, checkpointId: tool.checkpointId ?? null, diff: tool.diff ?? null, afterSnapshot: tool.after_snapshot ?? null, startedAt: tool.startedAt ?? null, depth: tool.depth ?? null }
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
       let nextTurnStarts = s.turnStartsBySession
+      let promotedText = ''
+      let promotedSeq: number | undefined
       if (sid) {
         if (!nextStreaming[sid]) {
           nextStreaming[sid] = { content: "", messageId }
           if (nextTurnStarts?.[sid] == null) {
             nextTurnStarts = { ...nextTurnStarts, [sid]: Date.now() }
           }
-        } else if (messageId && nextStreaming[sid].messageId !== messageId) {
-          nextStreaming[sid] = { ...nextStreaming[sid], messageId }
+        } else {
+          if (nextStreaming[sid].content) {
+            promotedText = nextStreaming[sid].content
+            promotedSeq = _streamRoundSeqBySession[sid]
+            delete _streamRoundSeqBySession[sid]
+          }
+          nextStreaming[sid] = { ...nextStreaming[sid], content: "", ...(messageId ? { messageId } : {}) }
         }
       }
       const existing = s.toolCallsByMessage[messageId] || []
@@ -266,10 +345,35 @@ export function ensureToolCallListener() {
       if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null) {
         nextCalls = [...existing.slice(0, -1), entry]
       }
+      const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
+      const toolDepth = typeof entry.depth === 'number' ? entry.depth : 0
+      if (promotedText.trim()) {
+        const dup = segList.some((seg) => seg.kind === 'text' && seg.text.trim() === promotedText.trim() && seg.depth === toolDepth)
+        if (!dup) {
+          const textSeq = promotedSeq != null ? promotedSeq : nextTimelineSeq(messageId, typeof seq === 'number' ? seq - 0.5 : undefined)
+          segList.push({ kind: 'text', seq: textSeq, depth: toolDepth, text: promotedText, step: toolDepth, stepKind: 'act' })
+        }
+      }
+      const toolForTimeline = { ...entry, depth: toolDepth }
+      let updatedTool = false
+      for (let i = segList.length - 1; i >= 0; i--) {
+        const seg = segList[i]
+        if (seg.kind === 'tool' && seg.tool.name === entry.name && seg.tool.result == null && seg.tool.error == null) {
+          segList[i] = { ...seg, tool: toolForTimeline }
+          updatedTool = true
+          break
+        }
+      }
+      if (!updatedTool) {
+        const toolSeq = nextTimelineSeq(messageId, seq)
+        segList.push({ kind: 'tool', seq: toolSeq, depth: toolDepth, tool: toolForTimeline })
+      }
+      segList.sort((a, b) => a.seq - b.seq)
       return {
         streamingBySession: nextStreaming,
         turnStartsBySession: nextTurnStarts,
         toolCallsByMessage: { ...s.toolCallsByMessage, [messageId]: nextCalls },
+        timelineSegmentsByMessage: { ...s.timelineSegmentsByMessage, [messageId]: segList },
       }
     })
   })
@@ -290,16 +394,30 @@ export function ensureArenaListener() {
 export function ensurePlanStepListener() {
   if (_planStepListenerInstalled) return
   _planStepListenerInstalled = true
-  window.electronAPI.chat.onPlanStep?.(({ messageId, sessionId, step }) => {
+  window.electronAPI.chat.onPlanStep?.(({ messageId, sessionId, step, seq }) => {
     if (!messageId) return
+    const isObserve = step.kind === 'observe'
+    if (!isObserve) {
+      flushStreamUpdates()
+      if (_streamRaf) { cancelAnimationFrame(_streamRaf); _streamRaf = 0 }
+    }
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
       let nextTurnStarts = s.turnStartsBySession
-      if (sid && !nextStreaming[sid]) {
-        nextStreaming[sid] = { content: "", messageId }
-        if (nextTurnStarts?.[sid] == null) {
-          nextTurnStarts = { ...nextTurnStarts, [sid]: Date.now() }
+      let streamSeq: number | undefined
+      if (sid) {
+        if (!nextStreaming[sid]) {
+          nextStreaming[sid] = { content: "", messageId }
+          if (nextTurnStarts?.[sid] == null) {
+            nextTurnStarts = { ...nextTurnStarts, [sid]: Date.now() }
+          }
+        } else if (!isObserve) {
+          streamSeq = _streamRoundSeqBySession[sid]
+          delete _streamRoundSeqBySession[sid]
+          if (nextStreaming[sid].content) {
+            nextStreaming[sid] = { ...nextStreaming[sid], content: "" }
+          }
         }
       }
       const existing = s.planStepsByMessage[messageId] || []
@@ -310,10 +428,25 @@ export function ensurePlanStepListener() {
         nextSteps = [...existing]
         nextSteps[idx] = entry
       }
+      const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
+      if (step.assistantText && step.assistantText.trim()) {
+        const segIdx = segList.findIndex(
+          (seg) => seg.kind === 'text' && seg.depth === step.depth && seg.step === step.step && seg.stepKind === step.kind
+        )
+        const textSeq = nextTimelineSeq(messageId, typeof seq === 'number' ? seq : streamSeq)
+        const textSeg = { kind: 'text' as const, seq: textSeq, depth: step.depth, text: step.assistantText, step: step.step, stepKind: step.kind }
+        if (segIdx >= 0) {
+          segList[segIdx] = { ...textSeg, seq: segList[segIdx].seq }
+        } else {
+          segList.push(textSeg)
+        }
+        segList.sort((a, b) => a.seq - b.seq)
+      }
       return {
         streamingBySession: nextStreaming,
         turnStartsBySession: nextTurnStarts,
         planStepsByMessage: { ...s.planStepsByMessage, [messageId]: nextSteps },
+        timelineSegmentsByMessage: { ...s.timelineSegmentsByMessage, [messageId]: segList },
       }
     })
   })
@@ -488,9 +621,16 @@ export function ensureThinkingListener() {
   if (_thinkingListenerInstalled) return
   _thinkingListenerInstalled = true
 
-  window.electronAPI.chat.onThinkingStart?.(({ messageId, sessionId, startedAt }) => {
+  window.electronAPI.chat.onThinkingStart?.(({ messageId, sessionId, startedAt, depth, seq }) => {
     if (!messageId) return
+    flushThinkingUpdates()
+    if (_thinkingStreamRaf) {
+      cancelAnimationFrame(_thinkingStreamRaf)
+      _thinkingStreamRaf = 0
+    }
     const now = startedAt || Date.now()
+    const segSeq = nextTimelineSeq(messageId, seq)
+    const segDepth = typeof depth === 'number' ? depth : 0
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
@@ -505,6 +645,19 @@ export function ensureThinkingListener() {
           nextStreaming[sid] = { ...nextStreaming[sid], messageId }
         }
       }
+      const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
+      if (!segList.some((seg) => seg.kind === 'thinking' && seg.seq === segSeq)) {
+        segList.push({
+          kind: 'thinking',
+          seq: segSeq,
+          depth: segDepth,
+          text: '',
+          startedAt: now,
+          durationMs: 0,
+          streaming: true,
+        })
+        segList.sort((a, b) => a.seq - b.seq)
+      }
       return {
         streamingBySession: nextStreaming,
         turnStartsBySession: nextTurnStarts,
@@ -516,13 +669,19 @@ export function ensureThinkingListener() {
           ...s.thinkingActiveByMessage,
           [messageId]: true,
         },
+        timelineSegmentsByMessage: {
+          ...s.timelineSegmentsByMessage,
+          [messageId]: segList,
+        },
       }
     })
   })
 
-  window.electronAPI.chat.onThinkingChunk?.(({ messageId, sessionId, delta }) => {
+  window.electronAPI.chat.onThinkingChunk?.(({ messageId, sessionId, delta, depth, seq }) => {
     if (!messageId || !delta) return
     _pendingThinkingDeltas[messageId] = (_pendingThinkingDeltas[messageId] || "") + delta
+    if (!_pendingThinkingSegDeltas[messageId]) _pendingThinkingSegDeltas[messageId] = []
+    _pendingThinkingSegDeltas[messageId].push({ seq, depth, delta })
     const sid = sessionId || getStore().getState().currentSessionId
     if (sid) {
       const st = getStore().getState()
@@ -544,7 +703,7 @@ export function ensureThinkingListener() {
     }
   })
 
-  window.electronAPI.chat.onThinkingEnd?.(({ messageId, durationMs }) => {
+  window.electronAPI.chat.onThinkingEnd?.(({ messageId, durationMs, seq }) => {
     if (!messageId) return
     flushThinkingUpdates()
     if (_thinkingStreamRaf) {
@@ -553,9 +712,30 @@ export function ensureThinkingListener() {
     }
     getStore().setState((s) => {
       const start = s.thinkingStartsByMessage[messageId]
-      const durationSec = durationMs != null && durationMs > 0
-        ? durationMs / 1000
-        : (start ? (Date.now() - start) / 1000 : 0)
+      const computedMs = durationMs != null && durationMs > 0
+        ? durationMs
+        : (start ? Math.max(0, Date.now() - start) : 0)
+      const durationSec = computedMs / 1000
+      const segList = s.timelineSegmentsByMessage?.[messageId]
+      let nextSegs = s.timelineSegmentsByMessage
+      if (segList && segList.length > 0) {
+        let matchedIdx = typeof seq === 'number'
+          ? segList.findIndex((seg) => seg.kind === 'thinking' && seg.seq === seq)
+          : -1
+        if (matchedIdx < 0) {
+          for (let i = segList.length - 1; i >= 0; i--) {
+            const seg = segList[i]
+            if (seg.kind === 'thinking' && seg.streaming) { matchedIdx = i; break }
+          }
+        }
+        if (matchedIdx >= 0) {
+          const target = segList[matchedIdx] as Extract<import('../components/chat/timelineHelpers').TimelineSegment, { kind: 'thinking' }>
+          const updated = target.text
+            ? segList.map((seg, i) => (i === matchedIdx ? { ...target, streaming: false, durationMs: computedMs || target.durationMs } : seg))
+            : segList.filter((_, i) => i !== matchedIdx)
+          nextSegs = { ...s.timelineSegmentsByMessage, [messageId]: updated }
+        }
+      }
       return {
         thinkingDurationsByMessage: {
           ...s.thinkingDurationsByMessage,
@@ -565,6 +745,7 @@ export function ensureThinkingListener() {
           ...s.thinkingActiveByMessage,
           [messageId]: false,
         },
+        timelineSegmentsByMessage: nextSegs,
       }
     })
   })

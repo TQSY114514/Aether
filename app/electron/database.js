@@ -480,6 +480,7 @@ function initDatabase() {
   addCol("message", "file_summary", "TEXT");
   addCol("message", "thinking_content", "TEXT");
   addCol("message", "thinking_duration_ms", "INTEGER");
+  addCol("message", "timeline_segments", "TEXT");
   addCol("message", "attachment", "TEXT");
   addCol("user_habit", "proposed", "INTEGER NOT NULL DEFAULT 0");
   addCol("agent_checkpoint", "rolled_back_at", "DATETIME");
@@ -1112,8 +1113,8 @@ function forkSession(parentSessionId, title, messageIdCutoff = null) {
         INSERT INTO message (
           session_id, role, content, model_used, provider_used,
           token_count, latency_ms, status, error_message, arena_model, created_at,
-          thinking_content, thinking_duration_ms, file_summary, attachment
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          thinking_content, thinking_duration_ms, timeline_segments, file_summary, attachment
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `);
       const insertFts = db.prepare(
         'INSERT INTO messages_fts (content, session_id, message_id) VALUES (?, ?, ?)'
@@ -1133,6 +1134,7 @@ function forkSession(parentSessionId, title, messageIdCutoff = null) {
           m.created_at || localNow(),
           m.thinking_content || null,
           m.thinking_duration_ms != null ? m.thinking_duration_ms : null,
+          m.timeline_segments || null,
           m.file_summary || null,
           m.attachment || null
         );
@@ -1407,12 +1409,13 @@ function addMessage({
   file_summary = null,
   thinking_content = null,
   thinking_duration_ms = null,
+  timeline_segments = null,
   memory_hits = null,
   attachment = null,
 }) {
   const info = db
     .prepare(
-      "INSERT INTO message (session_id, role, content, model_used, provider_used, token_count, latency_ms, status, error_message, arena_model, file_summary, thinking_content, thinking_duration_ms, memory_hits, attachment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO message (session_id, role, content, model_used, provider_used, token_count, latency_ms, status, error_message, arena_model, file_summary, thinking_content, thinking_duration_ms, timeline_segments, memory_hits, attachment) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       session_id,
@@ -1428,6 +1431,7 @@ function addMessage({
       file_summary,
       thinking_content,
       thinking_duration_ms,
+      timeline_segments,
       memory_hits,
       attachment,
     );

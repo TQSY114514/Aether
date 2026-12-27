@@ -7,8 +7,8 @@ import { renderMarkdown, sanitizeHtml, getHighlightVersion, subscribeHighlightRe
 import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import { stripMarkdownToPlainText, parseInlineTextAttachments } from '@/utils/exportMarkdown'
 import { t } from '@/utils/i18n'
-import ThinkingBlock from './ThinkingBlock'
 import AgentTimeline from './AgentTimeline'
+import { parseTimelineSegments } from './timelineHelpers'
 import FileSummaryDeck from './FileSummaryDeck'
 import SubagentDeck from './SubagentDeck'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
@@ -124,6 +124,11 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
   const thinkingBlocks = useStore(s => s.thinkingBlocksByMessage[message.id]) || message.thinking_content
   const thinkingDuration = useStore(s => s.thinkingDurationsByMessage[message.id]) ?? (message.thinking_duration_ms != null ? message.thinking_duration_ms / 1000 : undefined)
   const thinkingStartedAt = useStore(s => s.thinkingStartsByMessage[message.id])
+  const storeTimelineSegments = useStore(s => s.timelineSegmentsByMessage[message.id])
+  const timelineSegments = useMemo(() => {
+    if (storeTimelineSegments && storeTimelineSegments.length > 0) return storeTimelineSegments
+    return message.timeline_segments ? parseTimelineSegments(message.timeline_segments) : undefined
+  }, [storeTimelineSegments, message.timeline_segments])
   const fileSummary = useStore(s => s.fileSummariesByMessage[message.id])
 
   const regenerate = useStore(s => s.regenerate)
@@ -270,10 +275,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
     return <div className="mc" dangerouslySetInnerHTML={{ __html: highlighted }} />
   }, [searchHighlight, isUser, hlRe])
 
-  const renderedContent = useMemo(() => {
-    return renderContent(userDisplayText)
-  }, [renderContent, userDisplayText, hlVersion])
-
+  const renderedContent = useMemo(() => renderContent(userDisplayText), [renderContent, userDisplayText, hlVersion])
 
   return (
     <div id={`msg-${message.id}`} className={`w-full flex flex-col message-enter group py-3 ${active ? 'msg-anchor-flash' : ''}`}>
@@ -504,19 +506,17 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
             onKeyDown={(e) => handleMarkdownContainerKeyDown(e, assistantBodyRef.current, openLightbox, imageList)}
             className="w-full text-[13.5px] leading-[1.7] tracking-[-0.005em] break-words relative"
           >
-            {(thinkingBlocks || (toolCalls && toolCalls.length > 0) || (planSteps && planSteps.length > 0) || Boolean(todos && todos.length > 0) || Boolean(statusLines && statusLines.length > 0)) && (
+            {(thinkingBlocks || (timelineSegments && timelineSegments.length > 0) || (toolCalls && toolCalls.length > 0) || (planSteps && planSteps.length > 0) || Boolean(todos && todos.length > 0) || Boolean(statusLines && statusLines.length > 0)) && (
               <AgentTimeline
                 messageId={message.id} sessionId={message.session_id}
-                thinkingText={thinkingBlocks || undefined}
-                thinkingStreaming={isThinkingStreaming}
-                thinkingDuration={thinkingDuration}
-                thinkingStartedAt={thinkingStartedAt}
+                thinkingText={thinkingBlocks || undefined} thinkingStreaming={isThinkingStreaming}
+                thinkingDuration={thinkingDuration} thinkingStartedAt={thinkingStartedAt}
                 toolCalls={toolCalls && toolCalls.length > 0 ? toolCalls : undefined}
                 planSteps={planSteps || undefined}
+                timelineSegments={timelineSegments && timelineSegments.length > 0 ? timelineSegments : undefined}
                 todos={todos && todos.length > 0 ? todos : undefined}
                 statusLines={statusLines && statusLines.length > 0 ? statusLines : undefined}
-                latencyMs={message.latency_ms ?? undefined}
-                streaming={isStreaming}
+                latencyMs={message.latency_ms ?? undefined} streaming={isStreaming}
               />
             )}
             {subagents && subagents.length > 0 && (

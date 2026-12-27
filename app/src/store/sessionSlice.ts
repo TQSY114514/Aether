@@ -4,6 +4,7 @@ import type { AppState } from "./types"
 import log from "@/utils/logger"
 import { t } from "@/utils/i18n"
 import { clearSessionSubagents, restoreSessionSubagents, snapshotSessionSubagents } from "./listeners"
+import { parseTimelineSegments, type TimelineSegment } from "@/components/chat/timelineHelpers"
 
 let _navigating = false
 let _isForking = false
@@ -161,6 +162,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
     if (seq !== _selectSeq) return
     const thinkingBlocks: Record<number, string> = {}
     const thinkingDurations: Record<number, number> = {}
+    const timelineSegments: Record<number, TimelineSegment[]> = {}
     const loadedMemoryHits: Record<number, any> = {}
     for (const m of msgs) {
       if (m.thinking_content) {
@@ -168,6 +170,10 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       }
       if (m.thinking_duration_ms != null) {
         thinkingDurations[m.id] = m.thinking_duration_ms / 1000
+      }
+      if (m.timeline_segments) {
+        const parsedSegs = parseTimelineSegments(m.timeline_segments)
+        if (parsedSegs.length > 0) timelineSegments[m.id] = parsedSegs
       }
       if (m.memory_hits) {
         try {
@@ -192,9 +198,11 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
       )
       const boundedThinkingBlocks: Record<number, string> = { ...thinkingBlocks }
       const boundedThinkingDurations: Record<number, number> = { ...thinkingDurations }
+      const boundedTimelineSegments: Record<number, TimelineSegment[]> = { ...timelineSegments }
       for (const mid of activeStreamingMsgIds) {
         if (s.thinkingBlocksByMessage[mid]) boundedThinkingBlocks[mid] = s.thinkingBlocksByMessage[mid]
         if (s.thinkingDurationsByMessage[mid] != null) boundedThinkingDurations[mid] = s.thinkingDurationsByMessage[mid]
+        if (s.timelineSegmentsByMessage?.[mid]?.length) boundedTimelineSegments[mid] = s.timelineSegmentsByMessage[mid]
       }
       const nextStatus = s.sessionStatusById[id]
         ? (() => { const copy = { ...s.sessionStatusById }; delete copy[id]; return copy })()
@@ -214,6 +222,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         sessionStatusById: nextStatus,
         thinkingBlocksByMessage: boundedThinkingBlocks,
         thinkingDurationsByMessage: boundedThinkingDurations,
+        timelineSegmentsByMessage: boundedTimelineSegments,
         memoryHitsByMessage: { ...s.memoryHitsByMessage, ...loadedMemoryHits },
       }
     })
@@ -309,6 +318,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         todosByMessage: cleanMap(s.todosByMessage),
         subagentsByMessage: currentSessionId === id ? {} : cleanMap(s.subagentsByMessage),
         thinkingBlocksByMessage: cleanMap(s.thinkingBlocksByMessage),
+        timelineSegmentsByMessage: cleanMap(s.timelineSegmentsByMessage || {}),
         statusLinesByMessage: cleanMap(s.statusLinesByMessage),
         fileSummariesByMessage: cleanMap(s.fileSummariesByMessage || {}),
         turnDurationsByMessage: cleanMap(s.turnDurationsByMessage || {}),
