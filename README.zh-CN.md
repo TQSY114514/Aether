@@ -243,6 +243,7 @@ Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以�
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — 上下文压缩规划、工具调用异常修复与工具结果脱敏。
 - **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算与优雅收尾、SQLite + FTS5 长期记忆、本地 Prompt Cache 遥测，以及历史灰字补全与下一步提示词预测。
 - **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — 零依赖标准库 Go 侧车网关、平滑滑动光标、词级流式渐显与低掉帧的侧栏优先桌面布局。
+- **[springy-cursor](https://github.com/TQSY114514/springy-cursor)**（基于 Neovide-Cursor，MIT）— 输入框 HiDPI Canvas 光标所采用的四顶点解析临界阻尼弹簧物理。
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — 本地网关回环绑定与 HTTP Host 头校验，以及高密度侧边栏布局。
 - **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Git Worktree 隔离的多模型竞技场与思考参数自适应。
 

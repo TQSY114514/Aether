@@ -1033,10 +1033,7 @@ pre.code-block.mc-copy-sweep::after {
   pointer-events: none;
 }
 
-/* Alma-inspired smooth gliding caret overlay for CodeMirrorComposer */
-.cm-smooth-caret-active .cm-scroller {
-  position: relative;
-}
+/* Neovide/springy-cursor 4-corner analytical spring caret canvas for CodeMirrorComposer */
 .cm-smooth-caret-active .cm-content {
   caret-color: transparent !important;
 }
@@ -1044,58 +1041,34 @@ pre.code-block.mc-copy-sweep::after {
 .cm-smooth-caret-active .cm-dropCursor {
   opacity: 0 !important;
 }
-.cm-smooth-caret-layer {
+.cm-smooth-caret-canvas {
   position: absolute;
   inset: 0;
+  width: 100%;
+  height: 100%;
   pointer-events: none;
-  overflow: visible;
   z-index: 4;
-}
-.cm-smooth-caret-bar {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 2.25px;
-  border-radius: 1.5px;
-  background: var(--accent);
-  will-change: transform, opacity;
 }
 @keyframes aetherCaretBreath {
   0%, 40% { opacity: 1; }
   50%, 90% { opacity: 0.28; }
   100% { opacity: 1; }
 }
-.cm-smooth-caret-bar[data-state="active"],
-.cm-smooth-caret-bar[data-state="rest"] {
+.cm-smooth-caret-canvas[data-state="active"],
+.cm-smooth-caret-canvas[data-state="rest"] {
   opacity: 1;
 }
-.cm-smooth-caret-bar[data-state="breathing"] {
+.cm-smooth-caret-canvas[data-state="breathing"] {
   /* Standard 1.2s caret blink cycle with shared ease-in-out curve */
   animation: aetherCaretBreath 1200ms var(--ease-in-out) infinite;
 }
-[data-window-blurred="true"] .cm-smooth-caret-bar {
+[data-window-blurred="true"] .cm-smooth-caret-canvas {
   animation-play-state: paused;
-}
-.cm-smooth-caret-trail {
-  position: absolute;
-  top: 0;
-  left: 0;
-  border-radius: 1px;
-  pointer-events: none;
-  will-change: transform, opacity;
-}
-.cm-smooth-caret-trail[data-dir="right"] {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, transparent));
-}
-.cm-smooth-caret-trail[data-dir="left"] {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 70%, transparent), transparent);
 }
 
 /* Windows High Contrast / forced-colors: restore native OS caret */
 @media (forced-colors: active) {
-  .cm-smooth-caret-layer,
-  .cm-smooth-caret-bar,
-  .cm-smooth-caret-trail {
+  .cm-smooth-caret-canvas {
     display: none !important;
   }
   .cm-smooth-caret-active .cm-content {
@@ -1136,9 +1109,7 @@ pre.code-block.mc-copy-sweep::after {
     mask-image: none !important;
     animation: none !important;
   }
-  .cm-smooth-caret-layer,
-  .cm-smooth-caret-bar,
-  .cm-smooth-caret-trail {
+  .cm-smooth-caret-canvas {
     display: none !important;
     animation: none !important;
   }

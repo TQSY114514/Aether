@@ -243,6 +243,7 @@ Aether stands on the shoulders of these open-source projects, developer tools, a
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — Context compaction planning, malformed tool-call repair, and secret-redacting tool results.
 - **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — Iteration budgets with graceful wrap-up, SQLite + FTS5 long-term memory, local prompt-cache telemetry, and history ghost text with next-prompt prediction.
 - **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — A zero-dependency stdlib Go sidecar gateway, smooth gliding caret, word-level streaming fade, and a low-jank, sidebar-first desktop shell.
+- **[springy-cursor](https://github.com/TQSY114514/springy-cursor)** (based on Neovide-Cursor, MIT) — 4-corner analytical critically-damped spring physics for the composer's HiDPI canvas caret.
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — Loopback binding and HTTP Host header validation for local gateways, plus a dense sidebar layout.
 - **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Multi-model arena runs isolated in Git worktrees and adaptive thinking parameters.
 

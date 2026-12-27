@@ -116,6 +116,7 @@ Aether は、以下のオープンソースプロジェクト、開発ツール�
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — コンテキスト圧縮の計画、破損したツール呼び出しの修復、機密を伏せるツール結果ミドルウェア。
 - **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 反復バジェットと優雅な終了、SQLite + FTS5 の長期メモリ、ローカルでの Prompt Cache テレメトリ、履歴ゴースト補完と次プロンプト予測。
 - **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — ゼロ依存の標準ライブラリ製 Go サイドカーゲートウェイ、滑らかなキャレット移動、単語単位のストリーミングフェード、低ジャンクでサイドバー優先のコンパクトなデスクトップシェル。
+- **[springy-cursor](https://github.com/TQSY114514/springy-cursor)**（Neovide-Cursor ベース、MIT）— コンポーザーの HiDPI Canvas キャレットに採用した 4 頂点解析臨界減衰スプリング物理。
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — ローカルゲートウェイのループバックバインドと HTTP Host 検証、高密度なサイドバー構成。
 - **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Git Worktree で隔離するマルチモデルアリーナと思考パラメータの適応。
 
