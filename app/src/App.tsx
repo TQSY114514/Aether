@@ -298,6 +298,8 @@ export default function App() {
   const hasPendingPermission = useStore((s) => s.permissionRequests.some((r) => r.sessionId == null || r.sessionId === s.currentSessionId))
   const stageRecessed = Boolean(btwOpen || checkpointsOpen || handoffOpen || hasPendingPermission)
   const mt = useMotionTransitions()
+  const hasMountedRef = useRef(false)
+  useEffect(() => { hasMountedRef.current = true }, [])
 
   useEffect(() => {
     const syncBlur = () => {
@@ -342,7 +344,7 @@ export default function App() {
           <main className="flex-1 flex flex-col min-w-0 relative">
             <m.div
               key={currentView === 'workspace' ? 'chat' : currentView}
-              initial={{ opacity: 0.001, y: 4 }}
+              initial={hasMountedRef.current && !mt.reduced ? { opacity: 0.001, y: 4 } : false}
               animate={{ opacity: 1, y: 0, transition: mt.snappy }}
               className="flex-1 flex flex-col min-h-0"
             >
