@@ -237,8 +237,8 @@ jobs:
   # ────────────────────────── 汇总 gate ──────────────────────────
   # 分支保护只需认这一个检查：success/skipped 都算过，failure 与 cancelled 均失败。
   # detect 也在 needs 中：gitleaks 失败会使 detect 失败并让下游 lane 全部 skipped，
-  # 不纳入则 skipped 会被当作通过。供应链审计（npm-audit / osv-scan）在独立 workflow，
-  # 需在分支保护中单独列为 required。
+  # 不纳入则 skipped 会被当作通过。供应链审计（npm-audit / osv-scan）在独立 workflow 且带 paths
+  # 过滤，仅依赖变更时才跑——不能设为 required（否则无关 PR 会永久等待），失败时红叉可见即可。
   all-checks-pass:
     needs: [detect, typecheck-ipc, tests, build, smoke]
     if: always()
