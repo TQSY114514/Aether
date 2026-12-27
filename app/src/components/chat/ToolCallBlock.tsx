@@ -362,7 +362,7 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
         className="disclosure-grid"
         data-open={open ? 'true' : 'false'}
         aria-hidden={!open}
-        inert={!open}
+        inert={!open || undefined}
       >
         <div className="overflow-hidden">
           <div className="px-2.5 pb-2 pt-1 border-t border-[var(--border)] space-y-1.5" style={{ backgroundColor: 'var(--content-bg)' }}>
@@ -532,7 +532,7 @@ function AfterSnapshotView({ snapshot }: { snapshot: { path: string; content: st
         className="disclosure-grid"
         data-open={open ? 'true' : 'false'}
         aria-hidden={!open}
-        inert={!open}
+        inert={!open || undefined}
       >
         <div className="overflow-hidden">
           <pre className="text-[10px] font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto p-2.5 leading-relaxed" style={{ color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}>

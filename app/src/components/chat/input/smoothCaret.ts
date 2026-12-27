@@ -34,6 +34,9 @@ function stepSpring(
   const acc = -k * disp - c * vel
   const nextVel = vel + acc * dt
   const nextPos = pos + nextVel * dt
+  if (disp !== 0 && (nextPos - target) * disp < 0) {
+    return [target, 0]
+  }
   return [nextPos, nextVel]
 }
 
@@ -50,6 +53,7 @@ class SmoothCaretPlugin {
   private curX = 0
   private curY = 0
   private curH = 18
+  private originX = 0
   private tgtX = 0
   private tgtY = 0
   private tgtH = 18
@@ -173,18 +177,28 @@ class SmoothCaretPlugin {
     this.bar.style.height = `${this.curH}px`
     this.bar.style.transform = `translate3d(${this.curX}px, ${this.curY}px, 0)`
 
-    // Render directional smear between current spring pos and target when moving horizontally.
+    // Render directional smear between origin and target, never extending past the old caret edge.
     const dx = this.tgtX - this.curX
     const absDx = Math.abs(dx)
     if (absDx >= TRAIL_MIN_DX && Math.abs(this.tgtY - this.curY) < this.curH * 1.1) {
-      const smearW = Math.min(TRAIL_MAX_W, absDx)
-      const left = dx > 0 ? this.curX - smearW : this.curX
-      const opacity = Math.min(0.42, (absDx / 28) * 0.42)
-      this.trail.dataset.dir = dx > 0 ? 'right' : 'left'
-      this.trail.style.height = `${this.curH}px`
-      this.trail.style.width = `${smearW}px`
-      this.trail.style.opacity = `${opacity.toFixed(3)}`
-      this.trail.style.transform = `translate3d(${left}px, ${this.curY}px, 0) scaleX(1)`
+      const minBound = Math.min(this.originX, this.tgtX)
+      const maxBound = Math.max(this.originX, this.tgtX)
+      const span = Math.min(TRAIL_MAX_W, absDx)
+      const rawLeft = dx > 0 ? this.curX - span : this.curX
+      const rawRight = dx > 0 ? this.curX : this.curX + span
+      const left = Math.max(minBound, rawLeft)
+      const right = Math.min(maxBound, rawRight)
+      const smearW = Math.max(0, right - left)
+      if (smearW >= TRAIL_MIN_DX) {
+        const opacity = Math.min(0.42, (absDx / 28) * 0.42)
+        this.trail.dataset.dir = dx > 0 ? 'right' : 'left'
+        this.trail.style.height = `${this.curH}px`
+        this.trail.style.width = `${smearW}px`
+        this.trail.style.opacity = `${opacity.toFixed(3)}`
+        this.trail.style.transform = `translate3d(${left}px, ${this.curY}px, 0) scaleX(1)`
+      } else {
+        this.hideTrail()
+      }
     } else {
       this.hideTrail()
     }
@@ -218,7 +232,8 @@ class SmoothCaretPlugin {
         Math.abs(this.curY - this.tgtY) < SETTLE_EPS &&
         Math.abs(this.curH - this.tgtH) < SETTLE_EPS &&
         Math.abs(this.vx) < 1 &&
-        Math.abs(this.vy) < 1
+        Math.abs(this.vy) < 1 &&
+        Math.abs(this.vh) < 1
 
       if (settled) {
         this.curX = this.tgtX
@@ -278,9 +293,15 @@ class SmoothCaretPlugin {
         }
 
         const { x, y, h } = measure
-        const moved = !this.placed || Math.abs(x - this.tgtX) >= 0.4 || Math.abs(y - this.tgtY) >= 0.4 || Math.abs(h - this.tgtH) >= 0.4
+        const targetChanged = !this.placed || Math.abs(x - this.tgtX) >= 0.4
+        const moved = targetChanged || Math.abs(y - this.tgtY) >= 0.4 || Math.abs(h - this.tgtH) >= 0.4
         const bigJump = !this.placed || Math.abs(y - this.curY) > SNAP_JUMP_Y
 
+        if (bigJump) {
+          this.originX = x
+        } else if (targetChanged) {
+          this.originX = this.curX
+        }
         this.tgtX = x
         this.tgtY = y
         this.tgtH = h
