@@ -788,7 +788,7 @@ export default function ChatInput() {
                   className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-medium hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
                 >
-                  {t('habit.proposed.accept')}
+                  {t('composer.ghost.accept_btn')}
                 </button>
                 {predictionCount > 1 && (
                   <button

@@ -27,6 +27,7 @@ describe('binary Plan / Act & high-risk gate contract', () => {
   const agentSettingsSrc = readFileSync(join(__dirname, '../src/components/settings/AgentSettings.tsx'), 'utf8')
   const modeSelectorSrc = readFileSync(join(__dirname, '../src/components/chat/input/AgentModeSelector.tsx'), 'utf8')
   const toolCallBlockSrc = readFileSync(join(__dirname, '../src/components/chat/ToolCallBlock.tsx'), 'utf8')
+  const compactDiffCardSrc = readFileSync(join(__dirname, '../src/components/chat/CompactDiffCard.tsx'), 'utf8')
 
   it('removes 6-axis capability.* enforcement and redundant permission matrices from UI, toolLoop, and permissions', () => {
     expect(existsSync(join(__dirname, '../src/pages/SecurityPage.tsx'))).toBe(false)
@@ -49,10 +50,12 @@ describe('binary Plan / Act & high-risk gate contract', () => {
     expect(modeSelectorSrc).not.toContain("value: 'ask'")
   })
 
-  it('ToolCallBlock renders inline DiffPreview with a Revert turn action', () => {
-    expect(toolCallBlockSrc).toContain('diff.revert_turn')
-    expect(toolCallBlockSrc).toContain('<DiffPreview')
+  it('ToolCallBlock renders inline CompactDiffCard with a Revert turn action', () => {
+    expect(toolCallBlockSrc).toContain('<CompactDiffCard')
+    expect(toolCallBlockSrc).toContain('onRevert={rollback}')
     expect(toolCallBlockSrc).toContain('rollback')
+    expect(compactDiffCardSrc).toContain('diff.revert_turn')
+    expect(compactDiffCardSrc).toContain('onRevert')
   })
 
   it('every tool known to TOOL_AXIS maps to an enforced axis', () => {

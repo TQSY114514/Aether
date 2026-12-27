@@ -142,7 +142,8 @@ class SmoothCaretPlugin {
     trail.dataset.dir = movingRight ? 'right' : 'left'
     trail.style.width = `${width}px`
     trail.style.height = `${h}px`
-    trail.style.transform = `translate3d(${left}px, ${y}px, 0) scaleX(1)`
+    trail.style.left = `${left}px`
+    trail.style.top = `${y}px`
     this.layer.insertBefore(trail, this.bar)
 
     const tid = window.setTimeout(() => {
@@ -164,7 +165,8 @@ class SmoothCaretPlugin {
         }
         let coords: { left: number; top: number; bottom: number } | null = null
         try {
-          coords = view.coordsAtPos(sel.head, -1) || view.coordsAtPos(sel.head, 1)
+          const assoc = sel.assoc || 1
+          coords = view.coordsAtPos(sel.head, assoc) || view.coordsAtPos(sel.head, -1) || view.coordsAtPos(sel.head, 1)
         } catch {
           coords = null
         }

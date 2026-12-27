@@ -65,7 +65,12 @@ function alignStreamingMarkdownLinkEnd(text: string, cur: number, end: number): 
   if (!afterOpen.includes('\n')) {
     const closeInSlice = afterOpen.indexOf(')')
     const hasLinkSyntax = afterOpen.includes('](')
-    if ((hasLinkSyntax && closeInSlice === -1) || (!afterOpen.includes(']') && absOpen >= cur - 2)) {
+    const cutBetweenBracketAndParen = afterOpen.endsWith(']') && text.charAt(end) === '('
+    if (
+      (hasLinkSyntax && closeInSlice === -1) ||
+      cutBetweenBracketAndParen ||
+      (!afterOpen.includes(']') && absOpen >= cur - 2)
+    ) {
       const limit = Math.min(text.length, absOpen + MAX_LINK_LOOKAHEAD_CHARS)
       const closeParen = text.indexOf(')', end)
       if (closeParen !== -1 && closeParen < limit && !text.slice(end, closeParen).includes('\n')) {
@@ -160,10 +165,11 @@ export function stepStreamSmoother(
     : 1 / 60
   state.lastStepAtMs = nowMs
 
-  const targetLag = clamp(Math.round(state.arrivalCps * 0.1), 2, 20)
+  const targetLag = Math.min(20, clamp(Math.round(state.arrivalCps * 0.1), 2, 20))
   const backlogPressure = targetLag > 0 ? backlog / targetLag : 1
   const pressure = clamp(backlogPressure * 0.72, 0.85, 4)
-  const cps = clamp(state.arrivalCps * pressure, MIN_CPS, MAX_CPS)
+  const burstCps = backlog > 400 ? Math.max(MAX_CPS, Math.ceil(backlog / 0.3)) : 0
+  const cps = Math.max(burstCps, clamp(state.arrivalCps * pressure, MIN_CPS, MAX_CPS))
 
   // Allow draining down to 0 when the upstream stream has been quiet for > 180ms
   // so short responses never get stranded slightly behind targetText.
@@ -248,7 +254,7 @@ export function splitSettledTail(
   floorOffset = 0
 ): { settled: string; tail: string; tailOffset: number } {
   if (!text) return { settled: '', tail: '', tailOffset: 0 }
-  const safeFloor = Math.max(0, Math.min(floorOffset, text.length))
+  const safeFloor = alignSurrogateBoundary(text, Math.max(0, Math.min(floorOffset, text.length)))
   const targetCut = text.length - Math.max(0, minTailChars)
   if (targetCut <= safeFloor) {
     return {

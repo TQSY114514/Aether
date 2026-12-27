@@ -44,4 +44,29 @@ describe('wordCompletion engine', () => {
     expect(completeTrailingWord('edit @Sub', corpus)).toBeNull()
     expect(completeTrailingWord('open src/Sub', corpus)).toBeNull()
   })
+
+  it('does not trigger bigram suggestions after paths, URLs, or @refs with trailing space', () => {
+    const corpus = buildWordCorpus([], ['run tests now', 'run tests later'])
+    expect(completeTrailingWord('open src/run ', corpus)).toBeNull()
+    expect(completeTrailingWord('open https://example.com/run ', corpus)).toBeNull()
+    expect(completeTrailingWord('open @run ', corpus)).toBeNull()
+  })
+
+  it('does not join bigrams across punctuation/skipped words or double-count duplicated prompts', () => {
+    const corpus = buildWordCorpus(
+      [{ role: 'user', content: 'run tests once' }],
+      ['run tests once', 'run it now', 'run it now', 'run. Tests', 'run. Tests']
+    )
+    expect(completeTrailingWord('run ', corpus)).toBeNull()
+  })
+
+  it('preserves long >49-char identifiers and respects mixed-case matching', () => {
+    const longName = 'VeryLongIdentifierNameThatDefinitelyExceedsFortyNineCharactersTotal'
+    const corpus = buildWordCorpus([], [longName, 'SubagentSupervisor'])
+    expect(completeTrailingWord('VeryLongIdent', corpus)).toEqual({
+      suffix: longName.slice('VeryLongIdent'.length),
+      word: longName,
+    })
+    expect(completeTrailingWord('inspect subagentsup', corpus)).toBeNull()
+  })
 })

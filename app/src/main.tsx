@@ -1,6 +1,7 @@
 import React from 'react'
 import { Component } from 'react'
 import ReactDOM from 'react-dom/client'
+import { LazyMotion, MotionConfig, domMax } from 'motion/react'
 import App from './App'
 import { UIProvider } from './components/ui/feedback'
 import './index.css'
@@ -29,9 +30,13 @@ class AppBoundary extends Component<{children:React.ReactNode},{error?:Error}> {
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppBoundary>
-    <UIProvider>
-    <App />
-    </UIProvider>
+      <MotionConfig reducedMotion="user">
+        <LazyMotion features={domMax}>
+          <UIProvider>
+            <App />
+          </UIProvider>
+        </LazyMotion>
+      </MotionConfig>
     </AppBoundary>
   </React.StrictMode>,
 )

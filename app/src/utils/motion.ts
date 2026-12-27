@@ -1,4 +1,4 @@
-import { useReducedMotion } from 'motion/react'
+import { useSyncExternalStore } from 'react'
 
 // Shared motion/react GPU-only spring & exit presets tuned for Aether desktop UI.
 // Rule: never attach `layout` to @tanstack/react-virtual rows; reserve layoutId
@@ -34,13 +34,32 @@ export const INSTANT_TRANSITION = {
   duration: 0,
 } as const
 
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)'
+
+function getReducedMotionSnapshot(): boolean {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+  return window.matchMedia(REDUCED_MOTION_QUERY).matches
+}
+
+function subscribeReducedMotion(onChange: () => void): () => void {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return () => {}
+  const mql = window.matchMedia(REDUCED_MOTION_QUERY)
+  mql.addEventListener('change', onChange)
+  return () => {
+    mql.removeEventListener('change', onChange)
+  }
+}
+
 /**
- * Returns reduced-motion-aware transitions so opacity fades also become instant
- * when `prefers-reduced-motion: reduce` is enabled (Motion's `reducedMotion="user"`
- * suppresses transform/layout animations, not opacity alone).
+ * Returns reduced-motion-aware transitions that update live when the user toggles
+ * OS Reduce Motion while Aether is open (and makes opacity fades instant too).
  */
 export function useMotionTransitions() {
-  const reduced = Boolean(useReducedMotion())
+  const reduced = useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  )
   return {
     reduced,
     snappy: reduced ? INSTANT_TRANSITION : SPRING_SNAPPY,

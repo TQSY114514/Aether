@@ -124,6 +124,13 @@ export default function ArtifactsPopover({
   }, [toast])
 
   useEffect(() => {
+    if (totalCount === 0) {
+      setOpen(false)
+      setSelectedKey(null)
+    }
+  }, [totalCount])
+
+  useEffect(() => {
     if (!open) {
       setSelectedKey(null)
       return
@@ -142,6 +149,7 @@ export default function ArtifactsPopover({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
+        e.stopPropagation()
         closeMenu(true)
         return
       }
@@ -162,21 +170,24 @@ export default function ArtifactsPopover({
       items[nextIdx]?.focus()
     }
     document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
+    document.addEventListener('keydown', onKeyDown, true)
     return () => {
       window.cancelAnimationFrame(raf)
       document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
+      document.removeEventListener('keydown', onKeyDown, true)
     }
   }, [open, closeMenu])
 
   const resolvedFiles = useMemo(
     () =>
-      modifiedFiles.map((f) => ({
-        ...f,
-        fullPath: resolveFilePath(f.path, cwd),
-        basename: getBasename(f.path, cwd),
-      })),
+      modifiedFiles.map((f) => {
+        const fAbs = (f as { absPath?: string }).absPath
+        return {
+          ...f,
+          fullPath: fAbs || resolveFilePath(f.path, cwd),
+          basename: getBasename(f.path, cwd),
+        }
+      }),
     [modifiedFiles, cwd]
   )
 
@@ -184,6 +195,7 @@ export default function ArtifactsPopover({
 
   const runActionOnce = (fn: () => void) => {
     if (closingRef.current) return
+    closingRef.current = true
     fn()
     closeMenu(true)
   }
@@ -193,7 +205,7 @@ export default function ArtifactsPopover({
       ref={rootRef}
       className="relative shrink-0"
       onBlur={(e) => {
-        if (open && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+        if (open && e.relatedTarget instanceof Node && !e.currentTarget.contains(e.relatedTarget)) {
           closeMenu(false)
         }
       }}
@@ -339,7 +351,15 @@ export default function ArtifactsPopover({
                                 type="button"
                                 role="menuitem"
                                 onClick={() => runActionOnce(() => {
-                                  window.electronAPI?.system?.openPath?.(file.fullPath, { sessionId }).catch(() => {})
+                                  window.electronAPI?.system?.openPath?.(file.fullPath, { sessionId })
+                                    .then((res) => {
+                                      if (res && res.ok === false) {
+                                        toast(res.error || t('common.failed', 'Operation failed'), { type: 'error' })
+                                      }
+                                    })
+                                    .catch((err) => {
+                                      toast((err as Error)?.message || t('common.failed', 'Operation failed'), { type: 'error' })
+                                    })
                                 })}
                                 className="w-full flex items-center gap-2 px-2 py-1 rounded-[5px] text-[11.5px] cursor-pointer hover:bg-[var(--content-bg)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                                 style={{ color: 'var(--text-primary)' }}
@@ -351,7 +371,15 @@ export default function ArtifactsPopover({
                                 type="button"
                                 role="menuitem"
                                 onClick={() => runActionOnce(() => {
-                                  window.electronAPI?.system?.showItemInFolder?.(file.fullPath).catch(() => {})
+                                  window.electronAPI?.system?.showItemInFolder?.(file.fullPath)
+                                    .then((res) => {
+                                      if (res && res.ok === false) {
+                                        toast(res.error || t('common.failed', 'Operation failed'), { type: 'error' })
+                                      }
+                                    })
+                                    .catch((err) => {
+                                      toast((err as Error)?.message || t('common.failed', 'Operation failed'), { type: 'error' })
+                                    })
                                 })}
                                 className="w-full flex items-center gap-2 px-2 py-1 rounded-[5px] text-[11.5px] cursor-pointer hover:bg-[var(--content-bg)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                                 style={{ color: 'var(--text-primary)' }}

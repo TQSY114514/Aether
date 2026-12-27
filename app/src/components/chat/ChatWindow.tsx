@@ -46,6 +46,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const smoothRafRef = useRef<number>(0)
   const lastLenRef = useRef<number>(0)
   const lastDisplayedLenRef = useRef<number>(0)
+  const lastTailRenderAtRef = useRef<number>(0)
   const targetContentRef = useRef<string>('')
   const smootherRef = useRef(createStreamSmootherState())
   const activeMidRef = useRef<number | null>(null)
@@ -170,16 +171,22 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         const scroller = scrollerRef.current
         if (!scroller) return
         const target = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+        const prevTop = scroller.scrollTop
         if (prefersReduced()) {
+          scroller.dataset.aetherAutoScrollUntil = String(performance.now() + 90)
           scroller.scrollTop = target
           return
         }
-        const diff = target - scroller.scrollTop
-        if (Math.abs(diff) <= 1) {
+        const diff = target - prevTop
+        if (Math.abs(diff) <= 1.5) {
+          scroller.dataset.aetherAutoScrollUntil = String(performance.now() + 90)
           scroller.scrollTop = target
           return
         }
-        scroller.scrollTop += diff * 0.28
+        const step = diff > 0 ? Math.max(1, Math.ceil(diff * 0.28)) : -Math.max(1, Math.ceil(-diff * 0.28))
+        scroller.dataset.aetherAutoScrollUntil = String(performance.now() + 90)
+        scroller.scrollTop = prevTop + step
+        if (scroller.scrollTop === prevTop) return
         rafRef.current = requestAnimationFrame(stepScroll)
       }
       rafRef.current = requestAnimationFrame(stepScroll)
@@ -205,8 +212,12 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
           true,
           { alignMarkdownLinks: true }
         )
-        if (nextLen !== lastDisplayedLenRef.current) {
+        const approxTailLen = Math.max(0, nextLen - committedCountRef.current * 120)
+        const minRenderGap = approxTailLen > 4000 ? 120 : approxTailLen > 1500 ? 65 : 0
+        const renderDue = minRenderGap === 0 || (now - lastTailRenderAtRef.current >= minRenderGap)
+        if (nextLen !== lastDisplayedLenRef.current && (renderDue || nextLen >= target.length)) {
           lastDisplayedLenRef.current = nextLen
+          lastTailRenderAtRef.current = now
           renderIncrementalContent(target.slice(0, nextLen), true)
           scrollToBottomSoon()
         }
@@ -562,10 +573,14 @@ export default function ChatWindow() {
     const rawAtBottom = !hasOverflow || distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD
     const scrollingDown = el.scrollTop > lastScrollTopRef.current
     lastScrollTopRef.current = el.scrollTop
+    const isAutoChasing =
+      Number(el.dataset.aetherAutoScrollUntil || 0) > performance.now() &&
+      !wheelYieldedRef.current &&
+      scrollingDown
     if (!hasOverflow || (scrollingDown && rawAtBottom)) {
       wheelYieldedRef.current = false
     }
-    const atBottom = wheelYieldedRef.current ? false : rawAtBottom
+    const atBottom = wheelYieldedRef.current ? false : (rawAtBottom || isAutoChasing)
     setIsAtBottom(atBottom)
     const sid = useStore.getState().currentSessionId
     if (sid != null) {

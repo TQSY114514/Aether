@@ -489,13 +489,13 @@ export default function ChatPage() {
         </>
       )}
 
-      <ArtifactsPopover
+      <ArtifactsPopover key={currentSessionId ?? 'none'}
         sessionId={currentSessionId}
         cwd={activeCwd}
         modifiedFiles={reviewSummary.files}
         artifacts={sessionArtifacts}
         onOpenArtifact={handleOpenPreview}
-        onOpenFileInRail={(path) => { setViewFilePath(path); openRailTab('files') }}
+        onOpenFileInRail={(path) => { setViewFilePath(null); queueMicrotask(() => setViewFilePath(path)); openRailTab('files') }}
       />
       <WorkspaceQuickMenu
         sessionId={currentSessionId}

@@ -1959,6 +1959,7 @@
   "diff.wrap_toggle": "Toggle line wrap",
   "diff.wrap_to_scroll": "Switch to horizontal scroll",
   "diff.wrap_to_soft": "Switch to soft wrap",
-  "composer.ghost.hint_accept": "Tab / → accept · Esc dismiss",
+  "composer.ghost.hint_accept": "Tab / Right Arrow accept · Esc dismiss",
+  "composer.ghost.accept_btn": "Accept",
   "composer.ghost.next_btn": "Next ({0}/{1})"
 }

@@ -19,10 +19,10 @@ export function parseDiffWithLineNumbers(diff: string, toolName?: string): Parse
   const hasHunkHeader = lines.some((l) => l.startsWith('@@'))
   let footerStartIdx = lines.length
   let lastNonEmptyIdx = lines.length - 1
-  while (lastNonEmptyIdx >= 0 && lines[lastNonEmptyIdx].trim() === '') lastNonEmptyIdx -= 1
-  if (lastNonEmptyIdx >= 0 && DIFF_TRUNCATED_FOOTER_RE.test(lines[lastNonEmptyIdx].trim())) {
+  while (lastNonEmptyIdx >= 0 && lines[lastNonEmptyIdx] === '') lastNonEmptyIdx -= 1
+  if (lastNonEmptyIdx >= 0 && DIFF_TRUNCATED_FOOTER_RE.test(lines[lastNonEmptyIdx])) {
     footerStartIdx = lastNonEmptyIdx
-    if (footerStartIdx > 0 && lines[footerStartIdx - 1].trim() === '') {
+    if (footerStartIdx > 0 && lines[footerStartIdx - 1] === '') {
       footerStartIdx -= 1
     }
   }

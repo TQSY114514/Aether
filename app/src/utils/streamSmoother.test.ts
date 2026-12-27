@@ -88,5 +88,36 @@ describe('streamSmoother', () => {
     expect(preMounted.settled).toBe('short text')
     expect(preMounted.tail).toBe('')
     expect(preMounted.tailOffset).toBe(10)
+
+    const emojiText = '****🚀a'
+    const emojiSplit = splitSettledTail(emojiText, 240, 5)
+    expect(emojiSplit.settled + emojiSplit.tail).toBe(emojiText)
+    const lastSettledCode = emojiSplit.settled.charCodeAt(emojiSplit.settled.length - 1)
+    expect(lastSettledCode >= 0xd800 && lastSettledCode <= 0xdbff).toBe(false)
+  })
+
+  it('scales catch-up speed for huge 10k-char backlogs instead of lagging forever', () => {
+    const st = createStreamSmootherState()
+    const huge = 'a'.repeat(10000)
+    let len = 0
+    for (let t = 0; t <= 1000; t += 16) {
+      len = stepStreamSmoother(st, huge, t, true)
+    }
+    expect(len).toBeGreaterThan(9500)
+  })
+
+  it('avoids cutting right between ] and ( of a buffered markdown link', () => {
+    const st = createStreamSmootherState()
+    const text = 'See [doc](https://example.com) for details'
+    st.started = true
+    st.firstTargetAtMs = 0
+    st.lastTargetAtMs = 0
+    st.lastStepAtMs = 0
+    st.lastTargetLen = text.length
+    st.displayedLen = 0
+    st.arrivalCps = 200
+    st.charAccum = 9 // right after "See [doc]"
+    const len = stepStreamSmoother(st, text, 16, true, { alignMarkdownLinks: true })
+    expect(len === 4 || len >= text.indexOf(')') + 1).toBe(true)
   })
 })

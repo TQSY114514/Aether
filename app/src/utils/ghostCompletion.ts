@@ -250,7 +250,7 @@ export function computeGhostCompletion(opts: GhostCompletionInput): GhostComplet
  */
 export function takeNextGhostWord(ghostSuffix: string): string {
   if (!ghostSuffix) return ''
-  const match = /^\s*(?:[\u4e00-\u9fa5]{1,2}|[A-Za-z0-9_.-]+|\S)/.exec(ghostSuffix)
+  const match = /^\s*(?:[\u4e00-\u9fa5]{1,2}|[A-Za-z0-9_.-]+|\S)/u.exec(ghostSuffix)
   return match ? match[0] : ghostSuffix
 }
 

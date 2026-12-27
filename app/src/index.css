@@ -1058,7 +1058,6 @@ pre.code-block.mc-copy-sweep::after {
   width: 2.25px;
   border-radius: 1.5px;
   background: var(--accent);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 42%, transparent);
   will-change: transform, opacity;
 }
 @keyframes aetherCaretBreath {
@@ -1079,11 +1078,11 @@ pre.code-block.mc-copy-sweep::after {
 @keyframes aetherCaretTrailFade {
   from {
     opacity: 0.55;
-    scale: 1 1;
+    transform: scaleX(1);
   }
   to {
     opacity: 0;
-    scale: 0 1;
+    transform: scaleX(0);
   }
 }
 .cm-smooth-caret-trail {
@@ -1101,6 +1100,22 @@ pre.code-block.mc-copy-sweep::after {
 .cm-smooth-caret-trail[data-dir="left"] {
   transform-origin: left center;
   background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), transparent);
+}
+
+/* Windows High Contrast / forced-colors: restore native OS caret */
+@media (forced-colors: active) {
+  .cm-smooth-caret-layer,
+  .cm-smooth-caret-bar,
+  .cm-smooth-caret-trail {
+    display: none !important;
+  }
+  .cm-smooth-caret-active .cm-content {
+    caret-color: auto !important;
+  }
+  .cm-smooth-caret-active .cm-cursor,
+  .cm-smooth-caret-active .cm-dropCursor {
+    opacity: 1 !important;
+  }
 }
 
 /* Alma-inspired streaming word fade & settled block entrance */

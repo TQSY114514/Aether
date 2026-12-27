@@ -380,6 +380,7 @@ describe('ghostCompletion engine', () => {
 
     expect(takeNextGhostWord(' next word here')).toBe(' next')
     expect(takeNextGhostWord('排查一下问题')).toBe('排查')
+    expect(takeNextGhostWord('🚀 Continue')).toBe('🚀')
     expect(takeNextGhostWord('')).toBe('')
   })
 })

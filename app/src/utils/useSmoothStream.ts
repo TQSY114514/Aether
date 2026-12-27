@@ -3,6 +3,7 @@ import {
   createStreamSmootherState,
   stepStreamSmoother,
   type StreamSmootherOptions,
+  type StreamSmootherState,
 } from './streamSmoother'
 
 function prefersReducedMotion(): boolean {
@@ -20,35 +21,43 @@ export function useSmoothStream(
   opts?: StreamSmootherOptions
 ): string {
   const alignMarkdownLinks = Boolean(opts?.alignMarkdownLinks)
-  const stateRef = useRef(createStreamSmootherState())
+  const stateRef = useRef<StreamSmootherState | null>(null)
+  if (!stateRef.current) {
+    const init = createStreamSmootherState()
+    if (targetText.length > 0) {
+      init.displayedLen = targetText.length
+      init.lastTargetLen = targetText.length
+      init.started = true
+    }
+    stateRef.current = init
+  }
   const targetRef = useRef(targetText)
   const streamingRef = useRef(streaming)
   const rafRef = useRef<number>(0)
-  const [displayedLen, setDisplayedLen] = useState<number>(() =>
-    streaming && !prefersReducedMotion() ? 0 : targetText.length
-  )
+  const [displayedLen, setDisplayedLen] = useState<number>(() => targetText.length)
 
   targetRef.current = targetText
   streamingRef.current = streaming
 
   useEffect(() => {
+    const st = stateRef.current!
     const reduced = prefersReducedMotion()
     if (!streaming || reduced) {
       if (rafRef.current) {
         cancelAnimationFrame(rafRef.current)
         rafRef.current = 0
       }
-      stepStreamSmoother(stateRef.current, targetText, performance.now(), false, { alignMarkdownLinks })
+      stepStreamSmoother(st, targetText, performance.now(), false, { alignMarkdownLinks })
       setDisplayedLen(targetText.length)
       return
     }
 
-    if (targetText.length < stateRef.current.displayedLen) {
-      stepStreamSmoother(stateRef.current, targetText, performance.now(), true, { alignMarkdownLinks })
-      setDisplayedLen(stateRef.current.displayedLen)
+    if (targetText.length < st.displayedLen) {
+      stepStreamSmoother(st, targetText, performance.now(), true, { alignMarkdownLinks })
+      setDisplayedLen(st.displayedLen)
     }
 
-    if (stateRef.current.displayedLen >= targetText.length) return
+    if (st.displayedLen >= targetText.length) return
     if (rafRef.current) return
 
     const tick = (now: number) => {
@@ -56,7 +65,7 @@ export function useSmoothStream(
       const latestTarget = targetRef.current
       const latestStreaming = streamingRef.current
       const nextLen = stepStreamSmoother(
-        stateRef.current,
+        st,
         latestTarget,
         now,
         latestStreaming,

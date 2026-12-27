@@ -3,6 +3,7 @@ import type { TurnFileSummary } from '@/store/types'
 
 export interface AggregatedFileChange {
   path: string
+  absPath?: string
   added: number
   removed: number
   status: 'created' | 'modified' | 'deleted'
@@ -53,11 +54,13 @@ export function aggregateSessionFileChanges(
 
     for (const f of summary.files) {
       if (!f?.path) continue
-      const key = normalizePathKey(f.path)
+      const fAbs = (f as { absPath?: string }).absPath
+      const key = normalizePathKey(fAbs || f.path)
       const existing = map.get(key)
       if (!existing) {
         map.set(key, {
           path: f.path,
+          ...(fAbs ? { absPath: fAbs } : {}),
           added: Number(f.added) || 0,
           removed: Number(f.removed) || 0,
           status: f.status || 'modified',
@@ -65,6 +68,7 @@ export function aggregateSessionFileChanges(
           turnsCount: 1,
         })
       } else {
+        if (!existing.absPath && fAbs) existing.absPath = fAbs
         existing.added += Number(f.added) || 0
         existing.removed += Number(f.removed) || 0
         if (f.status === 'deleted') {

@@ -122,15 +122,24 @@ export default function ThinkingBlock({
     }
   }, [streaming, elapsed, duration, propDuration])
 
-  // Smart follow scroll: track if user manually scrolled up
+  // Smart follow scroll: track if user manually scrolled up (ignoring programmatic chase frames)
+  const autoScrollUntilRef = useRef<number>(0)
+  const lastScrollTopRef = useRef<number>(0)
   const handleScroll = useCallback(() => {
     const el = contentRef.current
     if (!el) return
-    followingRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 36
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight
+    const isAutoChasing =
+      performance.now() < autoScrollUntilRef.current &&
+      el.scrollTop >= lastScrollTopRef.current
+    lastScrollTopRef.current = el.scrollTop
+    followingRef.current = isAutoChasing || dist < 36
   }, [])
 
   const needsFormattedBody = open || preview
-  const preMountedLenRef = useRef<number>(text.length)
+  const preMountedLenRef = useRef<number>(
+    needsFormattedBody ? separateGluedReasoningBlocks(text).length : text.length
+  )
   const scrollRafRef = useRef<number>(0)
   const reducedMotionRef = useRef<boolean>(false)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -143,6 +152,9 @@ export default function ThinkingBlock({
     [smoothedText, needsFormattedBody]
   )
   const cleanText = needsFormattedBody ? formattedText : text
+  if (cleanText.length < preMountedLenRef.current) {
+    preMountedLenRef.current = 0
+  }
 
   // Smooth exponential follow-scroll only if user hasn't scrolled up to read earlier thoughts
   useEffect(() => {
@@ -156,7 +168,9 @@ export default function ThinkingBlock({
     const el = contentRef.current
     if (!el) return
     if (reducedMotionRef.current) {
+      autoScrollUntilRef.current = performance.now() + 90
       el.scrollTop = el.scrollHeight
+      lastScrollTopRef.current = el.scrollTop
       return
     }
     if (scrollRafRef.current) return
@@ -165,12 +179,19 @@ export default function ThinkingBlock({
       const node = contentRef.current
       if (!node || !followingRef.current) return
       const target = Math.max(0, node.scrollHeight - node.clientHeight)
-      const diff = target - node.scrollTop
-      if (Math.abs(diff) <= 0.75) {
+      const prevTop = node.scrollTop
+      const diff = target - prevTop
+      if (Math.abs(diff) <= 1.5) {
+        autoScrollUntilRef.current = performance.now() + 90
         node.scrollTop = target
+        lastScrollTopRef.current = node.scrollTop
         return
       }
-      node.scrollTop += diff * 0.24
+      const step = diff > 0 ? Math.max(1, Math.ceil(diff * 0.24)) : -Math.max(1, Math.ceil(-diff * 0.24))
+      autoScrollUntilRef.current = performance.now() + 90
+      node.scrollTop = prevTop + step
+      lastScrollTopRef.current = node.scrollTop
+      if (node.scrollTop === prevTop) return
       scrollRafRef.current = requestAnimationFrame(chase)
     }
     scrollRafRef.current = requestAnimationFrame(chase)
