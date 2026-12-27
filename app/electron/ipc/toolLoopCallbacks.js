@@ -517,9 +517,31 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     ctx.budget -= jsonLen(args)
     return args
   }
+  const shrinkNestedArgs = (v, maxStr = 256, maxArr = 5, depth = 0) => {
+    if (typeof v === 'string') {
+      return v.length > maxStr ? v.slice(0, maxStr) + '\n…[truncated]' : v
+    }
+    if (depth > 4 || v == null || typeof v !== 'object') return v
+    if (Array.isArray(v)) {
+      return v.slice(0, maxArr).map((item) => shrinkNestedArgs(item, maxStr, maxArr, depth + 1))
+    }
+    const out = {}
+    for (const [k, val] of Object.entries(v)) {
+      out[k] = shrinkNestedArgs(val, maxStr, maxArr, depth + 1)
+    }
+    return out
+  }
   const compactArgsForDb = (tool) => {
     const compacted = redactArgs(tool.args, 0, { toolName: tool.name, budget: MAX_ARGS_BUDGET, key: '' })
     if (compacted && typeof compacted === 'object' && !Array.isArray(compacted) && jsonLen(compacted) > MAX_ARGS_BUDGET) {
+      for (const maxStr of [256, 96]) {
+        if (jsonLen(compacted) <= MAX_ARGS_BUDGET) break
+        for (const k of Object.keys(compacted)) {
+          if (jsonLen(compacted) <= MAX_ARGS_BUDGET) break
+          if (PRIORITY_ARG_KEYS.includes(k)) continue
+          compacted[k] = shrinkNestedArgs(compacted[k], maxStr, 5, 0)
+        }
+      }
       const keys = Object.keys(compacted)
       for (let i = keys.length - 1; i >= 0 && jsonLen(compacted) > MAX_ARGS_BUDGET; i--) {
         if (!PRIORITY_ARG_KEYS.includes(keys[i])) delete compacted[keys[i]]
