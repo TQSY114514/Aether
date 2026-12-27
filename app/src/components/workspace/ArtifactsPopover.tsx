@@ -146,6 +146,7 @@ export default function ArtifactsPopover({
         return
       }
       if (!menuRef.current) return
+      if (!rootRef.current?.contains(document.activeElement)) return
       if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return
       const items = Array.from(
         menuRef.current.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')
@@ -188,7 +189,15 @@ export default function ArtifactsPopover({
   }
 
   return (
-    <div ref={rootRef} className="relative shrink-0">
+    <div
+      ref={rootRef}
+      className="relative shrink-0"
+      onBlur={(e) => {
+        if (open && !e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          closeMenu(false)
+        }
+      }}
+    >
       <Tooltip text={t('outputs.tooltip')}>
         <button
           ref={triggerRef}

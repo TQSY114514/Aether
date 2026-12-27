@@ -330,7 +330,17 @@ export function resolveEffectiveGhostSuffix(opts: {
 }): string {
   const { input, deterministicGhost, idlePrediction, isComposing, dismissed, cursorAtEnd } = opts
   if (isComposing || dismissed || !cursorAtEnd) return ''
+  if (idlePrediction) {
+    if (input === '') return idlePrediction
+    if (
+      input.length < idlePrediction.length &&
+      idlePrediction.startsWith(input) &&
+      !input.trimStart().startsWith('/') &&
+      !/[@#!][^\s]*$/.test(input)
+    ) {
+      return idlePrediction.slice(input.length)
+    }
+  }
   if (deterministicGhost) return deterministicGhost
-  if (input === '' && idlePrediction) return idlePrediction
   return ''
 }

@@ -1033,6 +1033,92 @@ pre.code-block.mc-copy-sweep::after {
   pointer-events: none;
 }
 
+/* Alma-inspired smooth gliding caret overlay for CodeMirrorComposer */
+.cm-smooth-caret-active .cm-scroller {
+  position: relative;
+}
+.cm-smooth-caret-active .cm-content {
+  caret-color: transparent !important;
+}
+.cm-smooth-caret-active .cm-cursor,
+.cm-smooth-caret-active .cm-dropCursor {
+  opacity: 0 !important;
+}
+.cm-smooth-caret-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 4;
+}
+.cm-smooth-caret-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2.25px;
+  border-radius: 1.5px;
+  background: var(--accent);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--accent) 42%, transparent);
+  will-change: transform, opacity;
+}
+@keyframes aetherCaretBreath {
+  0%, 40% { opacity: 1; }
+  50%, 90% { opacity: 0.28; }
+  100% { opacity: 1; }
+}
+.cm-smooth-caret-bar[data-state="active"],
+.cm-smooth-caret-bar[data-state="rest"] {
+  opacity: 1;
+}
+.cm-smooth-caret-bar[data-state="breathing"] {
+  animation: aetherCaretBreath 1200ms ease-in-out infinite;
+}
+[data-window-blurred="true"] .cm-smooth-caret-bar {
+  animation-play-state: paused;
+}
+@keyframes aetherCaretTrailFade {
+  from {
+    opacity: 0.55;
+    scale: 1 1;
+  }
+  to {
+    opacity: 0;
+    scale: 0 1;
+  }
+}
+.cm-smooth-caret-trail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 1px;
+  pointer-events: none;
+  animation: aetherCaretTrailFade 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.cm-smooth-caret-trail[data-dir="right"] {
+  transform-origin: right center;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 65%, transparent));
+}
+.cm-smooth-caret-trail[data-dir="left"] {
+  transform-origin: left center;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), transparent);
+}
+
+/* Alma-inspired streaming word fade & settled block entrance */
+@keyframes aetherWordFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.aether-stream-word {
+  animation: aetherWordFade 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes aetherBlockSettle {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+.aether-stream-block {
+  animation: aetherBlockSettle 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
 /* Accessibility: prefers-reduced-motion fallback */
 @media (prefers-reduced-motion: reduce) {
   *, ::before, ::after {
@@ -1045,6 +1131,24 @@ pre.code-block.mc-copy-sweep::after {
     -webkit-mask-image: none !important;
     mask-image: none !important;
     animation: none !important;
+  }
+  .cm-smooth-caret-layer,
+  .cm-smooth-caret-bar,
+  .cm-smooth-caret-trail {
+    display: none !important;
+    animation: none !important;
+  }
+  .cm-smooth-caret-active .cm-content {
+    caret-color: var(--text-primary) !important;
+  }
+  .cm-smooth-caret-active .cm-cursor,
+  .cm-smooth-caret-active .cm-dropCursor {
+    opacity: 1 !important;
+  }
+  .aether-stream-word,
+  .aether-stream-block {
+    animation: none !important;
+    opacity: 1 !important;
   }
   pre.code-block.mc-copy-sweep::after {
     animation: none !important;

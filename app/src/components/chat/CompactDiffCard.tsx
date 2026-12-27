@@ -12,14 +12,30 @@ export interface ParsedDiffRow {
   text: string
 }
 
+const DIFF_TRUNCATED_FOOTER_RE = /^\[(?:…|\.\.\.)\s*diff truncated.*\]$/i
+
 export function parseDiffWithLineNumbers(diff: string, toolName?: string): ParsedDiffRow[] {
   const lines = cleanDiffLines(diff)
   const hasHunkHeader = lines.some((l) => l.startsWith('@@'))
+  let footerStartIdx = lines.length
+  let lastNonEmptyIdx = lines.length - 1
+  while (lastNonEmptyIdx >= 0 && lines[lastNonEmptyIdx].trim() === '') lastNonEmptyIdx -= 1
+  if (lastNonEmptyIdx >= 0 && DIFF_TRUNCATED_FOOTER_RE.test(lines[lastNonEmptyIdx].trim())) {
+    footerStartIdx = lastNonEmptyIdx
+    if (footerStartIdx > 0 && lines[footerStartIdx - 1].trim() === '') {
+      footerStartIdx -= 1
+    }
+  }
   const rows: ParsedDiffRow[] = []
   let oldLn: number | null = toolName === 'write_file' && !hasHunkHeader ? 1 : null
   let newLn: number | null = toolName === 'write_file' && !hasHunkHeader ? 1 : null
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (i >= footerStartIdx) {
+      rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line || ' ' })
+      continue
+    }
     if (line.startsWith('\\')) {
       rows.push({ kind: 'meta', oldLine: null, newLine: null, text: line })
       continue

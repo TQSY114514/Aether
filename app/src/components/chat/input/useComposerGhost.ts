@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef, type RefObject } from 'react'
+import { useState, useMemo, useEffect, useCallback, useRef, useSyncExternalStore, type RefObject } from 'react'
 import type { Message } from '@/types'
 import type { SlashCommand } from '../slashCommands'
 import type { CodeMirrorComposerHandle } from './CodeMirrorComposer'
@@ -13,7 +13,11 @@ import {
   type ActiveReferenceSuggestion,
   type SlashArgCandidate,
 } from '@/utils/ghostCompletion'
-import { getCombinedPromptHistory } from '@/utils/composerHistory'
+import {
+  getCombinedPromptHistory,
+  getPromptHistoryVersion,
+  subscribePromptHistory,
+} from '@/utils/composerHistory'
 import { buildWordCorpus } from '@/utils/wordCompletion'
 
 interface UseComposerGhostParams {
@@ -85,6 +89,12 @@ export function useComposerGhost({
     if (slashIndex >= slashResults.length) setSlashIndex(Math.max(0, slashResults.length - 1))
   }, [slashIndex, slashResults.length])
 
+  const historyVersion = useSyncExternalStore(
+    subscribePromptHistory,
+    getPromptHistoryVersion,
+    getPromptHistoryVersion
+  )
+
   const recentUserPrompts = useMemo(() => {
     const sessionMsgs = extractRecentUserPrompts(messages)
     const combined = getCombinedPromptHistory(currentSessionId)
@@ -96,7 +106,7 @@ export function useComposerGhost({
       out.push(p)
     }
     return out
-  }, [messages, currentSessionId])
+  }, [messages, currentSessionId, historyVersion])
 
   const wordCorpus = useMemo(
     () => buildWordCorpus(messages, recentUserPrompts),
@@ -180,16 +190,16 @@ export function useComposerGhost({
   }, [nextPromptEnabled, input, isStreaming, isArenaRunning, currentSessionId, activeModelId, messages])
 
   const cursorAtEnd = input === '' || (clampedStart === input.length && clampedEnd === input.length)
-  const liveAnchor = canRequestIdlePrediction({
+  const turnAnchor = canRequestIdlePrediction({
     enabled: nextPromptEnabled,
-    input,
+    input: '',
     isStreaming,
     isArenaRunning,
     sessionId: currentSessionId,
     modelId: activeModelId,
     messages,
   }).anchorKey
-  const anchorMatches = Boolean(predictionAnchor && predictionAnchor === liveAnchor)
+  const anchorMatches = Boolean(predictionAnchor && predictionAnchor === turnAnchor)
   const safeAltIndex = idleAlternatives.length > 0 ? Math.min(Math.max(0, idleAltIndex), idleAlternatives.length - 1) : 0
   const activeIdlePrediction = anchorMatches && idleAlternatives.length > 0 ? idleAlternatives[safeAltIndex] : ''
   const effectiveGhostSuffix = resolveEffectiveGhostSuffix({
@@ -201,7 +211,7 @@ export function useComposerGhost({
     dismissed: ghostDismissed,
     cursorAtEnd,
   })
-  const isIdlePrediction = Boolean(effectiveGhostSuffix && input === '' && !ghost.ghostSuffix && activeIdlePrediction)
+  const isIdlePrediction = Boolean(effectiveGhostSuffix && input === '' && activeIdlePrediction)
 
   const applyComposerText = useCallback((next: string, cursorAt?: number) => {
     const pos = cursorAt ?? next.length

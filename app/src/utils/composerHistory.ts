@@ -119,6 +119,20 @@ function touchSessionHistoryIndex(storage: Storage, sessionId: number): void {
   writeStringArray(storage, PROMPT_HISTORY_SESSION_INDEX_KEY, next)
 }
 
+let _promptHistoryVersion = 0
+const _promptHistoryListeners = new Set<() => void>()
+
+export function subscribePromptHistory(cb: () => void): () => void {
+  _promptHistoryListeners.add(cb)
+  return () => {
+    _promptHistoryListeners.delete(cb)
+  }
+}
+
+export function getPromptHistoryVersion(): number {
+  return _promptHistoryVersion
+}
+
 /**
  * Record a sent user prompt into both global history and (when provided)
  * per-session history, each capped at 50 entries.
@@ -149,6 +163,10 @@ export function recordPromptHistory(
     )
     writeStringArray(storage, key, nextSession)
     touchSessionHistoryIndex(storage, sessionId)
+  }
+  _promptHistoryVersion += 1
+  for (const cb of _promptHistoryListeners) {
+    try { cb() } catch {}
   }
 }
 

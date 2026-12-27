@@ -612,6 +612,10 @@ The user is asking a quick side question about the ongoing conversation.
       let targetModelId = payload.modelId || sessionCfg?.modelId
       const isProvEnabled = (p) => Boolean(p) && p.enabled !== 0 && p.enabled !== false
       const isReasoningHeavyModel = (name) => /reasoner|thinking|qwq|\bo[134](?:-|$)|\br1\b/i.test(String(name || ''))
+      const isNonChatModel = (m) => {
+        if (m?.model_type && String(m.model_type).toLowerCase() !== 'chat') return true
+        return /(?:^|[-_/:.])(embed|embedding|whisper|tts|dall-e|imagen|moderation|rerank|bge|e5|jina-embed|speech|audio|transcrib|stable-diffusion|flux|midjourney|sora|veo)(?:$|[-_/:.\d])/i.test(String(m?.model_name || ''))
+      }
       let model = targetModelId ? db?.getModel?.(targetModelId) : null
       let provider = model?.provider_id ? db?.getProvider?.(model.provider_id) : null
       if (model && !isProvEnabled(provider)) {
@@ -664,7 +668,7 @@ The user is asking a quick side question about the ongoing conversation.
             : []
         for (const item of rawList) {
           const cand = db?.getModel?.(item.id) || item
-          if (cand && cand.provider_id === model.provider_id && cand.model_name && !isReasoningHeavyModel(cand.model_name)) {
+          if (cand && cand.provider_id === model.provider_id && cand.model_name && !isReasoningHeavyModel(cand.model_name) && !isNonChatModel(cand)) {
             sameProviderList.push(cand)
           }
         }

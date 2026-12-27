@@ -21,6 +21,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { AnimatePresence, m } from 'motion/react'
 import { useMotionTransitions } from '@/utils/motion'
+import { createStreamSmootherState, stepStreamSmoother } from '@/utils/streamSmoother'
 import ArenaResultsDeck from '@/components/arena/ArenaResultsDeck'
 import ThinkingBlock from './ThinkingBlock'
 import ToolCallBlock from './ToolCallBlock'
@@ -42,9 +43,11 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   const scrollerRef = useRef<HTMLElement | null>(null)
   const rafRef = useRef<number>(0)
   const thinkingRafRef = useRef<number>(0)
-  const mdTimerRef = useRef<number>(0)
+  const smoothRafRef = useRef<number>(0)
   const lastLenRef = useRef<number>(0)
-  const lastMdRenderTimeRef = useRef<number>(0)
+  const lastDisplayedLenRef = useRef<number>(0)
+  const targetContentRef = useRef<string>('')
+  const smootherRef = useRef(createStreamSmootherState())
   const activeMidRef = useRef<number | null>(null)
   const committedCountRef = useRef<number>(0)
   const committedHlVerRef = useRef<number>(getHighlightVersion())
@@ -77,7 +80,7 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
 
   useLocalImageFallback(ref, sessionId)
 
-  const renderIncrementalContent = useCallback((rawContent: string) => {
+  const renderIncrementalContent = useCallback((rawContent: string, animateNewBlocks = true) => {
     const committedEl = committedRef.current
     const tailEl = tailRef.current
     if (!committedEl || !tailEl) return
@@ -95,7 +98,13 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
       const scratch = document.createElement('div')
       for (let i = committedCountRef.current; i < committed.length; i++) {
         scratch.innerHTML = renderMarkdown(committed[i])
-        while (scratch.firstChild) frag.appendChild(scratch.firstChild)
+        while (scratch.firstChild) {
+          const child = scratch.firstChild
+          if (animateNewBlocks && child instanceof Element) {
+            child.classList.add('aether-stream-block')
+          }
+          frag.appendChild(child)
+        }
       }
       committedEl.appendChild(frag)
       committedCountRef.current = committed.length
@@ -126,10 +135,16 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
     setTurnStartedAt(useStore.getState().turnStartsBySession?.[sessionId] ?? Date.now())
     setSubagents(EMPTY_ARRAY)
     lastLenRef.current = 0
-    lastMdRenderTimeRef.current = 0
+    lastDisplayedLenRef.current = 0
+    targetContentRef.current = ''
+    smootherRef.current = createStreamSmootherState()
+    if (smoothRafRef.current) {
+      cancelAnimationFrame(smoothRafRef.current)
+      smoothRafRef.current = 0
+    }
     if (committedRef.current) committedRef.current.innerHTML = ''
     if (tailRef.current) tailRef.current.innerHTML = ''
-  }, [])
+  }, [sessionId])
 
   useEffect(() => {
     resetLocalState()
@@ -138,25 +153,68 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
   }, [sessionId, resetLocalState])
 
   useEffect(() => {
+    const prefersReduced = () =>
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
     const scrollToBottomSoon = () => {
       if (!isAtBottom) return
       if (rafRef.current) return
-      rafRef.current = requestAnimationFrame(() => {
+      const stepScroll = () => {
         rafRef.current = 0
+        if (!isAtBottom) return
         if (!scrollerRef.current || !scrollerRef.current.isConnected) {
           scrollerRef.current = ref.current?.closest('.overflow-y-auto') as HTMLElement | null
         }
         const scroller = scrollerRef.current
-        if (scroller) scroller.scrollTop = scroller.scrollHeight
-      })
+        if (!scroller) return
+        const target = Math.max(0, scroller.scrollHeight - scroller.clientHeight)
+        if (prefersReduced()) {
+          scroller.scrollTop = target
+          return
+        }
+        const diff = target - scroller.scrollTop
+        if (Math.abs(diff) <= 1) {
+          scroller.scrollTop = target
+          return
+        }
+        scroller.scrollTop += diff * 0.28
+        rafRef.current = requestAnimationFrame(stepScroll)
+      }
+      rafRef.current = requestAnimationFrame(stepScroll)
     }
 
-    const flushMarkdown = (mid: number | null) => {
-      const latestBuf = useStore.getState().streamingBySession[sessionId]
-      if (!latestBuf || (mid != null && latestBuf.messageId !== mid) || activeMidRef.current !== mid) return
-      lastMdRenderTimeRef.current = performance.now()
-      renderIncrementalContent(latestBuf.content)
-      scrollToBottomSoon()
+    const startSmoothLoop = () => {
+      if (smoothRafRef.current) return
+      const tick = (now: number) => {
+        smoothRafRef.current = 0
+        const target = targetContentRef.current
+        if (!committedRef.current || !tailRef.current) return
+        if (prefersReduced()) {
+          stepStreamSmoother(smootherRef.current, target, now, false, { alignMarkdownLinks: true })
+          lastDisplayedLenRef.current = target.length
+          renderIncrementalContent(target, false)
+          scrollToBottomSoon()
+          return
+        }
+        const nextLen = stepStreamSmoother(
+          smootherRef.current,
+          target,
+          now,
+          true,
+          { alignMarkdownLinks: true }
+        )
+        if (nextLen !== lastDisplayedLenRef.current) {
+          lastDisplayedLenRef.current = nextLen
+          renderIncrementalContent(target.slice(0, nextLen), true)
+          scrollToBottomSoon()
+        }
+        if (nextLen < target.length) {
+          smoothRafRef.current = requestAnimationFrame(tick)
+        }
+      }
+      smoothRafRef.current = requestAnimationFrame(tick)
     }
 
     const initialState = useStore.getState()
@@ -190,8 +248,10 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
       }
       if (initialBuf.content) {
         lastLenRef.current = initialBuf.content.length
-        lastMdRenderTimeRef.current = performance.now()
-        renderIncrementalContent(initialBuf.content)
+        targetContentRef.current = initialBuf.content
+        stepStreamSmoother(smootherRef.current, initialBuf.content, performance.now(), false, { alignMarkdownLinks: true })
+        lastDisplayedLenRef.current = initialBuf.content.length
+        renderIncrementalContent(initialBuf.content, false)
       }
     }
 
@@ -269,36 +329,27 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
         }
       }
 
-      // -- Main content: Incremental block DOM render + adaptive throttling --
+      // -- Main content: rAF-smoothed incremental block DOM render --
       if (!committedRef.current || !tailRef.current) return
       const newLen = buf.content.length
       if (newLen === lastLenRef.current) return
       lastLenRef.current = newLen
+      targetContentRef.current = buf.content
 
-      const approxTailLen = Math.max(0, newLen - committedCountRef.current * 120)
-      const minInterval = approxTailLen > 4000 ? 140 : approxTailLen > 1500 ? 95 : 65
-      const now = performance.now()
-      const elapsed = now - lastMdRenderTimeRef.current
-      if (elapsed >= minInterval) {
-        if (mdTimerRef.current) {
-          window.clearTimeout(mdTimerRef.current)
-          mdTimerRef.current = 0
-        }
-        lastMdRenderTimeRef.current = now
-        renderIncrementalContent(buf.content)
+      if (newLen < lastDisplayedLenRef.current) {
+        stepStreamSmoother(smootherRef.current, buf.content, performance.now(), true, { alignMarkdownLinks: true })
+        lastDisplayedLenRef.current = smootherRef.current.displayedLen
+        renderIncrementalContent(buf.content, false)
         scrollToBottomSoon()
-      } else if (!mdTimerRef.current) {
-        mdTimerRef.current = window.setTimeout(() => {
-          mdTimerRef.current = 0
-          flushMarkdown(mid)
-        }, Math.max(16, minInterval - elapsed))
+        return
       }
+      startSmoothLoop()
     })
     return () => {
       unsub()
       if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0 }
       if (thinkingRafRef.current) { cancelAnimationFrame(thinkingRafRef.current); thinkingRafRef.current = 0 }
-      if (mdTimerRef.current) { window.clearTimeout(mdTimerRef.current); mdTimerRef.current = 0 }
+      if (smoothRafRef.current) { cancelAnimationFrame(smoothRafRef.current); smoothRafRef.current = 0 }
     }
   }, [sessionId, isAtBottom, resetLocalState, renderIncrementalContent])
 

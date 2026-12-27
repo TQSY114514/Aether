@@ -251,9 +251,31 @@ describe('ghostCompletion engine', () => {
 
     expect(
       resolveEffectiveGhostSuffix({
+        input: 'Run',
+        deterministicGhost: '',
+        idlePrediction: 'Run unit tests next',
+        isComposing: false,
+        dismissed: false,
+        cursorAtEnd: true,
+      })
+    ).toBe(' unit tests next')
+
+    expect(
+      resolveEffectiveGhostSuffix({
         input: 'a',
         deterministicGhost: '',
         idlePrediction: 'Run unit tests next',
+        isComposing: false,
+        dismissed: false,
+        cursorAtEnd: true,
+      })
+    ).toBe('')
+
+    expect(
+      resolveEffectiveGhostSuffix({
+        input: '/Run',
+        deterministicGhost: '',
+        idlePrediction: '/Run unit tests next',
         isComposing: false,
         dismissed: false,
         cursorAtEnd: true,
