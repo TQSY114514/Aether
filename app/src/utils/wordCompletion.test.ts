@@ -85,14 +85,21 @@ describe('wordCompletion engine', () => {
     })
 
     const secCorpus = buildWordCorpus(
-      [{ role: 'assistant', content: 'Run API_TOKEN=exampleSecretValue, call $dollarSym(), caféWidget, 调用alphaFunc(), result=betaFunc(), gammaFunc($item).' }],
+      [{
+        role: 'assistant',
+        content:
+          'Run `API_TOKEN=backtickSecret`, $env:API_TOKEN=envSecret, db_pass=dbSecretVal, pwd:pwdSecretVal, postgres://admin:hunter2@db.internal/app, call $dollarSym(), caféWidget, πcalculateTotal(), 调用alphaFunc().',
+      }],
       []
     )
-    expect(completeTrailingWord('use exampleS', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use backtickS', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use envS', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use dbSec', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use pwdSec', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use hunt', secCorpus)).toBeNull()
     expect(completeTrailingWord('use dollarS', secCorpus)).toBeNull()
     expect(completeTrailingWord('use Wid', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use calculateT', secCorpus)).toBeNull()
     expect(completeTrailingWord('use alphaF', secCorpus)).toEqual({ suffix: 'unc', word: 'alphaFunc' })
-    expect(completeTrailingWord('use betaF', secCorpus)).toEqual({ suffix: 'unc', word: 'betaFunc' })
-    expect(completeTrailingWord('use gammaF', secCorpus)).toEqual({ suffix: 'unc', word: 'gammaFunc' })
   })
 })

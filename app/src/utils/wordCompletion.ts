@@ -75,14 +75,14 @@ function indexText(
         }
         prevLatin = hasTrailingPunct ? null : stripped
       } else {
-        // Still learn identifiers wrapped in punctuation (e.g., parseWidget(), [widgetName]),
-        // compact calls (result=parseWidget(), parseWidget($item)), and CJK-adjacent names
-        // (调用parseWidget()), while skipping env/secret assignments and not stripping $ / accented prefixes.
-        const isSecretAssign =
-          /^[A-Z][A-Z0-9_]{2,}[=:]/.test(rawTok) ||
-          /^[A-Za-z0-9_.-]*(?:token|secret|key|password|passwd|auth|bearer|cookie|credential)[A-Za-z0-9_.-]*[=:]/i.test(rawTok)
-        if (!isSecretAssign) {
-          const embedded = rawTok.match(/(?<![A-Za-z0-9_$\u00C0-\u024F])[A-Za-z_][A-Za-z0-9_.-]{2,}/g)
+        // Still learn identifiers wrapped in punctuation (e.g., parseWidget(), [widgetName])
+        // and CJK-adjacent names (调用alphaFunc()), while rejecting non-Latin identifier prefixes
+        // (πcalculateTotal, caféWidget). Skip tokens containing =, :, @, or $ so assignments,
+        // backtick-wrapped secrets, connection strings, and $symbols are never indexed.
+        if (!/[=:@$]/.test(rawTok)) {
+          const embedded = rawTok.match(
+            /(?:(?<![\p{L}\p{N}_$])|(?<=[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]))[A-Za-z_][A-Za-z0-9_.-]{2,}/gu
+          )
           if (embedded) {
             for (const id of embedded) {
               bumpWord(corpus.words, id, wordWeight)
