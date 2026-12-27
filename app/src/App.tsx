@@ -18,6 +18,7 @@ import HandoffModal from '@/components/chat/HandoffModal'
 import FirstRunWizard from '@/components/onboarding/FirstRunWizard'
 import { useFeatureFlag } from '@/utils/featureFlags'
 import { PanelLeft, ChevronLeft } from 'lucide-react'
+import { LazyMotion, MotionConfig, domMax } from 'motion/react'
 import { t } from '@/utils/i18n'
 
 const VIEW_TITLES: Record<string, string> = {
@@ -316,6 +317,8 @@ export default function App() {
 
   return (
     <ErrorBoundary>
+      <MotionConfig reducedMotion="user">
+        <LazyMotion features={domMax}>
       <div ref={mainRef} className="relative flex h-full w-full overflow-hidden" style={{ backgroundColor: hasBg ? 'transparent' : 'var(--bg-primary)', color: 'var(--text-primary)' }}>
         {hasBg && (
           <div aria-hidden className="fixed inset-0 pointer-events-none"
@@ -376,6 +379,8 @@ export default function App() {
           }} />
         )}
       </div>
+        </LazyMotion>
+      </MotionConfig>
     </ErrorBoundary>
   )
 }

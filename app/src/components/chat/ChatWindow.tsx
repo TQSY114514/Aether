@@ -19,6 +19,8 @@ import MessageNav from './MessageNav'
 import { Search, X, Brain, Lightbulb, ChevronUp, ChevronDown, History, ShieldAlert, Star, Check, Sparkles } from 'lucide-react'
 import { useShallow } from 'zustand/react/shallow'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { AnimatePresence, m } from 'motion/react'
+import { FAST_EXIT, SPRING_SNAPPY } from '@/utils/motion'
 import ArenaResultsDeck from '@/components/arena/ArenaResultsDeck'
 import ThinkingBlock from './ThinkingBlock'
 import ToolCallBlock from './ToolCallBlock'
@@ -1037,30 +1039,49 @@ export default function ChatWindow() {
         </div>
       </div>
 
-      {/* Floating Scroll-to-Bottom capsule when reading earlier history */}
-      {!isAtBottom && !isEmptyChat && (
-        <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
-          <button
-            type="button"
-            onClick={() => {
-              pendingScrollRestoreRef.current = null
-              wheelYieldedRef.current = false
-              setIsAtBottom(true)
-              if (currentSessionId != null) {
-                saveSessionScrollPosition(currentSessionId, { distanceFromBottom: 0, atBottom: true })
+      {/* Floating Scroll-to-Bottom button with interruptible spring enter/exit */}
+      <AnimatePresence>
+        {!isAtBottom && !isEmptyChat && (
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+            <m.button
+              key={isCurrentStreaming ? 'streaming' : 'idle'}
+              type="button"
+              initial={{ opacity: 0, y: 10, scale: 0.9 }}
+              animate={{ opacity: 1, y: 0, scale: 1, transition: SPRING_SNAPPY }}
+              exit={{ opacity: 0, y: 6, scale: 0.92, transition: FAST_EXIT }}
+              whileHover={{ scale: 1.06 }}
+              whileTap={{ scale: 0.94 }}
+              onClick={() => {
+                pendingScrollRestoreRef.current = null
+                wheelYieldedRef.current = false
+                setIsAtBottom(true)
+                if (currentSessionId != null) {
+                  saveSessionScrollPosition(currentSessionId, { distanceFromBottom: 0, atBottom: true })
+                }
+                scrollToBottom(true)
+              }}
+              className={
+                isCurrentStreaming
+                  ? 'pointer-events-auto inline-flex items-center gap-1.5 px-3 h-8 rounded-full border text-[11px] font-medium shadow-md hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer'
+                  : 'pointer-events-auto w-8 h-8 inline-flex items-center justify-center rounded-full border shadow-md hover:border-[var(--accent)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer'
               }
-              scrollToBottom(true)
-            }}
-            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-medium shadow-md hover:border-[var(--accent)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors transition-transform motion-reduce:transition-none cursor-pointer"
-            style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
-            aria-label={t('chat.scroll_to_bottom', '回到最新回复')}
-          >
-            {isCurrentStreaming && <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)] animate-pulse" />}
-            <span>{isCurrentStreaming ? t('chat.streaming_bottom', '正在输出 · 回到最新') : t('chat.scroll_to_bottom', '回到最新回复')}</span>
-            <ChevronDown size={13} style={{ color: 'var(--text-muted)' }} />
-          </button>
-        </div>
-      )}
+              style={{ backgroundColor: 'var(--elevated-bg, var(--bg-primary))', borderColor: 'var(--border)', color: 'var(--text-primary)' }}
+              aria-label={isCurrentStreaming ? t('chat.streaming_bottom', '正在输出 · 回到最新') : t('chat.scroll_to_bottom', '回到最新回复')}
+              title={isCurrentStreaming ? t('chat.streaming_bottom', '正在输出 · 回到最新') : t('chat.scroll_to_bottom', '回到最新回复')}
+            >
+              {isCurrentStreaming && (
+                <>
+                  <span className="aether-step-dots shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true">
+                    <span /><span /><span /><span />
+                  </span>
+                  <span>{t('chat.streaming_bottom', '正在输出 · 回到最新')}</span>
+                </>
+              )}
+              <ChevronDown size={15} style={{ color: isCurrentStreaming ? 'var(--text-muted)' : 'var(--text-primary)' }} aria-hidden="true" />
+            </m.button>
+          </div>
+        )}
+      </AnimatePresence>
 
       <MessageNav messages={messages} activeId={activeMsgId} scrollTo={scrollToMsg} scrollRef={scrollRef} />
 

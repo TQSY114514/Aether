@@ -1,11 +1,12 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, RotateCcw, Info, FileDiff, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle, ExternalLink } from 'lucide-react'
+import { Wrench, ChevronDown, ChevronRight, Check, AlertCircle, ShieldAlert, RotateCcw, Info, FileText, Terminal, Sparkles, Copy, Folder, HelpCircle, ExternalLink } from 'lucide-react'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
-import { cleanDiffLines, countDiffLines } from '@/utils/diff'
+import { countDiffLines } from '@/utils/diff'
 import { showConfirm } from '@/components/ui/feedback'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import MessageImageGrid from './MessageImageGrid'
+import CompactDiffCard from './CompactDiffCard'
 import { stripAnsi, detectCommandFailure, deriveCompactFailureBadge, formatToolLabel, type ToolEntry } from './timelineHelpers'
 
 export { stripAnsi } from './timelineHelpers'
@@ -344,10 +345,10 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
           </span>
         </div>
       </div>
-      {/* Inline red/green Diff card directly visible in the chat stream with top-right Revert */}
+      {/* Inline compact Diff card directly visible in the chat stream with wrap toggle & Revert */}
       {tool.diff && !tool.error && (
         <div className="px-2 pb-2 pt-1 border-t border-[var(--border)]" style={{ backgroundColor: 'var(--content-bg)' }}>
-          <DiffPreview
+          <CompactDiffCard
             diff={tool.diff}
             toolName={tool.name}
             filePath={(tool.args && typeof tool.args === 'object' ? (tool.args as any).path : '') || ''}
@@ -502,110 +503,6 @@ export default function ToolCallBlock({ tool, compact = false }: { tool: ToolCal
           </div>
         </div>
       </div>
-    </div>
-  )
-}
-
-// ─── Diff Preview (Inline Chat Card with Top-Right One-Click Revert) ────────
-// Shows a unified diff for write_file / edit_file / apply_patch results.
-// Green (+) for additions, red (-) for deletions, gray for context.
-
-function DiffPreview({
-  diff,
-  toolName,
-  filePath,
-  checkpointId,
-  rollbackState,
-  onRevert,
-}: {
-  diff: string
-  toolName: string
-  filePath?: string
-  checkpointId?: number | null
-  rollbackState?: 'idle' | 'running' | 'done' | 'error'
-  onRevert?: (e?: React.MouseEvent) => void
-}) {
-  const [showFull, setShowFull] = useState(false)
-  const cleanLines = useMemo(() => cleanDiffLines(diff), [diff])
-  const maxShow = 60
-  const isTruncated = cleanLines.length > maxShow
-  const displayLines = showFull || !isTruncated ? cleanLines : cleanLines.slice(0, maxShow)
-
-  const { added: addedCount, removed: removedCount } = useMemo(() => countDiffLines(diff), [diff])
-
-  return (
-    <div className="rounded-[4px] border overflow-hidden" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)' }}>
-      <div className="flex items-center gap-1.5 px-2.5 py-1.5 border-b" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border)' }}>
-        <FileDiff size={12} style={{ color: 'var(--accent)' }} className="shrink-0" />
-        <span className="text-[11px] font-medium truncate" style={{ color: 'var(--text-primary)' }} title={filePath || undefined}>
-          {toolName === 'write_file' ? t('diff.title_write') : toolName === 'apply_patch' ? t('diff.title_patch') : t('diff.title_edit')}
-          {filePath ? ` · ${filePath.replace(/\\/g, '/').split('/').pop()}` : ''}
-        </span>
-        <div className="ml-auto flex items-center gap-2 shrink-0">
-          <span className="text-[10px] font-mono flex items-center gap-1">
-            {addedCount > 0 && <span style={{ color: 'var(--success)' }}>+{addedCount}</span>}
-            {removedCount > 0 && <span style={{ color: 'var(--error)' }}>−{removedCount}</span>}
-          </span>
-          {checkpointId && onRevert && (
-            <button
-              type="button"
-              onClick={onRevert}
-              disabled={rollbackState === 'running' || rollbackState === 'done'}
-              className="inline-flex items-center gap-1 rounded-[3px] border px-2 py-0.5 text-[10px] font-medium transition-colors duration-150 motion-reduce:transition-none active:scale-[0.98] motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-60 disabled:cursor-not-allowed hover:bg-[var(--bg-primary)] cursor-pointer"
-              style={{
-                borderColor: rollbackState === 'done' ? 'var(--success)' : rollbackState === 'error' ? 'var(--error)' : 'var(--border)',
-                color: rollbackState === 'done' ? 'var(--success)' : rollbackState === 'error' ? 'var(--error)' : 'var(--text-primary)',
-              }}
-              title={t('diff.revert_turn_tooltip', '一键撤回本轮修改')}
-            >
-              <RotateCcw size={10} />
-              <span>
-                {rollbackState === 'running'
-                  ? t('tool.rollback.running')
-                  : rollbackState === 'done'
-                  ? t('tool.rollback.done')
-                  : rollbackState === 'error'
-                  ? t('tool.rollback.error')
-                  : t('diff.revert_turn', 'Revert / 一键撤回本轮修改')}
-              </span>
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="overflow-x-auto max-h-60 overflow-y-auto p-1 leading-relaxed" style={{ backgroundColor: 'var(--bg-primary)' }}>
-        <pre className="font-mono text-[11px]">
-          {displayLines.map((line: string, i: number) => {
-            if (line.startsWith('+')) {
-              return (
-                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={toneStyle('success', 'diff')}>
-                  {line}
-                </div>
-              )
-            }
-            if (line.startsWith('-')) {
-              return (
-                <div key={i} className="border-l-2 px-2 py-0.5 whitespace-pre" style={toneStyle('error', 'diff')}>
-                  {line}
-                </div>
-              )
-            }
-            if (line.startsWith('@@')) {
-              return <div key={i} className="text-[10px] text-[var(--accent)] bg-[var(--bg-secondary)] px-2 py-0.5 rounded-[2px] opacity-80 my-0.5 font-semibold whitespace-pre">{line}</div>
-            }
-            return <div key={i} className="border-l-2 border-transparent px-2 py-0.5 text-[var(--text-secondary)] whitespace-pre">{line || ' '}</div>
-          })}
-        </pre>
-      </div>
-      {isTruncated && (
-        <button
-          type="button"
-          onClick={() => setShowFull(true)}
-          className="w-full text-[10px] py-1 border-t hover:bg-[var(--border)]/40 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer"
-          style={{ color: 'var(--text-muted)', borderColor: 'var(--border)' }}
-        >
-          {t('diff.expand_all_lines', cleanLines.length)}
-        </button>
-      )}
     </div>
   )
 }

@@ -38,7 +38,15 @@ Distilled from `jakubkrehel/skills` (interface craft) and `aiuxplayground.com` (
 - **Dual state machine for agent UI**: render message state (`queued` / `thinking` / `streaming` / `complete` / `error`) and nested tool-call state (`input-streaming` / `running` / `approval-requested` / `output` / `error`) inline and independently. Permission gates must expose exact payload/target args with explicit approve/deny controls.
 - **Diff-audit workflow (for major redesigns)**: before rewriting a complex screen, audit current defects against `DESIGN.md` tokens first, then propose 3 distinct structural directions explaining the trade-offs before editing code.
 
-## 4. Verification Loop
+## 4. Motion Physics & Agent-UI Critique
+
+Distilled from `motiondivision/motion`, `flohoeller/affectui` (Clean variant), `pbakaus/impeccable`, and `LottieFiles/motion-design-skill`:
+
+- **Shared spring physics (`app/src/utils/motion.ts`)**: wrap the app root in `<MotionConfig reducedMotion="user"><LazyMotion features={domMax}>`. Use `m.*` with `SPRING_PILL` (`layoutId`) on small static segmented controls, `SPRING_SNAPPY` / `FAST_EXIT` (`AnimatePresence`) on popovers and floating buttons, and `SPRING_SOFT` on disclosures. Never attach `layout` to `@tanstack/react-virtual` rows.
+- **Clean agent UI cards**: keep tool rows hairline-flat with a single-line summary (`N tools · Worked for Xs`), a horizontal process-to-answer elapsed divider, compact diffs with line-number gutters and a soft-wrap toggle, and bottom-fade `Expand all N lines` for long outputs.
+- **Pre-ship critique pass**: verify visual hierarchy at a glance (no nested border soup), purposeful timing choreography (fast exits ≤ 150ms, zero overshoot flicker), zero dead clicks or truncated labels without recovery, WCAG AA contrast across light/dark themes, and zero motion under `prefers-reduced-motion: reduce`.
+
+## 5. Verification Loop
 
 ```bash
 cd app

@@ -512,6 +512,8 @@ textarea, input {
 .mc del { opacity: 0.6; }
 .mc a { color: var(--link, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
 .mc a:hover { color: var(--link-hover, var(--accent-hover)); }
+.mc .mc-link-icon { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; opacity: 0.78; flex-shrink: 0; }
+.mc a.mc-ext-link:hover .mc-link-icon { opacity: 1; }
 .mc strong { font-weight: 600; }
 .mc em { font-style: italic; }
 .mc h2 { font-size: 1.15em; font-weight: 650; letter-spacing: -0.015em; margin: 14px 0 6px; color: var(--text-primary); }
@@ -1029,18 +1031,6 @@ pre.code-block.mc-copy-sweep::after {
   opacity: 0;
   transform: translateX(14%);
   pointer-events: none;
-}
-
-/* Shared segmented indicator thumb (RTL-aware logical direction) */
-.seg-thumb {
-  transform: translateX(0%);
-  transition: transform var(--dur-base) var(--ease-out);
-}
-.seg-thumb[data-pos="1"] {
-  transform: translateX(100%);
-}
-[dir="rtl"] .seg-thumb[data-pos="1"] {
-  transform: translateX(-100%);
 }
 
 /* Accessibility: prefers-reduced-motion fallback */
