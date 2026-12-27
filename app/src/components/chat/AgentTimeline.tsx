@@ -305,7 +305,7 @@ function AgentTimeline({
             onClick={toggleActivity}
             aria-expanded={activityOpen}
             aria-label={t('timeline.toggle_activity')}
-            className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[11.5px] tabular-nums text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer shrink-0"
+            className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[11.5px] tabular-nums text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0"
           >
             <span>{settledSummary}</span>
             {activityOpen

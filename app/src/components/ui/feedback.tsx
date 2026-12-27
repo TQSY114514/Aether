@@ -169,7 +169,15 @@ function Toaster() {
             animate={{ opacity: 1, y: 0, scale: 1, pointerEvents: 'auto', transition: mt.snappy }}
             exit={{ opacity: 0, y: 6, scale: 0.96, pointerEvents: 'none', transition: mt.exit }}
             onClick={() => handleSessionClick(ct)}
-            className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs cursor-pointer hover:opacity-95 max-w-sm"
+            role="button"
+            tabIndex={0}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault()
+                handleSessionClick(ct)
+              }
+            }}
+            className="flex items-center gap-2.5 px-3.5 py-2.5 rounded-lg border shadow-lg text-xs cursor-pointer transition-[opacity,background-color] duration-[var(--dur-fast)] motion-reduce:transition-none hover:opacity-95 active:opacity-85 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] max-w-sm"
             style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--accent)', color: 'var(--text-primary)' }}
           >
             <Bell size={14} className="shrink-0" style={{ color: 'var(--accent)' }} />

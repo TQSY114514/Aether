@@ -218,7 +218,7 @@ export default function ArtifactsPopover({
           aria-expanded={open}
           aria-haspopup="menu"
           aria-label={t('outputs.aria', totalCount)}
-          className="relative h-7 w-7 inline-flex items-center justify-center rounded-[6px] border cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] hover:bg-[var(--bg-secondary)] active:opacity-85"
+          className="relative h-7 w-7 inline-flex items-center justify-center rounded-[6px] border cursor-pointer transition-colors duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] hover:bg-[var(--bg-secondary)] active:opacity-85 disabled:opacity-40 disabled:cursor-not-allowed"
           style={
             open
               ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }

@@ -1070,7 +1070,8 @@ pre.code-block.mc-copy-sweep::after {
   opacity: 1;
 }
 .cm-smooth-caret-bar[data-state="breathing"] {
-  animation: aetherCaretBreath 1200ms ease-in-out infinite;
+  /* Standard 1.2s caret blink cycle with shared ease-in-out curve */
+  animation: aetherCaretBreath 1200ms var(--ease-in-out) infinite;
 }
 [data-window-blurred="true"] .cm-smooth-caret-bar {
   animation-play-state: paused;
@@ -1091,7 +1092,7 @@ pre.code-block.mc-copy-sweep::after {
   left: 0;
   border-radius: 1px;
   pointer-events: none;
-  animation: aetherCaretTrailFade 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: aetherCaretTrailFade var(--dur-base) var(--ease-out) forwards;
 }
 .cm-smooth-caret-trail[data-dir="right"] {
   transform-origin: right center;
@@ -1124,14 +1125,14 @@ pre.code-block.mc-copy-sweep::after {
   to { opacity: 1; }
 }
 .aether-stream-word {
-  animation: aetherWordFade 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: aetherWordFade var(--dur-base) var(--ease-out) both;
 }
 @keyframes aetherBlockSettle {
   from { opacity: 0.65; }
   to { opacity: 1; }
 }
 .aether-stream-block {
-  animation: aetherBlockSettle 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: aetherBlockSettle var(--dur-base) var(--ease-out) both;
 }
 
 /* Accessibility: prefers-reduced-motion fallback */

@@ -85,10 +85,14 @@ describe('wordCompletion engine', () => {
     })
 
     const secCorpus = buildWordCorpus(
-      [{ role: 'assistant', content: 'Run API_TOKEN=exampleSecretValue and call $dollarSym().' }],
+      [{ role: 'assistant', content: 'Run API_TOKEN=exampleSecretValue, call $dollarSym(), caféWidget, 调用alphaFunc(), result=betaFunc(), gammaFunc($item).' }],
       []
     )
     expect(completeTrailingWord('use exampleS', secCorpus)).toBeNull()
     expect(completeTrailingWord('use dollarS', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use Wid', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use alphaF', secCorpus)).toEqual({ suffix: 'unc', word: 'alphaFunc' })
+    expect(completeTrailingWord('use betaF', secCorpus)).toEqual({ suffix: 'unc', word: 'betaFunc' })
+    expect(completeTrailingWord('use gammaF', secCorpus)).toEqual({ suffix: 'unc', word: 'gammaFunc' })
   })
 })

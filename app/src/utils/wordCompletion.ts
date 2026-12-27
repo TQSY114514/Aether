@@ -75,11 +75,14 @@ function indexText(
         }
         prevLatin = hasTrailingPunct ? null : stripped
       } else {
-        // Still learn identifiers wrapped in punctuation (e.g., parseWidget(), [widgetName])
-        // without pairing bigrams across punctuation/operator boundaries.
-        // Skip assignment/header tokens (e.g., API_TOKEN=secret) so credentials are never indexed.
-        if (!/[=:]/.test(rawTok) && !/[$]\w/.test(rawTok)) {
-          const embedded = rawTok.match(/(?<![\p{L}\p{N}_$])[A-Za-z_][A-Za-z0-9_.-]{2,}/gu)
+        // Still learn identifiers wrapped in punctuation (e.g., parseWidget(), [widgetName]),
+        // compact calls (result=parseWidget(), parseWidget($item)), and CJK-adjacent names
+        // (调用parseWidget()), while skipping env/secret assignments and not stripping $ / accented prefixes.
+        const isSecretAssign =
+          /^[A-Z][A-Z0-9_]{2,}[=:]/.test(rawTok) ||
+          /^[A-Za-z0-9_.-]*(?:token|secret|key|password|passwd|auth|bearer|cookie|credential)[A-Za-z0-9_.-]*[=:]/i.test(rawTok)
+        if (!isSecretAssign) {
+          const embedded = rawTok.match(/(?<![A-Za-z0-9_$\u00C0-\u024F])[A-Za-z_][A-Za-z0-9_.-]{2,}/g)
           if (embedded) {
             for (const id of embedded) {
               bumpWord(corpus.words, id, wordWeight)

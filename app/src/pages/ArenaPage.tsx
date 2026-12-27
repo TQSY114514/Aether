@@ -251,7 +251,7 @@ export default function ArenaPage() {
           <button
             type="button"
             onClick={() => setActiveTab('compare')}
-            className={`relative px-3 py-1 rounded-[5px] transition-colors cursor-pointer ${
+            className={`relative px-3 py-1 rounded-[5px] transition-colors motion-reduce:transition-none cursor-pointer active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
               activeTab === 'compare'
                 ? 'text-[var(--text-primary)] font-semibold'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
@@ -270,7 +270,7 @@ export default function ArenaPage() {
           <button
             type="button"
             onClick={() => setActiveTab('benchmark')}
-            className={`relative px-3 py-1 rounded-[5px] transition-colors cursor-pointer ${
+            className={`relative px-3 py-1 rounded-[5px] transition-colors motion-reduce:transition-none cursor-pointer active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
               activeTab === 'benchmark'
                 ? 'text-[var(--text-primary)] font-semibold'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'

@@ -1,8 +1,8 @@
 import { EditorView, ViewPlugin, type ViewUpdate } from '@codemirror/view'
 
-const CARET_GLIDE_CLICK_MS = 120
-const CARET_GLIDE_TYPE_MS = 85
-const CARET_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)'
+const CARET_GLIDE_CLICK = 'var(--dur-press)'
+const CARET_GLIDE_TYPE = '85ms'
+const CARET_EASE = 'var(--ease-out)'
 const BREATH_DELAY_MS = 450
 const REST_DELAY_MS = 8000
 const TRAIL_MIN_DX = 4
@@ -200,8 +200,8 @@ class SmoothCaretPlugin {
         this.bar.style.visibility = 'visible'
 
         if (sameLine && moved) {
-          const dur = typed ? CARET_GLIDE_TYPE_MS : CARET_GLIDE_CLICK_MS
-          this.bar.style.transition = `transform ${dur}ms ${CARET_EASE}`
+          const dur = typed ? CARET_GLIDE_TYPE : CARET_GLIDE_CLICK
+          this.bar.style.transition = `transform ${dur} ${CARET_EASE}`
           this.spawnTrail(this.prevX, x, y, h)
         } else {
           this.bar.style.transition = 'none'
