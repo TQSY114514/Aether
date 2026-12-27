@@ -1031,8 +1031,9 @@ ipcMain.handle('chat:complete', handleChatComplete)
               if (delta) {
                 idle.touch()
                 streamThinkingContent += delta
-                if (!hasThinking) {
+                if (!hasThinking || thinkingEnded) {
                   hasThinking = true
+                  thinkingEnded = false
                   thinkingStartedAt = Date.now()
                   try { wc?.send('chat:thinking-start', { messageId: msgId, sessionId, startedAt: thinkingStartedAt }) } catch {}
                 }
