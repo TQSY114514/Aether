@@ -491,14 +491,20 @@ function initDatabase() {
       const legacyStmt = db.prepare(
         "SELECT id, snapshot FROM agent_checkpoint WHERE rolled_back_at IS NULL AND snapshot LIKE '%skippedReason%'"
       );
-      const upd = db.prepare("UPDATE agent_checkpoint SET skipped_only = ? WHERE id = ?");
+      const idsToMark = [];
       for (const r of legacyStmt.iterate()) {
         try {
           const snap = JSON.parse(r.snapshot || "{}");
           if (isCheckpointSnapshotSkippedOnly(snap)) {
-            upd.run(1, r.id);
+            idsToMark.push(r.id);
           }
         } catch {}
+      }
+      if (idsToMark.length > 0) {
+        const upd = db.prepare("UPDATE agent_checkpoint SET skipped_only = 1 WHERE id = ?");
+        for (const id of idsToMark) {
+          upd.run(id);
+        }
       }
     } catch {}
   }

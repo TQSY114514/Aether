@@ -482,14 +482,17 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
       ctx.key = ''
       ctx.budget -= 2
       let processed = 0
+      const markerReserve = jsonLen(`…[+${args.length} truncated]`) + 2
       for (const item of args.slice(0, 40)) {
-        if (ctx.budget <= 14) break
+        if (ctx.budget <= markerReserve) break
         ctx.budget -= 1
         out.push(redactArgs(item, depth + 1, ctx))
         processed++
       }
       if (args.length > processed) {
-        out.push(`…[+${args.length - processed} truncated]`)
+        const marker = `…[+${args.length - processed} truncated]`
+        ctx.budget -= jsonLen(marker) + 1
+        out.push(marker)
       }
       ctx.key = prevKey
       return out

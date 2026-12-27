@@ -793,9 +793,21 @@ function rollbackCheckpoint(id, opts = {}) {
   }
 
   if (snapshot.preWrite) {
-    const targetPaths = Array.isArray(cp.affected_paths) && cp.affected_paths.length > 0
-      ? cp.affected_paths
-      : null
+    const dirSet = new Set(
+      (snapshot.files || [])
+        .filter((f) => f && f.isDirectory && f.path)
+        .map((f) => (process.platform === 'win32' ? path.resolve(f.path).toLowerCase() : path.resolve(f.path)))
+    )
+    const fileTargets = Array.isArray(cp.affected_paths)
+      ? cp.affected_paths.filter((p) => {
+          if (!p) return false
+          const norm = process.platform === 'win32' ? path.resolve(p).toLowerCase() : path.resolve(p)
+          if (dirSet.has(norm)) return false
+          try { if (fs.statSync(p).isDirectory()) return false } catch {}
+          return true
+        })
+      : []
+    const targetPaths = fileTargets.length > 0 ? fileTargets : null
     const preRes = preWriteRes || rollbackPreWriteSnapshot(snapshot.preWrite, targetPaths)
     if (preRes.success) {
       db.markAgentCheckpointRolledBack(id)
