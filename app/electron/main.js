@@ -189,7 +189,7 @@ function isInternalNavUrl(url) {
   } catch { return false }
 }
 
-function createWindow() {
+function createWindow(onFirstLoad) {
   // Packaged: resources are copied next to app.asar under
   // {resourcesPath}/resources via extraResources; in dev they live at
   // {appRoot}/resources. Inside asar, __dirname stays virtual so `..` can
@@ -268,6 +268,10 @@ function createWindow() {
       mainWindow?.focus()
     }
   })
+
+  if (typeof onFirstLoad === 'function' && mainWindow.webContents && typeof mainWindow.webContents.once === 'function') {
+    mainWindow.webContents.once('did-finish-load', onFirstLoad)
+  }
 
   if (process.env.NODE_ENV === 'development' || process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL('http://localhost:5173')
@@ -441,10 +445,9 @@ app.whenReady().then(async () => {
     await startStaticServer(distDir)
     log.info(`Static server on http://127.0.0.1:${actualDistPort}`)
   }
-  createWindow()
-  createTray()
-  setupGlobalShortcut()
-  setupIpcHandlers()
+  // Prune stale empty placeholder sessions before exposing sessions to the renderer
+  // so loadSessions() can never select an ID that deferred cleanup later deletes.
+  try { await db.pruneEmptySessions() } catch (e) { log.warn('pruneEmptySessions failed:', e.message) }
 
   // Defer non-critical startup work until after the window paints its first
   // frame (with a fallback timer for headless smoke boots / slow loads) so cold
@@ -456,7 +459,6 @@ app.whenReady().then(async () => {
     deferredStarted = true
     if (deferredTimer) { clearTimeout(deferredTimer); deferredTimer = null }
     setImmediate(() => {
-      try { Promise.resolve(db.pruneEmptySessions()).catch((e) => log.warn('pruneEmptySessions failed:', e.message)) } catch (e) { log.warn('pruneEmptySessions failed:', e.message) }
       try { const { scanSkills } = require('./llm/skills'); scanSkills() } catch (e) { log.warn('skill scan failed:', e.message) }
       try { require('./llm/curator').maybeRunCurator(db) } catch (e) { log.warn('curator init failed:', e.message) }
       try { require('./llm/hooks').scanHooks() } catch (e) { log.warn('hooks scan failed:', e.message) }
@@ -494,12 +496,11 @@ app.whenReady().then(async () => {
       mcpManager.connectAll(mcpServers).catch(() => {})
     })
   }
-  const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
-  if (wc && typeof wc.once === 'function') {
-    wc.once('did-finish-load', runDeferredStartup)
-  }
+  createWindow(runDeferredStartup)
+  createTray()
+  setupGlobalShortcut()
+  setupIpcHandlers()
   deferredTimer = setTimeout(runDeferredStartup, 1200)
-  if (typeof deferredTimer.unref === 'function') deferredTimer.unref()
 
   // Auto-update (electron-updater, GitHub provider). No-op in dev; in a packaged
   // build it checks the latest Release and downloads if newer. Unsigned build:

@@ -69,7 +69,7 @@ export default function HandoffModal() {
   }, [open, currentSessionId, initialGoal, generateDraft])
 
   const activeDialog = Boolean(open && currentSessionId)
-  const { mounted: presenceMounted, state: presenceState } = usePresence(activeDialog, 150)
+  const { mounted: presenceMounted, state: presenceState } = usePresence(activeDialog, 150, { animateOnMount: true })
 
   useEffect(() => {
     if (!activeDialog) return

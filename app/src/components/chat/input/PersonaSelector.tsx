@@ -331,19 +331,13 @@ export default function PersonaSelector({
               type="button"
               onClick={() => {
                 setOpen(false)
+                const win = window as Window & {
+                  __aetherPendingSettingsTab?: string
+                  __aetherPendingSettingsScrollId?: string
+                }
+                win.__aetherPendingSettingsTab = 'providers-routing'
+                win.__aetherPendingSettingsScrollId = 'settings-personas-card'
                 useStore.getState().setCurrentView('settings')
-                setTimeout(() => {
-                  window.dispatchEvent(new CustomEvent('aether:settings-tab', { detail: 'providers-routing' }))
-                  setTimeout(() => {
-                    const prefersReducedMotion =
-                      typeof window !== 'undefined' &&
-                      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-                    document.getElementById('settings-personas-card')?.scrollIntoView({
-                      behavior: prefersReducedMotion ? 'auto' : 'smooth',
-                      block: 'start',
-                    })
-                  }, 50)
-                }, 30)
               }}
               className="w-full text-left px-2 py-1.5 rounded-[5px] transition-colors hover:bg-[var(--bg-secondary)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 flex items-center gap-1.5 cursor-pointer text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
             >

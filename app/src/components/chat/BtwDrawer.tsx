@@ -35,7 +35,7 @@ export default function BtwDrawer() {
   const open = useStore((s) => s.btwOpen)
   const setOpen = useStore((s) => s.setBtwOpen)
   const currentSessionId = useStore((s) => s.currentSessionId)
-  const { mounted, state } = usePresence(open, 160)
+  const { mounted, state } = usePresence(open, 160, { animateOnMount: true })
   const lastSessionIdRef = useRef<number | null>(currentSessionId)
   useEffect(() => {
     if (open) lastSessionIdRef.current = currentSessionId

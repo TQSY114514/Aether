@@ -24,10 +24,8 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
   }
 
   const openModelSettings = () => {
+    ;(window as Window & { __aetherPendingSettingsTab?: string }).__aetherPendingSettingsTab = 'providers-routing'
     setCurrentView('settings')
-    setTimeout(() => {
-      window.dispatchEvent(new CustomEvent('aether:settings-tab', { detail: 'providers-routing' }))
-    }, 30)
   }
 
   return (
