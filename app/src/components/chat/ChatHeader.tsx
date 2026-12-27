@@ -142,7 +142,7 @@ export default function ChatHeader({
                     value={localArenaIds[slot] ?? ''}
                     onChange={(e) => onSetModelSlot(slot, Number(e.target.value) || null)}
                     aria-label={t(slot === 0 ? 'chat.arena.model1' : 'chat.arena.model2')}
-                    className="h-5.5 text-[11px] font-medium px-1.5 rounded-[4px] border-0 outline-none max-w-[100px] lg:max-w-[125px] truncate cursor-pointer transition-colors motion-reduce:transition-none"
+                    className="h-5.5 text-[11px] font-medium px-1.5 rounded-[4px] border-0 outline-none max-w-[100px] lg:max-w-[125px] truncate cursor-pointer hover:bg-[var(--bg-secondary)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none"
                     style={{ backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }}
                   >
                     <option value="">{t(slot === 0 ? 'chat.arena.model1' : 'chat.arena.model2')}</option>
@@ -159,7 +159,7 @@ export default function ChatHeader({
               value={arenaTemperatures ? arenaTemperatures.join(',') : ''}
               onChange={(e) => { const v = e.target.value; onSetArenaTemperatures(v ? v.split(',').map(Number) : null) }}
               title={t('chat.arena.temp_title')}
-              className="hidden lg:block h-7 text-[11px] font-medium px-1.5 rounded-[6px] border outline-none max-w-[95px] transition-colors motion-reduce:transition-none cursor-pointer"
+              className="hidden lg:block h-7 text-[11px] font-medium px-1.5 rounded-[6px] border outline-none max-w-[95px] hover:bg-[var(--bg-secondary)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-40 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none cursor-pointer"
               style={{ backgroundColor: 'var(--content-bg)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
             >
               <option value="">{t('chat.arena.single')}</option>

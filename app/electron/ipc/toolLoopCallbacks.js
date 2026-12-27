@@ -459,25 +459,64 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     str = redactText(stripInlineImages(str))
     return str.length > max ? str.slice(0, max) + '\n…[truncated]' : str
   }
-  const redactArgs = (args, depth = 0) => {
+  const PRIORITY_ARG_KEYS = ['path', 'file_path', 'command', 'tool_name']
+  const MAX_ARGS_BUDGET = 16000
+  const redactArgs = (args, depth = 0, ctx = { toolName: '', budget: MAX_ARGS_BUDGET, key: '' }) => {
     if (args == null) return args
-    if (typeof args === 'string') return capText(args, 2000)
-    if (depth > 4) return '[nested]'
-    if (Array.isArray(args)) {
-      return args.slice(0, 40).map((item) => redactArgs(item, depth + 1))
+    if (typeof args === 'string') {
+      const perFieldCap = ctx.toolName === 'run_command' && ctx.key === 'command' && depth <= 1 ? 12000 : 2000
+      const cap = Math.min(perFieldCap, Math.max(0, ctx.budget))
+      if (cap === 0) return '…[truncated]'
+      const val = capText(args, cap)
+      ctx.budget -= val ? val.length : 0
+      return val
     }
-    if (typeof args === 'object') {
-      const out = {}
-      for (const [k, val] of Object.entries(args)) {
-        out[k] = redactArgs(val, depth + 1)
+    if (depth > 4) return '[nested]'
+    if (ctx.budget <= 0) return '[truncated]'
+    if (Array.isArray(args)) {
+      const out = []
+      const prevKey = ctx.key
+      ctx.key = ''
+      for (const item of args.slice(0, 40)) {
+        if (ctx.budget <= 0) { out.push('[truncated]'); break }
+        out.push(redactArgs(item, depth + 1, ctx))
       }
+      ctx.key = prevKey
       return out
     }
+    if (typeof args === 'object') {
+      const entries = Object.entries(args)
+      entries.sort(([a], [b]) => {
+        const ai = PRIORITY_ARG_KEYS.indexOf(a)
+        const bi = PRIORITY_ARG_KEYS.indexOf(b)
+        if (ai !== -1 && bi !== -1) return ai - bi
+        if (ai !== -1) return -1
+        if (bi !== -1) return 1
+        return 0
+      })
+      const out = {}
+      const prevKey = ctx.key
+      let omitted = 0
+      for (const [k, val] of entries) {
+        const keyCost = k.length + 6
+        if (ctx.budget <= keyCost && !PRIORITY_ARG_KEYS.includes(k)) {
+          omitted++
+          continue
+        }
+        ctx.budget -= keyCost
+        ctx.key = k
+        out[k] = redactArgs(val, depth + 1, ctx)
+      }
+      ctx.key = prevKey
+      if (omitted > 0) out._omittedKeys = omitted
+      return out
+    }
+    ctx.budget -= String(args).length
     return args
   }
   const compactToolForDb = (tool) => ({
     name: tool.name,
-    args: redactArgs(tool.args),
+    args: redactArgs(tool.args, 0, { toolName: tool.name, budget: MAX_ARGS_BUDGET, key: '' }),
     result: capText(tool.result),
     error: capText(tool.error, 2000),
     failureKind: tool.failure_kind ?? tool.failureKind ?? null,

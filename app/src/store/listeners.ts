@@ -343,14 +343,14 @@ export function ensureToolCallListener() {
       const last = existing[existing.length - 1]
       const isCompletion = entry.result != null || entry.error != null
       let nextCalls = [...existing, entry]
-      if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null) {
-        nextCalls = [...existing.slice(0, -1), entry]
-      } else if (isCompletion) {
+      if (isCompletion) {
         const pendingIdx = existing.findIndex((c) => c.name === entry.name && c.result == null && c.error == null)
         if (pendingIdx >= 0) {
           nextCalls = [...existing]
           nextCalls[pendingIdx] = entry
         }
+      } else if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null) {
+        nextCalls = [...existing.slice(0, -1), entry]
       }
       const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
       const toolDepth = typeof entry.depth === 'number' ? entry.depth : 0
