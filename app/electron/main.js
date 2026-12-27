@@ -446,46 +446,60 @@ app.whenReady().then(async () => {
   setupGlobalShortcut()
   setupIpcHandlers()
 
-  // Defer non-critical housekeeping until after the window & IPC are ready
-  // so cold startup opens the UI immediately without blocking on filesystem scans.
-  setImmediate(() => {
-    try { Promise.resolve(db.pruneEmptySessions()).catch((e) => log.warn('pruneEmptySessions failed:', e.message)) } catch (e) { log.warn('pruneEmptySessions failed:', e.message) }
-    try { const { scanSkills } = require('./llm/skills'); scanSkills() } catch (e) { log.warn('skill scan failed:', e.message) }
-    try { require('./llm/curator').maybeRunCurator(db) } catch (e) { log.warn('curator init failed:', e.message) }
-    try { require('./llm/hooks').scanHooks() } catch (e) { log.warn('hooks scan failed:', e.message) }
-    try {
-      const br = require('./llm/backgroundReview')
-      if (br.isReviewEnabled(db)) {
-        const model = db.getPrimaryModel()
-        const provider = model ? db.getProvider(model.provider_id) : null
-        if (provider && model && typeof br.runPendingReviews === 'function') {
-          br.runPendingReviews(db, { provider, model })
-            .then(() => {})
-            .catch((e) => log.warn('backgroundReview flush failed:', e && e.message))
+  // Defer non-critical startup work until after the window paints its first
+  // frame (with a fallback timer for headless smoke boots / slow loads) so cold
+  // startup reaches interactive UI immediately.
+  let deferredStarted = false
+  let deferredTimer = null
+  const runDeferredStartup = () => {
+    if (deferredStarted) return
+    deferredStarted = true
+    if (deferredTimer) { clearTimeout(deferredTimer); deferredTimer = null }
+    setImmediate(() => {
+      try { Promise.resolve(db.pruneEmptySessions()).catch((e) => log.warn('pruneEmptySessions failed:', e.message)) } catch (e) { log.warn('pruneEmptySessions failed:', e.message) }
+      try { const { scanSkills } = require('./llm/skills'); scanSkills() } catch (e) { log.warn('skill scan failed:', e.message) }
+      try { require('./llm/curator').maybeRunCurator(db) } catch (e) { log.warn('curator init failed:', e.message) }
+      try { require('./llm/hooks').scanHooks() } catch (e) { log.warn('hooks scan failed:', e.message) }
+      try {
+        const br = require('./llm/backgroundReview')
+        if (br.isReviewEnabled(db)) {
+          const model = db.getPrimaryModel()
+          const provider = model ? db.getProvider(model.provider_id) : null
+          if (provider && model && typeof br.runPendingReviews === 'function') {
+            br.runPendingReviews(db, { provider, model })
+              .then(() => {})
+              .catch((e) => log.warn('backgroundReview flush failed:', e && e.message))
+          }
         }
-      }
-    } catch (e) { log.warn('backgroundReview init failed:', e && e.message) }
-  })
-  // Local gateway: expose the API to the VS Code extension / browser / scripts.
-  // Defaults to enabled so external tools work out of the box; bound to 127.0.0.1
-  // and requires a token. Disable via the "Local Gateway" toggle in Settings.
-  try {
-    if ((db.getSetting('gateway_enabled') ?? '1') === '1') {
-      const port = parseInt(db.getSetting('gateway_port') || String(localGateway.DEFAULT_PORT), 10)
-      localGateway.start(db, port)
-      log.info(`Local gateway on http://127.0.0.1:${localGateway.getPort()}`)
-    }
-  } catch (e) { log.warn('gateway start failed:', e.message) }
-  // Cron scheduler: start recurring agent tasks (memory cleanup, skill scan, etc.)
-  try { initScheduler(db) } catch (e) { log.warn('cron scheduler init failed:', e.message) }
-  // Connect to all enabled MCP servers so their tools are available before any
-  // chat uses the agent. Failures are logged inside the manager, never thrown.
-  const mcpServers = db.getMcpServers().filter(s => s.enabled).map(s => ({
-    name: s.name, command: s.command,
-    args: (() => { try { return JSON.parse(s.args) } catch { return [] } })(),
-    env: (() => { try { return JSON.parse(s.env) } catch { return {} } })(),
-  }))
-  mcpManager.connectAll(mcpServers).catch(() => {})
+      } catch (e) { log.warn('backgroundReview init failed:', e && e.message) }
+      // Local gateway: expose the API to the VS Code extension / browser / scripts.
+      // Defaults to enabled so external tools work out of the box; bound to 127.0.0.1
+      // and requires a token. Disable via the "Local Gateway" toggle in Settings.
+      try {
+        if ((db.getSetting('gateway_enabled') ?? '1') === '1' && !localGateway.isRunning()) {
+          const port = parseInt(db.getSetting('gateway_port') || String(localGateway.DEFAULT_PORT), 10)
+          localGateway.start(db, port)
+          log.info(`Local gateway on http://127.0.0.1:${localGateway.getPort()}`)
+        }
+      } catch (e) { log.warn('gateway start failed:', e.message) }
+      // Cron scheduler: start recurring agent tasks (memory cleanup, skill scan, etc.)
+      try { initScheduler(db) } catch (e) { log.warn('cron scheduler init failed:', e.message) }
+      // Connect to all enabled MCP servers so their tools are available before any
+      // chat uses the agent. Failures are logged inside the manager, never thrown.
+      const mcpServers = db.getMcpServers().filter(s => s.enabled).map(s => ({
+        name: s.name, command: s.command,
+        args: (() => { try { return JSON.parse(s.args) } catch { return [] } })(),
+        env: (() => { try { return JSON.parse(s.env) } catch { return {} } })(),
+      }))
+      mcpManager.connectAll(mcpServers).catch(() => {})
+    })
+  }
+  const wc = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+  if (wc && typeof wc.once === 'function') {
+    wc.once('did-finish-load', runDeferredStartup)
+  }
+  deferredTimer = setTimeout(runDeferredStartup, 1200)
+  if (typeof deferredTimer.unref === 'function') deferredTimer.unref()
 
   // Auto-update (electron-updater, GitHub provider). No-op in dev; in a packaged
   // build it checks the latest Release and downloads if newer. Unsigned build:

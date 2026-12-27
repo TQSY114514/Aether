@@ -70,9 +70,9 @@ for (const { file, rel } of allSrcContent) {
   // Unit tests co-located with components are executed by test runners, not imported by UI
   if (basename.endsWith('.test') || basename.endsWith('.spec')) continue
 
-  // Regex to check if imported by name or path
-  // e.g. import Foo from './Foo' or from '@/components/.../Foo'
-  const importPattern = new RegExp(`from\\s+['"][^'"]*\\/${basename}['"]|import\\s+.*\\b${basename}\\b`, 'm')
+  // Regex to check if imported statically or dynamically by name or path
+  // e.g. import Foo from './Foo', from '@/components/.../Foo', or import('@/pages/Foo')
+  const importPattern = new RegExp(`from\\s+['"][^'"]*\\/${basename}['"]|import\\s*\\(\\s*['"][^'"]*\\/${basename}['"]\\s*\\)|import\\s+.*\\b${basename}\\b`, 'm')
   
   // Count occurrences across all files (excluding itself)
   let importCount = 0

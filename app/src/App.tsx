@@ -1,26 +1,29 @@
-import { useEffect, useRef, useState } from 'react'
+import { Suspense, lazy, useEffect, useRef, useState } from 'react'
 import { useStore } from '@/store'
 import { ensureAllListeners } from '@/store'
 import { applyTheme } from '@/utils/theme'
 import Sidebar from '@/components/sidebar/Sidebar'
 import ChatPage from '@/pages/ChatPage'
-import ArenaPage from '@/pages/ArenaPage'
-import SettingPage from '@/pages/SettingPage'
 import PermissionDialog from '@/components/chat/PermissionDialog'
 import CommandPalette from '@/components/CommandPalette'
 import ShortcutOverlay from '@/components/ShortcutOverlay'
 import ErrorBoundary from '@/components/ErrorBoundary'
 import { useUI } from '@/components/ui/feedback'
 import { useShortcuts } from '@/hooks/useShortcuts'
-import CheckpointTimelineDrawer from '@/components/chat/CheckpointTimelineDrawer'
-import BtwDrawer from '@/components/chat/BtwDrawer'
-import HandoffModal from '@/components/chat/HandoffModal'
-import FirstRunWizard from '@/components/onboarding/FirstRunWizard'
 import { useFeatureFlag } from '@/utils/featureFlags'
 import { PanelLeft, ChevronLeft } from 'lucide-react'
 import { m } from 'motion/react'
 import { useMotionTransitions } from '@/utils/motion'
 import { t } from '@/utils/i18n'
+
+const loadArenaPage = () => import('@/pages/ArenaPage')
+const loadSettingPage = () => import('@/pages/SettingPage')
+const ArenaPage = lazy(loadArenaPage)
+const SettingPage = lazy(loadSettingPage)
+const CheckpointTimelineDrawer = lazy(() => import('@/components/chat/CheckpointTimelineDrawer'))
+const BtwDrawer = lazy(() => import('@/components/chat/BtwDrawer'))
+const HandoffModal = lazy(() => import('@/components/chat/HandoffModal'))
+const FirstRunWizard = lazy(() => import('@/components/onboarding/FirstRunWizard'))
 
 const VIEW_TITLES: Record<string, string> = {
   chat: 'sidebar.nav.workspace',
@@ -301,6 +304,37 @@ export default function App() {
   const hasMountedRef = useRef(false)
   useEffect(() => { hasMountedRef.current = true }, [])
 
+  // Latch heavy drawers once opened so cold launch skips loading them while
+  // preserving usePresence exit animations and BTW turn memory after first open.
+  const [mountedOverlays, setMountedOverlays] = useState({ checkpoints: false, btw: false, handoff: false })
+  useEffect(() => {
+    if (!checkpointsOpen && !btwOpen && !handoffOpen) return
+    setMountedOverlays((prev) => {
+      const next = {
+        checkpoints: prev.checkpoints || checkpointsOpen,
+        btw: prev.btw || btwOpen,
+        handoff: prev.handoff || handoffOpen,
+      }
+      return next.checkpoints === prev.checkpoints && next.btw === prev.btw && next.handoff === prev.handoff ? prev : next
+    })
+  }, [checkpointsOpen, btwOpen, handoffOpen])
+
+  // Warm SettingPage chunk during idle time so quick shortcuts (30ms/80ms tab &
+  // persona scroll events) never race a cold dynamic import.
+  useEffect(() => {
+    const warm = () => { void loadSettingPage() }
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number
+      cancelIdleCallback?: (id: number) => void
+    }
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(warm, { timeout: 2000 })
+      return () => { win.cancelIdleCallback?.(id) }
+    }
+    const tid = window.setTimeout(warm, 1200)
+    return () => { window.clearTimeout(tid) }
+  }, [])
+
   useEffect(() => {
     const syncBlur = () => {
       const blurred = document.hidden || !document.hasFocus()
@@ -367,23 +401,39 @@ export default function App() {
                 </div>
               )}
               <div className="flex-1 flex flex-col min-h-0">
-                {renderPage()}
+                <Suspense fallback={<div className="flex-1 min-h-0" />}>
+                  {renderPage()}
+                </Suspense>
               </div>
             </m.div>
           </main>
         </div>
         {/* Fixed overlays stay outside .spatial-stage so transform never traps position:fixed */}
-        <CheckpointTimelineDrawer />
-        <BtwDrawer />
-        <HandoffModal />
+        {mountedOverlays.checkpoints && (
+          <Suspense fallback={null}>
+            <CheckpointTimelineDrawer />
+          </Suspense>
+        )}
+        {mountedOverlays.btw && (
+          <Suspense fallback={null}>
+            <BtwDrawer />
+          </Suspense>
+        )}
+        {mountedOverlays.handoff && (
+          <Suspense fallback={null}>
+            <HandoffModal />
+          </Suspense>
+        )}
         <PermissionDialog />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
         <ShortcutOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         {showWizard && wizardActive && !onboardingDone && (
-          <FirstRunWizard onDone={() => {
-            setWizardActive(false)
-            setOnboardingDone(true)
-          }} />
+          <Suspense fallback={null}>
+            <FirstRunWizard onDone={() => {
+              setWizardActive(false)
+              setOnboardingDone(true)
+            }} />
+          </Suspense>
         )}
       </div>
     </ErrorBoundary>
