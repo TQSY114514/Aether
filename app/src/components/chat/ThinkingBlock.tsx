@@ -137,9 +137,10 @@ export default function ThinkingBlock({
   }, [])
 
   const needsFormattedBody = open || preview
-  const preMountedLenRef = useRef<number>(
-    needsFormattedBody ? separateGluedReasoningBlocks(text).length : text.length
-  )
+  const preMountedLenRef = useRef<number | null>(null)
+  if (preMountedLenRef.current === null) {
+    preMountedLenRef.current = needsFormattedBody ? separateGluedReasoningBlocks(text).length : text.length
+  }
   const scrollRafRef = useRef<number>(0)
   const reducedMotionRef = useRef<boolean>(false)
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
@@ -208,7 +209,7 @@ export default function ThinkingBlock({
 
   const streamingBody = useMemo(() => {
     if (!streaming || !open || reducedMotionRef.current) return null
-    const { settled, tail, tailOffset } = splitSettledTail(cleanText, 240, preMountedLenRef.current)
+    const { settled, tail, tailOffset } = splitSettledTail(cleanText, 240, preMountedLenRef.current ?? 0)
     const segments = segmentFadeWords(tail, tailOffset)
     return { settled, segments }
   }, [cleanText, streaming, open])

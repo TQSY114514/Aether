@@ -1961,5 +1961,6 @@
   "diff.wrap_to_soft": "Switch to soft wrap",
   "composer.ghost.hint_accept": "Tab / Right Arrow accept · Esc dismiss",
   "composer.ghost.accept_btn": "Accept",
-  "composer.ghost.next_btn": "Next ({0}/{1})"
+  "composer.ghost.next_btn": "Next ({0}/{1})",
+  "common.failed": "Operation failed"
 }

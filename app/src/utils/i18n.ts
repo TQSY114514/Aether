@@ -2054,7 +2054,8 @@ const translations: Record<string, Record<string, string>> = {
     "diff.wrap_to_soft": "Switch to soft wrap",
     "composer.ghost.hint_accept": "Tab / Right Arrow accept · Esc dismiss",
     "composer.ghost.accept_btn": "Accept",
-    "composer.ghost.next_btn": "Next ({0}/{1})"
+    "composer.ghost.next_btn": "Next ({0}/{1})",
+    "common.failed": "Operation failed"
   },
   "zh-CN": {
     "common.browse": "浏览...",
@@ -4019,7 +4020,8 @@ const translations: Record<string, Record<string, string>> = {
     "diff.wrap_to_soft": "切换为自动换行",
     "composer.ghost.hint_accept": "Tab / 右方向键 采纳 · Esc 忽略",
     "composer.ghost.accept_btn": "采纳",
-    "composer.ghost.next_btn": "下一个（{0}/{1}）"
+    "composer.ghost.next_btn": "下一个（{0}/{1}）",
+    "common.failed": "操作失败"
   },
   "es": {
     "app.name": "Aether",
@@ -14635,7 +14637,8 @@ const translations: Record<string, Record<string, string>> = {
     "diff.wrap_to_soft": "切換為自動換行",
     "composer.ghost.hint_accept": "Tab / 右方向鍵 採納 · Esc 略過",
     "composer.ghost.accept_btn": "採納",
-    "composer.ghost.next_btn": "下一個（{0}/{1}）"
+    "composer.ghost.next_btn": "下一個（{0}/{1}）",
+    "common.failed": "操作失敗"
   },
   "ar": {
     "app.name": "Aether",

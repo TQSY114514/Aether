@@ -75,6 +75,14 @@ function indexText(
         }
         prevLatin = hasTrailingPunct ? null : stripped
       } else {
+        // Still learn identifiers wrapped in punctuation (e.g., parseWidget(), [widgetName])
+        // without pairing bigrams across punctuation/operator boundaries.
+        const embedded = rawTok.match(/[A-Za-z_][A-Za-z0-9_.-]{2,}/g)
+        if (embedded) {
+          for (const id of embedded) {
+            bumpWord(corpus.words, id, wordWeight)
+          }
+        }
         prevLatin = null
       }
     }

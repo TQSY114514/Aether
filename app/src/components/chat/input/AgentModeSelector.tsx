@@ -102,7 +102,7 @@ export default function AgentModeSelector({ mode, onChange, disabled = false, co
               aria-pressed={isActive}
               aria-label={opt.tooltip}
               style={isActive && opt.activeTone ? { color: opt.activeTone } : undefined}
-              className={`relative h-full inline-flex items-center rounded-[4px] font-medium outline-none select-none transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+              className={`relative h-full inline-flex items-center rounded-[4px] font-medium outline-none select-none transition-[color,transform] duration-[var(--dur-fast)] motion-reduce:transition-none active:scale-[0.98] motion-reduce:transform-none disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
                 compact ? 'px-2 text-[11px]' : 'px-2.5 text-[11px]'
               } ${
                 isActive

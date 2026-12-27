@@ -639,9 +639,10 @@ export default function ChatWindow() {
     const el = scrollRef.current
     if (sid != null && el && !pendingScrollRestoreRef.current) {
       const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      const isAutoChasing = Number(el.dataset.aetherAutoScrollUntil || 0) > performance.now()
       saveSessionScrollPosition(sid, {
         distanceFromBottom,
-        atBottom: wheelYieldedRef.current ? false : distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
+        atBottom: wheelYieldedRef.current ? false : (distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD || isAutoChasing),
       })
     } else {
       flushSessionScrollPositions()
@@ -685,9 +686,10 @@ export default function ChatWindow() {
     const el = scrollRef.current
     if (prevSid != null && prevSid !== currentSessionId && el && !pendingScrollRestoreRef.current) {
       const distanceFromBottom = Math.max(0, el.scrollHeight - el.scrollTop - el.clientHeight)
+      const isAutoChasing = Number(el.dataset.aetherAutoScrollUntil || 0) > performance.now()
       saveSessionScrollPosition(prevSid, {
         distanceFromBottom,
-        atBottom: wheelYieldedRef.current ? false : distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD,
+        atBottom: wheelYieldedRef.current ? false : (distanceFromBottom < SCROLL_AT_BOTTOM_THRESHOLD || isAutoChasing),
       })
     }
     wheelYieldedRef.current = false

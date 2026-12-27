@@ -69,4 +69,19 @@ describe('wordCompletion engine', () => {
     })
     expect(completeTrailingWord('inspect subagentsup', corpus)).toBeNull()
   })
+
+  it('learns embedded code identifiers wrapped in punctuation without crossing bigram boundaries', () => {
+    const corpus = buildWordCorpus(
+      [{ role: 'assistant', content: 'Call parseWidget() and read const [widgetName] = state.' }],
+      []
+    )
+    expect(completeTrailingWord('use parseWid', corpus)).toEqual({
+      suffix: 'get',
+      word: 'parseWidget',
+    })
+    expect(completeTrailingWord('use widgetNa', corpus)).toEqual({
+      suffix: 'me',
+      word: 'widgetName',
+    })
+  })
 })

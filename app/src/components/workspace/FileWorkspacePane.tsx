@@ -149,7 +149,13 @@ export default function FileWorkspacePane({
     }
   }, [effectiveSessionId])
 
-  useEffect(() => { if (previewFilePath) loadFile(previewFilePath) }, [previewFilePath, loadFile])
+  const dirtyPathRef = useRef<string | null>(null)
+  dirtyPathRef.current = editing && file && draft !== file.content ? selectedPath : null
+  useEffect(() => {
+    if (!previewFilePath) return
+    if (dirtyPathRef.current && stripLineSuffix(previewFilePath).path === dirtyPathRef.current) return
+    loadFile(previewFilePath)
+  }, [previewFilePath, loadFile])
 
   useEffect(() => {
     if (!file || !selRange || !codeScrollRef.current) return

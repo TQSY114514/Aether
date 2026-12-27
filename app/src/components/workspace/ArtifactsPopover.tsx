@@ -266,7 +266,7 @@ export default function ArtifactsPopover({
 
             <div className="max-h-80 overflow-y-auto overscroll-contain p-1.5 space-y-1">
               {resolvedFiles.map((file) => {
-                const key = `file:${file.path}`
+                const key = `file:${file.fullPath}`
                 const expanded = selectedKey === key
                 const isDeleted = file.status === 'deleted'
                 const hasDiffCounts = Boolean((file.added && file.added > 0) || (file.removed && file.removed > 0))
@@ -354,11 +354,11 @@ export default function ArtifactsPopover({
                                   window.electronAPI?.system?.openPath?.(file.fullPath, { sessionId })
                                     .then((res) => {
                                       if (res && res.ok === false) {
-                                        toast(res.error || t('common.failed', 'Operation failed'), { type: 'error' })
+                                        toast(res.error || t('common.failed'), { type: 'error' })
                                       }
                                     })
                                     .catch((err) => {
-                                      toast((err as Error)?.message || t('common.failed', 'Operation failed'), { type: 'error' })
+                                      toast((err as Error)?.message || t('common.failed'), { type: 'error' })
                                     })
                                 })}
                                 className="w-full flex items-center gap-2 px-2 py-1 rounded-[5px] text-[11.5px] cursor-pointer hover:bg-[var(--content-bg)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
@@ -374,11 +374,11 @@ export default function ArtifactsPopover({
                                   window.electronAPI?.system?.showItemInFolder?.(file.fullPath)
                                     .then((res) => {
                                       if (res && res.ok === false) {
-                                        toast(res.error || t('common.failed', 'Operation failed'), { type: 'error' })
+                                        toast(res.error || t('common.failed'), { type: 'error' })
                                       }
                                     })
                                     .catch((err) => {
-                                      toast((err as Error)?.message || t('common.failed', 'Operation failed'), { type: 'error' })
+                                      toast((err as Error)?.message || t('common.failed'), { type: 'error' })
                                     })
                                 })}
                                 className="w-full flex items-center gap-2 px-2 py-1 rounded-[5px] text-[11.5px] cursor-pointer hover:bg-[var(--content-bg)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
