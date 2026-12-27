@@ -80,7 +80,7 @@ export default function CheckpointTimelineDrawer() {
   const openRef = useRef(open)
   useEffect(() => { openRef.current = open }, [open])
   const lastLoadedSidRef = useRef<number | null>(null)
-  const { mounted, state } = usePresence(open, 160)
+  const { mounted, state } = usePresence(open, 160, { animateOnMount: true })
 
   const loadCheckpoints = useCallback(async () => {
     const sid = currentSessionId

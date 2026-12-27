@@ -16,8 +16,15 @@ function copyDir(src, dest) {
 }
 
 function registerSkillsHandlers(ipcMain, db) {
+  let hasScannedOnce = false
   // List discovered skills — includes usage stats and metadata from frontmatter.
   ipcMain.handle('skills:list', () => {
+    if (!hasScannedOnce && skills.getSkills().length === 0) {
+      hasScannedOnce = true
+      try { skills.scanSkills() } catch {}
+    } else if (skills.getSkills().length > 0) {
+      hasScannedOnce = true
+    }
     const usage = skills.getSkillUsage()
     return skills.getSkills().map(s => {
       const u = usage[s.name]
@@ -33,6 +40,7 @@ function registerSkillsHandlers(ipcMain, db) {
 
   // Rescan the skill roots and return the new count.
   ipcMain.handle('skills:rescan', () => {
+    hasScannedOnce = true
     const count = skills.scanSkills()
     return { success: true, count }
   })

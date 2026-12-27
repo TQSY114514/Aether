@@ -35,12 +35,47 @@ const DOMAIN_TABS: DomainTab[] = [
   { key: 'memory-evolution', icon: Brain, labelKey: 'settings.tab.memory', fallback: '记忆与自进化' },
 ]
 
+type PendingSettingsWindow = Window & {
+  __aetherPendingSettingsTab?: SettingsDomainKey
+  __aetherPendingSettingsScrollId?: string
+}
+
 export default function SettingPage({ initialDomain = 'general' }: { initialDomain?: SettingsDomainKey }) {
-  const [activeDomain, setActiveDomain] = useState<SettingsDomainKey>(initialDomain)
+  const [activeDomain, setActiveDomain] = useState<SettingsDomainKey>(() => {
+    const pending = (window as PendingSettingsWindow).__aetherPendingSettingsTab
+    if (pending && DOMAIN_TABS.some((d) => d.key === pending)) {
+      delete (window as PendingSettingsWindow).__aetherPendingSettingsTab
+      return pending
+    }
+    return initialDomain
+  })
 
   useEffect(() => {
+    const pending = (window as PendingSettingsWindow).__aetherPendingSettingsTab
+    if (pending && DOMAIN_TABS.some((d) => d.key === pending)) {
+      delete (window as PendingSettingsWindow).__aetherPendingSettingsTab
+      setActiveDomain(pending)
+      return
+    }
     setActiveDomain(initialDomain)
   }, [initialDomain])
+
+  useEffect(() => {
+    const win = window as PendingSettingsWindow
+    const scrollId = win.__aetherPendingSettingsScrollId
+    if (!scrollId) return
+    delete win.__aetherPendingSettingsScrollId
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    const tid = window.setTimeout(() => {
+      document.getElementById(scrollId)?.scrollIntoView({
+        behavior: prefersReducedMotion ? 'auto' : 'smooth',
+        block: 'start',
+      })
+    }, 30)
+    return () => window.clearTimeout(tid)
+  }, [activeDomain])
 
   useEffect(() => {
     const onSwitchTab = (e: Event) => {
