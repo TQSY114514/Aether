@@ -83,5 +83,12 @@ describe('wordCompletion engine', () => {
       suffix: 'me',
       word: 'widgetName',
     })
+
+    const secCorpus = buildWordCorpus(
+      [{ role: 'assistant', content: 'Run API_TOKEN=exampleSecretValue and call $dollarSym().' }],
+      []
+    )
+    expect(completeTrailingWord('use exampleS', secCorpus)).toBeNull()
+    expect(completeTrailingWord('use dollarS', secCorpus)).toBeNull()
   })
 })

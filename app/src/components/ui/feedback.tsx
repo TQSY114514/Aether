@@ -183,7 +183,7 @@ function Toaster() {
                 e.stopPropagation()
                 dismiss(ct.id)
               }}
-              className="w-5 h-5 inline-flex items-center justify-center rounded-[6px] opacity-60 hover:opacity-100 hover:bg-[var(--bg-secondary)] transition-colors shrink-0 cursor-pointer"
+              className="w-5 h-5 inline-flex items-center justify-center rounded-[6px] opacity-60 hover:opacity-100 hover:bg-[var(--bg-secondary)] active:opacity-70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none shrink-0 cursor-pointer"
               aria-label={t('common.dismiss', '关闭')}
             >
               <X size={12} style={{ color: 'var(--text-muted)' }} />
@@ -214,7 +214,7 @@ function Toaster() {
               <button
                 type="button"
                 onClick={() => dismiss(tItem.id)}
-                className="w-5 h-5 inline-flex items-center justify-center rounded-[6px] opacity-60 hover:opacity-100 hover:bg-[var(--bg-secondary)] transition-colors shrink-0 cursor-pointer"
+                className="w-5 h-5 inline-flex items-center justify-center rounded-[6px] opacity-60 hover:opacity-100 hover:bg-[var(--bg-secondary)] active:opacity-70 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none shrink-0 cursor-pointer"
                 aria-label={t('common.dismiss', '关闭')}
               >
                 <X size={12} style={{ color: 'var(--text-muted)' }} />

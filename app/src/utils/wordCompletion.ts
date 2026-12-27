@@ -77,10 +77,13 @@ function indexText(
       } else {
         // Still learn identifiers wrapped in punctuation (e.g., parseWidget(), [widgetName])
         // without pairing bigrams across punctuation/operator boundaries.
-        const embedded = rawTok.match(/[A-Za-z_][A-Za-z0-9_.-]{2,}/g)
-        if (embedded) {
-          for (const id of embedded) {
-            bumpWord(corpus.words, id, wordWeight)
+        // Skip assignment/header tokens (e.g., API_TOKEN=secret) so credentials are never indexed.
+        if (!/[=:]/.test(rawTok) && !/[$]\w/.test(rawTok)) {
+          const embedded = rawTok.match(/(?<![\p{L}\p{N}_$])[A-Za-z_][A-Za-z0-9_.-]{2,}/gu)
+          if (embedded) {
+            for (const id of embedded) {
+              bumpWord(corpus.words, id, wordWeight)
+            }
           }
         }
         prevLatin = null
