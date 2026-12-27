@@ -32,7 +32,6 @@ jobs:
 
       - name: Secret Scan (Gitleaks)
         uses: gitleaks/gitleaks-action@v2
-        continue-on-error: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -78,14 +77,26 @@ jobs:
       - name: IPC contract check
         run: cd app && node scripts/check-ipc.js
 
+      - name: Main-process dependency check
+        run: cd app && node scripts/check-deps.js
+
       - name: Architecture contract check
         run: cd app && node scripts/check-architecture.js
+
+      - name: UI design token & component ratchet check
+        run: cd app && node scripts/check-ui-tokens.js
 
       - name: Code hygiene and orphan check
         run: cd app && node scripts/check-hygiene.js
 
       - name: TypeScript check
         run: cd app && npx tsc --noEmit
+
+      - name: Main-process boot smoke test
+        run: cd app && npm run smoke:boot
+
+      - name: RPC JSONL smoke test
+        run: cd app && npm run smoke:rpc
 
   # ────────────────────────── 单元 / 集成测试 ──────────────────────────
   tests:
@@ -159,6 +170,20 @@ jobs:
       - name: Build renderer
         run: cd app && npx vite build
 
+      - name: Headless multi-theme UI audit
+        # ubuntu-latest ships google-chrome; script asserts zero page errors,
+        # no clipped content and no horizontal overflow across themes.
+        run: cd app && npm run audit:ui -- --out "$RUNNER_TEMP/aether-ui-audit"
+
+      - name: Upload UI audit screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-audit-screenshots
+          path: ${{ runner.temp }}/aether-ui-audit
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Verify npm package files (dry-run)
         run: cd app && npm pack --dry-run
 
@@ -210,7 +235,7 @@ jobs:
           npm run test:e2e
 
   # ────────────────────────── 汇总 gate ──────────────────────────
-  # 分支保护只需认这一个检查：success/skipped 都算过，仅 failure 失败。
+  # 分支保护只需认这一个检查：success/skipped 都算过，failure 与 cancelled 均失败。
   all-checks-pass:
     needs: [typecheck-ipc, tests, build, smoke]
     if: always()
@@ -223,7 +248,7 @@ jobs:
           node -e "
             const n = JSON.parse(process.env.NEEDS_JSON);
             const failed = Object.entries(n)
-              .filter(([, v]) => v.result === 'failure')
+              .filter(([, v]) => v.result === 'failure' || v.result === 'cancelled')
               .map(([k]) => k);
             if (failed.length > 0) {
               console.error('Failed lanes: ' + failed.join(', '));

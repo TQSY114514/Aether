@@ -10,6 +10,7 @@ on:
       - 'app/tui/package-lock.json'
       - 'app/package.json'
       - 'app/tui/package.json'
+      - '.github/workflows/osv-scanner.yml'
   pull_request:
     branches: [master, main]
     paths:
@@ -17,6 +18,7 @@ on:
       - 'app/tui/package-lock.json'
       - 'app/package.json'
       - 'app/tui/package.json'
+      - '.github/workflows/osv-scanner.yml'
 
 permissions:
   contents: read
@@ -39,13 +41,13 @@ jobs:
         run: |
           osv-scanner \
             --format=sarif \
-            --output=osv-results.sarif \
+            --output-file=osv-results.sarif \
             --lockfile=app/package-lock.json \
-            --lockfile=app/tui/package-lock.json || true
+            --lockfile=app/tui/package-lock.json
 
       - name: Upload SARIF to GitHub Security
-        if: always()
-        uses: github/codeql-action/upload-sarif@v3
+        if: always() && hashFiles('osv-results.sarif') != ''
+        uses: github/codeql-action/upload-sarif@v4
         continue-on-error: true
         with:
           sarif_file: osv-results.sarif

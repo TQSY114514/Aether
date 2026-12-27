@@ -10,6 +10,7 @@ on:
       - 'app/tui/package-lock.json'
       - 'app/package.json'
       - 'app/tui/package.json'
+      - '.github/workflows/supply-chain-audit.yml'
   pull_request:
     branches: [master, main]
     paths:
@@ -17,6 +18,7 @@ on:
       - 'app/tui/package-lock.json'
       - 'app/package.json'
       - 'app/tui/package.json'
+      - '.github/workflows/supply-chain-audit.yml'
 
 permissions:
   contents: read
@@ -39,4 +41,3 @@ jobs:
       - name: Audit (${{ matrix.dir }})
         working-directory: ${{ matrix.dir }}
         run: npm audit --omit=dev --audit-level=high
-        continue-on-error: true
