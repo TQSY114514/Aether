@@ -667,6 +667,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
           allowRules: allowRulesStore,
           model,
         })
+        let isOrchestrating = false
         cb = {
           ...baseCb,
           onStreamDelta: (delta, meta) => {
@@ -674,11 +675,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
             baseCb.onStreamDelta?.(delta, meta)
           },
           onToolCall: (entry) => {
-            streamedContent = ''
+            if (!isOrchestrating) streamedContent = ''
             baseCb.onToolCall?.(entry)
           },
           onPlanStep: (step) => {
-            if (step?.kind !== 'observe') streamedContent = ''
+            if (!isOrchestrating && step?.kind !== 'observe') streamedContent = ''
             baseCb.onPlanStep?.(step)
           },
         }
@@ -775,10 +776,16 @@ ipcMain.handle('chat:complete', handleChatComplete)
         let orchestrateErrorMsg = null
         if (featureFlags.isEnabled(db, 'agent.orchestrator') && isComplexRequest(content, 0)) {
           try {
-            const orc = await orchestrate({ db, request: content, provider, model, signal: controller.signal, agentMode: agentMode || 'ask', parentSessionId: sessionId, callbacks: {
-              ...cb,
-              onFileSummary: (summary) => { mergeFileSummary(summary) },
-            } })
+            isOrchestrating = true
+            let orc
+            try {
+              orc = await orchestrate({ db, request: content, provider, model, signal: controller.signal, agentMode: agentMode || 'ask', parentSessionId: sessionId, callbacks: {
+                ...cb,
+                onFileSummary: (summary) => { mergeFileSummary(summary) },
+              } })
+            } finally {
+              isOrchestrating = false
+            }
             if (orc && orc.ok && orc.summary) {
               const hasFailedSubtask = Array.isArray(orc.results) && orc.results.some(r => r && r.success === false)
               loopReturned = orc.summary

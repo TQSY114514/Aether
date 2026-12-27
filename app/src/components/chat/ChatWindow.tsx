@@ -355,19 +355,25 @@ function StreamingBubble({ sessionId, isAtBottom }: { sessionId: number; isAtBot
       if (!committedRef.current || !tailRef.current) return
       const newLen = buf.content.length
       if (newLen < lastLenRef.current) {
-        if (mdTimerRef.current) {
-          window.clearTimeout(mdTimerRef.current)
-          mdTimerRef.current = 0
+        if (smoothRafRef.current) {
+          cancelAnimationFrame(smoothRafRef.current)
+          smoothRafRef.current = 0
         }
         committedRef.current.innerHTML = ''
         tailRef.current.innerHTML = ''
         committedCountRef.current = 0
         lastLenRef.current = newLen
-        lastMdRenderTimeRef.current = 0
+        lastDisplayedLenRef.current = newLen
+        targetContentRef.current = buf.content
+        smootherRef.current = createStreamSmootherState()
         if (newLen === 0) return
-      } else if (newLen === lastLenRef.current) {
+        stepStreamSmoother(smootherRef.current, buf.content, performance.now(), true, { alignMarkdownLinks: true })
+        lastDisplayedLenRef.current = smootherRef.current.displayedLen
+        renderIncrementalContent(buf.content, false)
+        scrollToBottomSoon()
         return
       }
+      if (newLen === lastLenRef.current) return
       lastLenRef.current = newLen
       targetContentRef.current = buf.content
 
@@ -806,9 +812,9 @@ export default function ChatWindow() {
   const matchIds = useMemo(() => {
     if (!debouncedQuery.trim()) return [] as number[]
     const q = debouncedQuery.toLowerCase()
-    const { thinkingBlocksByMessage, toolCallsByMessage } = useStore.getState()
+    const { thinkingBlocksByMessage, toolCallsByMessage, timelineSegmentsByMessage } = useStore.getState()
     return messages
-      .filter((m) => messageMatchesSearch(m, q, thinkingBlocksByMessage[m.id], toolCallsByMessage[m.id]))
+      .filter((m) => messageMatchesSearch(m, q, thinkingBlocksByMessage[m.id], toolCallsByMessage[m.id], timelineSegmentsByMessage[m.id]))
       .map((m) => m.id)
   }, [messages, debouncedQuery])
   const [matchIdx, setMatchIdx] = useState(0)

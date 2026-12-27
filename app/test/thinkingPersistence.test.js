@@ -171,4 +171,47 @@ describe('Feature 1: Thinking Content Persistence in SQLite', () => {
     expect(callbacks.getThinkingData().content).toBe('Round 0 thoughtRound 1 thought')
     expect(events.some(e => e.ch === 'chat:thinking-start' && typeof e.payload.seq === 'number')).toBe(true)
   })
+
+  it('preserves concurrent duplicate tool calls FIFO, keeps distinct observe notes, redacts secrets, and strips inline images', () => {
+    const callbacks = buildToolLoopCallbacks({
+      db: {},
+      send: () => {},
+      getWc: () => null,
+      sessionId: 11,
+      msgId: 99,
+    })
+
+    // Stream text, then thinking restarts mid-round -> next text must get a later seq
+    callbacks.onStreamDelta('pre-think', { depth: 0 })
+    callbacks.onThinkingStart({ depth: 0 })
+    callbacks.onThinkingDelta('mid thought', { depth: 0 })
+    callbacks.onThinkingEnd({ depth: 0 })
+    callbacks.onStreamDelta('post-think', { depth: 0 })
+    callbacks.onPlanStep({ step: 0, depth: 0, assistantText: 'post-think', kind: 'act' })
+
+    // Two concurrent pending read_file calls
+    callbacks.onToolCall({ name: 'read_file', args: { path: 'first.ts', apiKey: 'sk-1234567890abcdefghijklmnop' }, result: null, error: null, depth: 0 })
+    callbacks.onToolCall({ name: 'read_file', args: { path: 'second.ts' }, result: null, error: null, depth: 0 })
+    callbacks.onToolCall({ name: 'read_file', args: { path: 'first.ts' }, result: [{ type: 'image', data: 'data:image/png;base64,AAAA' }, { type: 'text', text: 'token=sk-1234567890abcdefghijklmnop' }], error: null, depth: 0 })
+    callbacks.onToolCall({ name: 'read_file', args: { path: 'second.ts' }, result: 'second-ok', error: null, depth: 0 })
+
+    // Two distinct observe notes at the same step & depth
+    callbacks.onPlanStep({ step: 0, depth: 0, assistantText: 'progress 1', kind: 'observe' })
+    callbacks.onPlanStep({ step: 0, depth: 0, assistantText: 'progress 2', kind: 'observe' })
+
+    const segs = callbacks.getTimelineSegments()
+    const thinkSeg = segs.find(s => s.kind === 'thinking')
+    const actSeg = segs.find(s => s.kind === 'text' && s.stepKind === 'act')
+    expect(actSeg.seq).toBeGreaterThan(thinkSeg.seq)
+
+    const tools = segs.filter(s => s.kind === 'tool')
+    expect(tools).toHaveLength(2)
+    expect(tools[0].tool.result).toContain('[image omitted]')
+    expect(tools[0].tool.result).not.toContain('sk-1234567890')
+    expect(tools[0].tool.result).not.toContain('base64,AAAA')
+    expect(tools[1].tool.result).toBe('second-ok')
+
+    const observes = segs.filter(s => s.kind === 'text' && s.stepKind === 'observe')
+    expect(observes.map(o => o.text)).toEqual(['progress 1', 'progress 2'])
+  })
 })

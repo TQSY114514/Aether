@@ -317,7 +317,7 @@ export function ensureToolCallListener() {
     if (_thinkingStreamRaf) { cancelAnimationFrame(_thinkingStreamRaf); _thinkingStreamRaf = 0 }
     flushStreamUpdates()
     if (_streamRaf) { cancelAnimationFrame(_streamRaf); _streamRaf = 0 }
-    const entry = { name: tool.name, args: tool.args, result: tool.result, error: tool.error, failureKind: tool.failure_kind ?? null, recoveryHint: tool.recovery_hint ?? null, risk: tool.risk, latencyMs: tool.latencyMs ?? null, checkpointId: tool.checkpointId ?? null, diff: tool.diff ?? null, afterSnapshot: tool.after_snapshot ?? null, startedAt: tool.startedAt ?? null, depth: tool.depth ?? null }
+    const entry = { name: tool.name, args: tool.args, result: tool.result, error: tool.error, failureKind: tool.failure_kind ?? null, recoveryHint: tool.recovery_hint ?? null, risk: tool.risk, latencyMs: tool.latencyMs ?? null, checkpointId: tool.checkpointId ?? null, diff: tool.diff ?? null, afterSnapshot: tool.after_snapshot ?? null, startedAt: tool.startedAt ?? null, exitCode: tool.exitCode ?? null, commandFailed: tool.commandFailed ?? false, timedOut: tool.timedOut ?? false, added: tool.added ?? null, removed: tool.removed ?? null, depth: tool.depth ?? null }
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
@@ -340,10 +340,14 @@ export function ensureToolCallListener() {
         }
       }
       const existing = s.toolCallsByMessage[messageId] || []
-      const last = existing[existing.length - 1]
+      const isCompletion = entry.result != null || entry.error != null
       let nextCalls = [...existing, entry]
-      if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null) {
-        nextCalls = [...existing.slice(0, -1), entry]
+      if (isCompletion) {
+        const pendingIdx = existing.findIndex((c) => c.name === entry.name && c.result == null && c.error == null)
+        if (pendingIdx >= 0) {
+          nextCalls = [...existing]
+          nextCalls[pendingIdx] = entry
+        }
       }
       const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
       const toolDepth = typeof entry.depth === 'number' ? entry.depth : 0
@@ -356,12 +360,21 @@ export function ensureToolCallListener() {
       }
       const toolForTimeline = { ...entry, depth: toolDepth }
       let updatedTool = false
-      for (let i = segList.length - 1; i >= 0; i--) {
-        const seg = segList[i]
-        if (seg.kind === 'tool' && seg.tool.name === entry.name && seg.tool.result == null && seg.tool.error == null) {
-          segList[i] = { ...seg, tool: toolForTimeline }
+      if (typeof seq === 'number') {
+        const bySeq = segList.findIndex((seg) => seg.kind === 'tool' && seg.seq === seq)
+        if (bySeq >= 0) {
+          segList[bySeq] = { ...segList[bySeq], tool: toolForTimeline } as typeof segList[number]
           updatedTool = true
-          break
+        }
+      }
+      if (!updatedTool && isCompletion) {
+        for (let i = 0; i < segList.length; i++) {
+          const seg = segList[i]
+          if (seg.kind === 'tool' && seg.depth === toolDepth && seg.tool.name === entry.name && seg.tool.result == null && seg.tool.error == null) {
+            segList[i] = { ...seg, tool: toolForTimeline }
+            updatedTool = true
+            break
+          }
         }
       }
       if (!updatedTool) {
@@ -421,24 +434,30 @@ export function ensurePlanStepListener() {
         }
       }
       const existing = s.planStepsByMessage[messageId] || []
-      const idx = existing.findIndex(e => e.step === step.step && e.depth === step.depth)
       const entry = { step: step.step, depth: step.depth, assistantText: step.assistantText, kind: step.kind }
       let nextSteps = [...existing, entry]
-      if (idx >= 0) {
-        nextSteps = [...existing]
-        nextSteps[idx] = entry
+      if (!isObserve) {
+        const idx = existing.findIndex(e => e.step === step.step && e.depth === step.depth && e.kind !== 'observe')
+        if (idx >= 0) {
+          nextSteps = [...existing]
+          nextSteps[idx] = entry
+        }
       }
       const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
       if (step.assistantText && step.assistantText.trim()) {
-        const segIdx = segList.findIndex(
-          (seg) => seg.kind === 'text' && seg.depth === step.depth && seg.step === step.step && seg.stepKind === step.kind
-        )
         const textSeq = nextTimelineSeq(messageId, typeof seq === 'number' ? seq : streamSeq)
         const textSeg = { kind: 'text' as const, seq: textSeq, depth: step.depth, text: step.assistantText, step: step.step, stepKind: step.kind }
-        if (segIdx >= 0) {
-          segList[segIdx] = { ...textSeg, seq: segList[segIdx].seq }
-        } else {
+        if (isObserve) {
           segList.push(textSeg)
+        } else {
+          const segIdx = segList.findIndex(
+            (seg) => seg.kind === 'text' && seg.depth === step.depth && seg.step === step.step && seg.stepKind === step.kind
+          )
+          if (segIdx >= 0) {
+            segList[segIdx] = { ...textSeg, seq: segList[segIdx].seq }
+          } else {
+            segList.push(textSeg)
+          }
         }
         segList.sort((a, b) => a.seq - b.seq)
       }
@@ -761,28 +780,60 @@ function flushToolStreamUpdates() {
   if (entries.length === 0) return
   getStore().setState((s) => {
     let nextMap: Record<number, any[]> | null = null
+    let nextSegMap: Record<number, any[]> | null = null
     for (const [midStr, chunk] of entries) {
       const mid = Number(midStr)
       const calls = (nextMap ? nextMap[mid] : null) ?? s.toolCallsByMessage[mid]
-      if (!calls || calls.length === 0) continue
-      let target = -1
-      for (let i = calls.length - 1; i >= 0; i--) {
-        if (calls[i].result == null && calls[i].error == null) {
-          target = i
-          break
+      if (calls && calls.length > 0) {
+        let target = -1
+        for (let i = calls.length - 1; i >= 0; i--) {
+          if (calls[i].result == null && calls[i].error == null) {
+            target = i
+            break
+          }
+        }
+        if (target >= 0) {
+          const next = [...calls]
+          next[target] = {
+            ...next[target],
+            liveOutput: (next[target].liveOutput || "") + chunk.text,
+            ...(chunk.done ? { liveOutputDone: true } : {}),
+          }
+          if (!nextMap) nextMap = { ...s.toolCallsByMessage }
+          nextMap[mid] = next
         }
       }
-      if (target < 0) continue
-      const next = [...calls]
-      next[target] = {
-        ...next[target],
-        liveOutput: (next[target].liveOutput || "") + chunk.text,
-        ...(chunk.done ? { liveOutputDone: true } : {}),
+      const segs = (nextSegMap ? nextSegMap[mid] : null) ?? s.timelineSegmentsByMessage?.[mid]
+      if (segs && segs.length > 0) {
+        let segTarget = -1
+        for (let i = segs.length - 1; i >= 0; i--) {
+          const seg = segs[i]
+          if (seg.kind === 'tool' && seg.tool.result == null && seg.tool.error == null) {
+            segTarget = i
+            break
+          }
+        }
+        if (segTarget >= 0) {
+          const nextSegs = [...segs]
+          const prevSeg = nextSegs[segTarget]
+          nextSegs[segTarget] = {
+            ...prevSeg,
+            tool: {
+              ...prevSeg.tool,
+              liveOutput: (prevSeg.tool.liveOutput || "") + chunk.text,
+              ...(chunk.done ? { liveOutputDone: true } : {}),
+            },
+          }
+          if (!nextSegMap) nextSegMap = { ...s.timelineSegmentsByMessage }
+          nextSegMap[mid] = nextSegs
+        }
       }
-      if (!nextMap) nextMap = { ...s.toolCallsByMessage }
-      nextMap[mid] = next
     }
-    return nextMap ? { toolCallsByMessage: nextMap } : s
+    if (!nextMap && !nextSegMap) return s
+    return {
+      ...(nextMap ? { toolCallsByMessage: nextMap } : {}),
+      ...(nextSegMap ? { timelineSegmentsByMessage: nextSegMap } : {}),
+    }
   })
 }
 

@@ -1134,7 +1134,20 @@ function forkSession(parentSessionId, title, messageIdCutoff = null) {
           m.created_at || localNow(),
           m.thinking_content || null,
           m.thinking_duration_ms != null ? m.thinking_duration_ms : null,
-          m.timeline_segments || null,
+          (() => {
+            if (!m.timeline_segments) return null;
+            try {
+              const segs = JSON.parse(m.timeline_segments);
+              if (!Array.isArray(segs)) return m.timeline_segments;
+              return JSON.stringify(segs.map((s) =>
+                s && s.kind === 'tool' && s.tool && s.tool.checkpointId != null
+                  ? { ...s, tool: { ...s.tool, checkpointId: null } }
+                  : s
+              ));
+            } catch {
+              return m.timeline_segments;
+            }
+          })(),
           m.file_summary || null,
           m.attachment || null
         );

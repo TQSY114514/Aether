@@ -428,13 +428,41 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   let currentRoundDepth = 0
   let activeStreamSeq = null
 
+  const stripInlineImages = (s) =>
+    s.replace(/data:image\/[^;\s"']+;base64,[A-Za-z0-9+/=]+/g, '[image omitted]')
+  const redactText = (s) => {
+    try {
+      const { redactMiddleware } = require('../llm/toolResultMiddleware')
+      return redactMiddleware(s, { db })
+    } catch {
+      return s
+    }
+  }
   const capText = (v, max = 4000) => {
-    if (typeof v !== 'string') return v ?? null
-    return v.length > max ? v.slice(0, max) + '\n…[truncated]' : v
+    if (v == null) return null
+    let str
+    if (typeof v === 'string') {
+      str = v
+    } else {
+      try { str = JSON.stringify(v) } catch { str = String(v) }
+    }
+    str = redactText(stripInlineImages(str))
+    return str.length > max ? str.slice(0, max) + '\n…[truncated]' : str
+  }
+  const redactArgs = (args) => {
+    if (args == null) return args
+    try {
+      const raw = stripInlineImages(JSON.stringify(args))
+      const redacted = redactText(raw)
+      if (redacted.length > 4000) return redacted.slice(0, 4000) + '\n…[truncated]'
+      return JSON.parse(redacted)
+    } catch {
+      return capText(args, 2000)
+    }
   }
   const compactToolForDb = (tool) => ({
     name: tool.name,
-    args: tool.args,
+    args: redactArgs(tool.args),
     result: capText(tool.result),
     error: capText(tool.error, 2000),
     failureKind: tool.failure_kind ?? tool.failureKind ?? null,
@@ -453,11 +481,22 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   })
   const upsertToolSegment = (entry) => {
     const d = typeof entry?.depth === 'number' ? entry.depth : currentRoundDepth
-    for (let i = timelineSegments.length - 1; i >= 0; i--) {
-      const seg = timelineSegments[i]
-      if (seg.kind === 'tool' && seg.tool.name === entry.name && seg.tool.result == null && seg.tool.error == null) {
-        seg.tool = entry
-        return seg.seq
+    const isCompletion = entry?.result != null || entry?.error != null
+    const entryId = entry?.callId ?? entry?.id ?? null
+    // Only match a pending start when the incoming event is a completion (or shares an explicit callId);
+    // concurrent duplicate starts must each allocate their own segment so neither overwrites the other.
+    if (isCompletion || entryId != null) {
+      for (let i = 0; i < timelineSegments.length; i++) {
+        const seg = timelineSegments[i]
+        if (seg.kind !== 'tool' || seg.tool.result != null || seg.tool.error != null) continue
+        const segId = seg.tool?.callId ?? seg.tool?.id ?? null
+        const sameCall = entryId != null && segId != null
+          ? entryId === segId
+          : (entryId == null && segId == null && seg.depth === d && seg.tool.name === entry.name)
+        if (sameCall) {
+          seg.tool = entry
+          return seg.seq
+        }
       }
     }
     const seq = ++nextSeq
@@ -505,6 +544,7 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   callbacks.onThinkingStart = (meta) => {
     thinkingBatcher.flush()
     streamBatcher.flush()
+    activeStreamSeq = null
     const d = typeof meta?.depth === 'number' ? meta.depth : currentRoundDepth
     currentRoundDepth = d
     thinkingStartedAt = Date.now()
@@ -600,14 +640,18 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     const seq = !isObserve && activeStreamSeq != null ? activeStreamSeq : ++nextSeq
     if (!isObserve) activeStreamSeq = null
     if (text) {
-      const existingIdx = timelineSegments.findIndex(
-        (s) => s.kind === 'text' && s.depth === d && s.step === step.step && s.stepKind === step.kind
-      )
       const seg = { kind: 'text', seq, depth: d, text, step: step.step, stepKind: step.kind }
-      if (existingIdx >= 0) {
-        timelineSegments[existingIdx] = { ...seg, seq: timelineSegments[existingIdx].seq }
-      } else {
+      if (isObserve) {
         timelineSegments.push(seg)
+      } else {
+        const existingIdx = timelineSegments.findIndex(
+          (s) => s.kind === 'text' && s.depth === d && s.step === step.step && s.stepKind === step.kind
+        )
+        if (existingIdx >= 0) {
+          timelineSegments[existingIdx] = { ...seg, seq: timelineSegments[existingIdx].seq }
+        } else {
+          timelineSegments.push(seg)
+        }
       }
     }
     safeSend('chat:plan-step', { messageId: msgId, sessionId, step, seq })
