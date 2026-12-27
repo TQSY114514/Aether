@@ -629,6 +629,13 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           fileSummariesByMessage: { ...get().fileSummariesByMessage },
         })
         if (_redoStack.length > UNDO_STACK_LIMIT) _redoStack.shift()
+        const curMsgIds = new Set(messages.map((m) => m.id))
+        const nextTimeline = { ...get().timelineSegmentsByMessage }
+        for (const id of curMsgIds) delete nextTimeline[id]
+        for (const m of entry.messages) {
+          const saved = entry.timelineSegmentsByMessage?.[m.id]
+          if (saved) nextTimeline[m.id] = saved
+        }
         set({
           messages: entry.messages,
           toolCallsByMessage: entry.toolCallsByMessage,
@@ -640,7 +647,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           thinkingDurationsByMessage: entry.thinkingDurationsByMessage || {},
           thinkingStartsByMessage: entry.thinkingStartsByMessage || {},
           thinkingActiveByMessage: entry.thinkingActiveByMessage || {},
-          timelineSegmentsByMessage: entry.timelineSegmentsByMessage || {},
+          timelineSegmentsByMessage: nextTimeline,
           statusLinesByMessage: entry.statusLinesByMessage,
           fileSummariesByMessage: entry.fileSummariesByMessage || {},
         })
@@ -657,6 +664,13 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
       if (_redoStack[i].sessionId === currentSessionId) {
         const entry = _redoStack.splice(i, 1)[0]
         pushUndo(currentSessionId, messages, false, get())
+        const curMsgIds = new Set(messages.map((m) => m.id))
+        const nextTimeline = { ...get().timelineSegmentsByMessage }
+        for (const id of curMsgIds) delete nextTimeline[id]
+        for (const m of entry.messages) {
+          const saved = entry.timelineSegmentsByMessage?.[m.id]
+          if (saved) nextTimeline[m.id] = saved
+        }
         set({
           messages: entry.messages,
           toolCallsByMessage: entry.toolCallsByMessage,
@@ -668,7 +682,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
           thinkingDurationsByMessage: entry.thinkingDurationsByMessage || {},
           thinkingStartsByMessage: entry.thinkingStartsByMessage || {},
           thinkingActiveByMessage: entry.thinkingActiveByMessage || {},
-          timelineSegmentsByMessage: entry.timelineSegmentsByMessage || {},
+          timelineSegmentsByMessage: nextTimeline,
           statusLinesByMessage: entry.statusLinesByMessage,
           fileSummariesByMessage: entry.fileSummariesByMessage || {},
         })

@@ -340,9 +340,12 @@ export function ensureToolCallListener() {
         }
       }
       const existing = s.toolCallsByMessage[messageId] || []
+      const last = existing[existing.length - 1]
       const isCompletion = entry.result != null || entry.error != null
       let nextCalls = [...existing, entry]
-      if (isCompletion) {
+      if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null) {
+        nextCalls = [...existing.slice(0, -1), entry]
+      } else if (isCompletion) {
         const pendingIdx = existing.findIndex((c) => c.name === entry.name && c.result == null && c.error == null)
         if (pendingIdx >= 0) {
           nextCalls = [...existing]

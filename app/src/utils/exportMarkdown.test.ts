@@ -151,7 +151,12 @@ describe('exportMarkdown utilities', () => {
     expect(messageMatchesSearch({
       content: 'done',
       thinking_content: null,
-      timeline_segments: JSON.stringify([{ kind: 'text', seq: 1, depth: 0, text: 'persisted note' }]),
-    }, 'persisted note')).toBe(true)
+      timeline_segments: JSON.stringify([{ kind: 'text', seq: 1, depth: 0, text: 'persisted "note"' }]),
+    }, 'persisted "note"')).toBe(true)
+    expect(messageMatchesSearch({
+      content: 'done',
+      thinking_content: null,
+      timeline_segments: JSON.stringify([{ kind: 'text', seq: 1, depth: 0, text: 'clean text' }]),
+    }, 'seq')).toBe(false)
   })
 })

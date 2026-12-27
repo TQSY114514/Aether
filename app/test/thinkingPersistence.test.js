@@ -213,5 +213,12 @@ describe('Feature 1: Thinking Content Persistence in SQLite', () => {
 
     const observes = segs.filter(s => s.kind === 'text' && s.stepKind === 'observe')
     expect(observes.map(o => o.text)).toEqual(['progress 1', 'progress 2'])
+
+    // Large edit_file args keep short `path` intact as an object property
+    callbacks.onToolCall({ name: 'edit_file', args: { path: 'src/big.ts', new_str: 'a'.repeat(5000) }, result: 'ok', error: null, depth: 1 })
+    const editSeg = callbacks.getTimelineSegments().find(s => s.kind === 'tool' && s.tool.name === 'edit_file')
+    expect(typeof editSeg.tool.args).toBe('object')
+    expect(editSeg.tool.args.path).toBe('src/big.ts')
+    expect(editSeg.tool.args.new_str.length).toBeLessThan(2100)
   })
 })

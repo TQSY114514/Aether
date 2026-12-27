@@ -443,22 +443,37 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
     let str
     if (typeof v === 'string') {
       str = v
+    } else if (Array.isArray(v)) {
+      const parts = v.map((part) => {
+        if (typeof part === 'string') return part
+        if (part && typeof part === 'object') {
+          if (typeof part.text === 'string') return part.text
+          if (part.type === 'image' || part.type === 'image_url') return '[image omitted]'
+        }
+        try { return JSON.stringify(part) } catch { return String(part) }
+      })
+      str = parts.join('\n')
     } else {
       try { str = JSON.stringify(v) } catch { str = String(v) }
     }
     str = redactText(stripInlineImages(str))
     return str.length > max ? str.slice(0, max) + '\n…[truncated]' : str
   }
-  const redactArgs = (args) => {
+  const redactArgs = (args, depth = 0) => {
     if (args == null) return args
-    try {
-      const raw = stripInlineImages(JSON.stringify(args))
-      const redacted = redactText(raw)
-      if (redacted.length > 4000) return redacted.slice(0, 4000) + '\n…[truncated]'
-      return JSON.parse(redacted)
-    } catch {
-      return capText(args, 2000)
+    if (typeof args === 'string') return capText(args, 2000)
+    if (depth > 4) return '[nested]'
+    if (Array.isArray(args)) {
+      return args.slice(0, 40).map((item) => redactArgs(item, depth + 1))
     }
+    if (typeof args === 'object') {
+      const out = {}
+      for (const [k, val] of Object.entries(args)) {
+        out[k] = redactArgs(val, depth + 1)
+      }
+      return out
+    }
+    return args
   }
   const compactToolForDb = (tool) => ({
     name: tool.name,
