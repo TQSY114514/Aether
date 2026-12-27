@@ -1,12 +1,10 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { useStore } from '@/store'
+import ChatHeader from '@/components/chat/ChatHeader'
 import ChatWindow from '@/components/chat/ChatWindow'
 import ChatInput from '@/components/chat/ChatInput'
 import ContextBar from '@/components/chat/ContextBar'
 import EmptyState from '@/components/chat/EmptyState'
-import Tooltip from '@/components/Tooltip'
-import HoverMarquee from '@/components/ui/HoverMarquee'
-import CwdNavigator from '@/components/chat/CwdNavigator'
 import WorkspaceRail from '@/components/workspace/WorkspaceRail'
 import OverviewPanel from '@/components/workspace/OverviewPanel'
 import ReviewPanel from '@/components/workspace/ReviewPanel'
@@ -14,15 +12,10 @@ import AgentsTasksPanel from '@/components/workspace/AgentsTasksPanel'
 import FileWorkspacePane from '@/components/workspace/FileWorkspacePane'
 import PreviewPane from '@/components/workspace/PreviewPane'
 import TerminalPane from '@/components/workspace/TerminalPane'
-import WorkspaceQuickMenu from '@/components/workspace/WorkspaceQuickMenu'
-import ArtifactsPopover from '@/components/workspace/ArtifactsPopover'
 import { extractArtifactsFromMessages, isValidPreviewKind, loadRailState, openPreviewInRail, saveRailState, setRailWidth, toggleRailWideMode, type PreviewTarget, type WorkspaceRailState, type WorkspaceTab } from '@/components/workspace/workspaceState'
 import { aggregateSessionFileChanges } from '@/utils/sessionReview'
 import { t } from '@/utils/i18n'
-import { Bot, FileDiff, History, PanelRight, Search, Swords, X } from 'lucide-react'
-
-const TRUST_DOT: Record<string, string> = { green: 'var(--success)', yellow: 'var(--warning)', red: 'var(--error)' }
-const TRUST_TIP: Record<string, string> = { green: 'trusted', yellow: 'neutral', red: 'cautious' }
+import { X } from 'lucide-react'
 
 function tr(key: string, fallback: string, ...args: (string | number)[]): string {
   const resolved = t(key, ...args)
@@ -48,12 +41,6 @@ interface PendingWindowHandoff {
   __aetherPendingOpenTasks?: boolean
   __aetherPendingToggleRail?: boolean
 }
-
-const HEADER_ICON_BTN =
-  'h-7 w-7 flex items-center justify-center rounded-[6px] border text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0'
-
-const HEADER_PILL_BTN =
-  'h-7 flex items-center gap-1.5 rounded-[6px] border text-[11px] font-medium hover:opacity-90 active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer select-none'
 
 /** Compose the conversation header, message stream, composer, and dockable right WorkspaceRail. */
 export default function ChatPage() {
@@ -379,167 +366,40 @@ export default function ChatPage() {
     return () => { cancelled = true }
   }, [currentSessionId])
 
-  const isChangesActive = rail.open && rail.activeTab === 'changes'
-  const isAgentsActive = rail.open && rail.activeTab === 'agents'
-
-  const renderHeaderControls = () => (
-    <div className="flex items-center gap-1.5 shrink-0 ml-auto app-no-drag">
-      {/* Arena Model A vs Model B Selectors (visible only when Split Run is active) */}
-      {chatMode === 'arena' && (
-        <div className="flex items-center gap-1 shrink-0 animate-fade-in">
-          <div className="h-7 flex items-center gap-1 px-1 rounded-[6px] border" style={{ backgroundColor: 'var(--bg-secondary)', borderColor: 'var(--border)' }}>
-            {([0, 1] as const).map((slot) => (
-              <div key={slot} className="contents">
-                {slot === 1 && <span className="text-[9.5px] font-mono font-semibold px-0.5 select-none" style={{ color: 'var(--text-muted)' }}>VS</span>}
-                <select
-                  value={localArenaIds[slot] ?? ''} onChange={(e) => setModelSlot(slot, Number(e.target.value) || null)}
-                  aria-label={t(slot === 0 ? 'chat.arena.model1' : 'chat.arena.model2')}
-                  className="h-5.5 text-[11px] font-medium px-1.5 rounded-[4px] border-0 outline-none max-w-[125px] truncate cursor-pointer transition-colors motion-reduce:transition-none"
-                  style={{ backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }}
-                >
-                  <option value="">{t(slot === 0 ? 'chat.arena.model1' : 'chat.arena.model2')}</option>
-                  {allArenaModels.map((m) => <option key={m.id} value={m.id}>{m.name}{scoreByModel[m.id] ? ` (${scoreByModel[m.id]})` : ''}</option>)}
-                </select>
-              </div>
-            ))}
-          </div>
-          <select
-            value={arenaTemperatures ? arenaTemperatures.join(',') : ''}
-            onChange={(e) => { const v = e.target.value; setArenaTemperatures(v ? v.split(',').map(Number) : null) }}
-            title={t('chat.arena.temp_title')}
-            className="hidden lg:block h-7 text-[11px] font-medium px-1.5 rounded-[6px] border outline-none max-w-[95px] transition-colors motion-reduce:transition-none cursor-pointer"
-            style={{ backgroundColor: 'var(--content-bg)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-          >
-            <option value="">{t('chat.arena.single')}</option>
-            <option value="0.2,0.8">{t('chat.arena.temp_pair')}</option>
-            <option value="0.2,0.5,0.8">{t('chat.arena.temp_triple')}</option>
-          </select>
-        </div>
-      )}
-
-      {/* Reactive Git / Session Review Pill -> opens WorkspaceRail Changes tab */}
-      {effectiveReview.fileCount > 0 && (
-        <Tooltip text={t('chat.review_tooltip')}>
-          <button
-            type="button" onClick={() => toggleRailTab('changes')} className={`${HEADER_PILL_BTN} px-2.5`}
-            style={{
-              borderColor: isChangesActive ? 'var(--accent)' : 'var(--border)',
-              backgroundColor: isChangesActive ? 'var(--accent)' : 'var(--bg-secondary)',
-              color: isChangesActive ? 'var(--accent-fg)' : 'var(--text-primary)',
-            }}
-            aria-label={t('chat.review_tooltip')} aria-expanded={isChangesActive}
-          >
-            <FileDiff size={12} className="shrink-0" style={{ color: isChangesActive ? 'currentColor' : 'var(--accent)' }} />
-            <span>{t(effectiveReview.fileCount === 1 ? 'chat.review_file_count_one' : 'chat.review_file_count_many', effectiveReview.fileCount)}</span>
-            <span className="flex items-center gap-1 font-mono text-[10.5px] font-semibold tabular-nums ms-0.5">
-              {effectiveReview.totalAdded > 0 && <span style={{ color: isChangesActive ? 'currentColor' : 'var(--success)' }}>+{effectiveReview.totalAdded}</span>}
-              {effectiveReview.totalRemoved > 0 && <span style={{ color: isChangesActive ? 'currentColor' : 'var(--error)' }}>-{effectiveReview.totalRemoved}</span>}
-            </span>
-          </button>
-        </Tooltip>
-      )}
-
-      {/* Reactive Subagents Pill (visible when running subagents > 0) */}
-      {effectiveRunningSubagents > 0 && (
-        <Tooltip text={tr('workspace.subagents_running', '{0} subagent(s) running', effectiveRunningSubagents)}>
-          <button
-            type="button" onClick={() => { setAgentsSection('subagents'); toggleRailTab('agents') }} className={`${HEADER_PILL_BTN} px-2`}
-            style={{
-              borderColor: isAgentsActive ? 'var(--accent)' : 'var(--border)',
-              backgroundColor: isAgentsActive ? 'var(--accent)' : 'var(--bg-secondary)',
-              color: isAgentsActive ? 'var(--accent-fg)' : 'var(--text-primary)',
-            }}
-            aria-label={tr('workspace.tab.agents', 'Agents')} aria-expanded={isAgentsActive}
-          >
-            <span className="w-1.5 h-1.5 rounded-full shrink-0 animate-pulse motion-reduce:animate-none" style={{ backgroundColor: isAgentsActive ? 'currentColor' : 'var(--success)' }} />
-            <Bot size={12} className="shrink-0" style={{ color: isAgentsActive ? 'currentColor' : 'var(--accent)' }} />
-            <span className="font-mono text-[10.5px] font-semibold tabular-nums">{effectiveRunningSubagents}</span>
-          </button>
-        </Tooltip>
-      )}
-
-      {/* CWD Navigator + Git Worktree Switcher */}
-      <CwdNavigator activeCwd={activeCwd} headerGit={headerGit} headerRule={headerRule} isStreaming={isStreaming} onFallbackWorkspaceChange={setDefaultWorkspace} />
-
-      {/* Compact Action Cluster: Split Run · Search · Timeline · Workspace Rail */}
-      <Tooltip text={chatMode === 'arena' ? t('chat.split_run.exit') : t('chat.split_run.desc')}>
-        <button
-          type="button" onClick={handleToggleSplitRun} aria-pressed={chatMode === 'arena'} aria-label={t('chat.split_run.label')}
-          className={HEADER_ICON_BTN}
-          style={chatMode === 'arena'
-            ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }
-            : { backgroundColor: 'var(--content-bg)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-        >
-          <Swords size={12} style={{ color: chatMode === 'arena' ? 'currentColor' : 'var(--accent)' }} />
-        </button>
-      </Tooltip>
-
-      {currentSessionId && (
-        <>
-          <Tooltip text={t('chat.search_placeholder', '搜索对话内容 (Ctrl+F)')}>
-            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('aether:toggle-chat-search'))} className={HEADER_ICON_BTN} style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }} aria-label={t('chat.search_placeholder', '搜索对话内容')}>
-              <Search size={12} />
-            </button>
-          </Tooltip>
-          <Tooltip text={t('agent.timeline.view_toggle', '运行时间线')}>
-            <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('aether:toggle-run-timeline'))} className={HEADER_ICON_BTN} style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }} aria-label={t('agent.timeline.view_toggle', '运行时间线')}>
-              <History size={12} style={{ color: 'var(--accent)' }} />
-            </button>
-          </Tooltip>
-        </>
-      )}
-
-      <ArtifactsPopover key={currentSessionId ?? 'none'}
-        sessionId={currentSessionId}
-        cwd={activeCwd}
-        modifiedFiles={reviewSummary.files}
-        artifacts={sessionArtifacts}
+  return (
+    <div className="flex-1 flex flex-col min-h-0 bg-transparent relative overflow-hidden">
+      <ChatHeader
+        currentSessionId={currentSessionId}
+        activeSessionTitle={activeSessionTitle}
+        trustBadge={trustBadge}
+        chatMode={chatMode}
+        localArenaIds={localArenaIds}
+        allArenaModels={allArenaModels}
+        scoreByModel={scoreByModel}
+        arenaTemperatures={arenaTemperatures}
+        onSetModelSlot={setModelSlot}
+        onSetArenaTemperatures={setArenaTemperatures}
+        onToggleSplitRun={handleToggleSplitRun}
+        effectiveReview={effectiveReview}
+        reviewSummary={reviewSummary}
+        effectiveRunningSubagents={effectiveRunningSubagents}
+        activeCwd={activeCwd}
+        headerGit={headerGit}
+        headerRule={headerRule}
+        isStreaming={isStreaming}
+        onFallbackWorkspaceChange={setDefaultWorkspace}
+        railOpen={rail.open}
+        railActiveTab={rail.activeTab}
+        sessionArtifacts={sessionArtifacts}
+        onToggleRailTab={toggleRailTab}
+        onOpenRailTab={openRailTab}
+        onToggleRailOpen={() => setRail((prev) => ({ ...prev, open: !prev.open }))}
+        onToggleAgents={() => { setAgentsSection('subagents'); toggleRailTab('agents') }}
+        onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); openRailTab('agents') }}
+        onInspectSubagent={(id) => { setSelectedSubagentId(id); setAgentsSection('subagents'); openRailTab('agents') }}
         onOpenArtifact={handleOpenPreview}
         onOpenFileInRail={(path) => { setViewFilePath(null); queueMicrotask(() => setViewFilePath(path)); openRailTab('files') }}
       />
-      <WorkspaceQuickMenu
-        sessionId={currentSessionId}
-        changesCount={effectiveReview.fileCount}
-        activeTab={rail.activeTab}
-        railOpen={rail.open}
-        onSelectTab={openRailTab}
-        onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); openRailTab('agents') }}
-        onInspectSubagent={(id) => { setSelectedSubagentId(id); setAgentsSection('subagents'); openRailTab('agents') }}
-      />
-
-      <Tooltip text={tr('workspace.rail.toggle_tooltip', 'Workspace panel (Ctrl+Shift+E)')}>
-        <button
-          type="button" onClick={() => setRail((prev) => ({ ...prev, open: !prev.open }))}
-          aria-pressed={rail.open} aria-label={tr('workspace.rail.label', 'Workspace panel')} className={HEADER_ICON_BTN}
-          style={rail.open
-            ? { backgroundColor: 'var(--accent)', borderColor: 'var(--accent)', color: 'var(--accent-fg)' }
-            : { backgroundColor: 'var(--content-bg)', borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
-        >
-          <PanelRight size={12} />
-        </button>
-      </Tooltip>
-    </div>
-  )
-
-  return (
-    <div className="flex-1 flex flex-col min-h-0 bg-transparent relative overflow-hidden">
-      <div className="h-12 border-b flex items-center justify-between px-4 shrink-0 bg-[var(--content-bg)] app-drag wco-pr relative z-30" style={{ borderColor: 'var(--border)' }}>
-        {!currentSessionId ? (
-          <div className="flex items-center gap-2 min-w-0 mr-3">
-            <span className="text-sm font-semibold truncate tracking-tight" style={{ color: 'var(--text-primary)', fontFamily: 'var(--heading-font, var(--font-sans))' }}>{t('chat.new')}</span>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2.5 min-w-0 flex-1 max-w-[360px] mr-3 app-no-drag">
-            {trustBadge && (
-              <Tooltip text={`Trust: ${trustBadge.trust}/100 · ${TRUST_TIP[trustBadge.color] || trustBadge.label}`}>
-                <div className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: TRUST_DOT[trustBadge.color] || 'var(--text-muted)' }} />
-              </Tooltip>
-            )}
-            <HoverMarquee text={activeSessionTitle} className="text-sm font-semibold tracking-tight flex-1 min-w-0" style={{ color: 'var(--text-primary)', fontFamily: 'var(--heading-font, var(--font-sans))' }} />
-          </div>
-        )}
-        {renderHeaderControls()}
-      </div>
 
       {/* Horizontal Split: Center Chat Column + Right Dockable WorkspaceRail */}
       <div className="flex-1 flex min-h-0 overflow-hidden">

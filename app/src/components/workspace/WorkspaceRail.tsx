@@ -123,7 +123,7 @@ export default function WorkspaceRail({
 
   const getRenderedWidth = useCallback(() => {
     const maxVisible = typeof window !== 'undefined'
-      ? Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, window.innerWidth - 320))
+      ? Math.min(RAIL_MAX_WIDTH, Math.max(RAIL_MIN_WIDTH, window.innerWidth - 340))
       : RAIL_MAX_WIDTH
     return Math.min(clampedWidth, maxVisible)
   }, [clampedWidth])
@@ -252,7 +252,7 @@ export default function WorkspaceRail({
           aria-label={tr('workspace.rail.label', 'Workspace panel')}
           aria-hidden={!open}
           className={`${open ? 'relative flex shrink min-w-0 h-full min-h-0' : 'hidden'} border-l border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]`}
-          style={{ width: clampedWidth, maxWidth: 'calc(100vw - 320px)' }}
+          style={{ width: clampedWidth, maxWidth: 'calc(100vw - 340px)' }}
         >
           <div
             role="separator"
@@ -272,7 +272,7 @@ export default function WorkspaceRail({
 
           <div className="@container/rail flex-1 min-w-0 flex flex-col h-full overflow-hidden">
             {activeTab !== 'overview' && (
-              <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-secondary))] shrink-0">
+              <div className="h-10 flex items-center justify-between gap-2 px-3 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-secondary))] shrink-0">
                 <div className="flex items-center gap-2 min-w-0">
                   <span style={{ color: 'var(--accent)' }}>{activeMeta.icon}</span>
                   <span
