@@ -167,30 +167,63 @@ function isLikelyBinary(buf) {
   return false
 }
 
+function _isWithinRealDir(parentReal, childReal) {
+  const rel = path.relative(parentReal, childReal)
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
 function _dirSizeBytes(dirPath) {
   let total = 0
   try {
     for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      if (ent.isSymbolicLink()) continue
       const p = path.join(dirPath, ent.name)
-      if (ent.isDirectory()) total += _dirSizeBytes(p)
-      else if (ent.isFile()) {
-        try { total += fs.statSync(p).size } catch {}
-      }
+      try {
+        const lst = fs.lstatSync(p)
+        if (lst.isSymbolicLink()) continue
+        if (lst.isDirectory()) total += _dirSizeBytes(p)
+        else if (lst.isFile()) total += lst.size
+      } catch {}
     }
   } catch {}
   return total
 }
 
-function pruneDirSnapshots(snapshotsRoot, { maxTurns = MAX_DIR_SNAPSHOT_TURNS, maxTotalBytes = MAX_DIR_SNAPSHOT_TOTAL_BYTES, protectTurnId = null } = {}) {
+function pruneDirSnapshots(snapshotsRoot, { workspaceRoot = null, maxTurns = MAX_DIR_SNAPSHOT_TURNS, maxTotalBytes = MAX_DIR_SNAPSHOT_TOTAL_BYTES, protectTurnId = null } = {}) {
   try {
     if (!snapshotsRoot || !fs.existsSync(snapshotsRoot)) return { removed: 0, freedBytes: 0 }
+    let snapsReal = null
+    try {
+      const lst = fs.lstatSync(snapshotsRoot)
+      if (lst.isSymbolicLink()) return { removed: 0, freedBytes: 0 }
+      snapsReal = fs.realpathSync(snapshotsRoot)
+    } catch {
+      return { removed: 0, freedBytes: 0 }
+    }
+    if (workspaceRoot) {
+      try {
+        const rootReal = fs.realpathSync(workspaceRoot)
+        if (!_isWithinRealDir(rootReal, snapsReal)) return { removed: 0, freedBytes: 0 }
+      } catch {
+        return { removed: 0, freedBytes: 0 }
+      }
+    }
     const entries = []
-    for (const ent of fs.readdirSync(snapshotsRoot, { withFileTypes: true })) {
-      if (!ent.isDirectory()) continue
-      const fullPath = path.join(snapshotsRoot, ent.name)
+    for (const ent of fs.readdirSync(snapsReal, { withFileTypes: true })) {
+      if (ent.isSymbolicLink() || !ent.isDirectory()) continue
+      const fullPath = path.join(snapsReal, ent.name)
+      let realEntry = null
       let mtimeMs = 0
-      try { mtimeMs = fs.statSync(fullPath).mtimeMs } catch {}
-      entries.push({ name: ent.name, fullPath, mtimeMs, size: _dirSizeBytes(fullPath) })
+      try {
+        const lst = fs.lstatSync(fullPath)
+        if (lst.isSymbolicLink() || !lst.isDirectory()) continue
+        realEntry = fs.realpathSync(fullPath)
+        if (!_isWithinRealDir(snapsReal, realEntry)) continue
+        mtimeMs = lst.mtimeMs
+      } catch {
+        continue
+      }
+      entries.push({ name: ent.name, fullPath: realEntry, mtimeMs, size: _dirSizeBytes(realEntry) })
     }
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs) // oldest first
     let totalBytes = entries.reduce((sum, e) => sum + e.size, 0)
@@ -268,7 +301,8 @@ function sanitizeTurnId(turnId) {
  * - In non-Git directories: saves incremental file backups under `<workspaceRoot>/.aether/snapshots/<turnId>/files/`
  *   without creating a JSON sidecar manifest (metadata is kept in the returned snapshot object and SQLite).
  * Always deduplicates per `(turnId, path)` so multiple writes to the same file in a turn
- * preserve the true pre-turn state. Skips binary files and files over 2 MB, and prunes old turns automatically.
+ * preserve the true pre-turn state. Skips binary files and files over 2 MB, preserves skippedReason
+ * metadata so rollback never reports false success, and prunes old turns safely within workspaceRoot.
  */
 function _storeDirIncrementalSnapshot(root, safeTurnId, filesMeta, toolName) {
   const snapshotsRoot = path.join(root, '.aether', 'snapshots')
@@ -287,21 +321,35 @@ function _storeDirIncrementalSnapshot(root, safeTurnId, filesMeta, toolName) {
   }
 
   try {
-    fs.mkdirSync(filesBackupDir, { recursive: true })
+    let wroteAnyBackup = false
     for (let i = 0; i < filesMeta.length; i++) {
       const f = filesMeta[i]
-      if (f.isDirectory || f.skippedReason) continue
+      if (f.isDirectory) continue
       const key = process.platform === 'win32' ? f.path.toLowerCase() : f.path
       if (Object.hasOwn(currentSnap.entries, key)) continue // preserve earliest pre-turn state!
 
+      if (f.skippedReason) {
+        currentSnap.entries[key] = {
+          path: f.path,
+          existed: f.existed,
+          backupPath: null,
+          content: null,
+          skippedReason: f.skippedReason,
+          toolName,
+        }
+        continue
+      }
+
       let backupPath = null
       if (f.existed) {
+        fs.mkdirSync(filesBackupDir, { recursive: true })
         const idx = Object.keys(currentSnap.entries).length
         const ext = path.extname(f.path) || '.bak'
         const fname = `${idx}_${path.basename(f.path).replace(/[^a-zA-Z0-9._-]/g, '_')}${ext}`
         backupPath = path.join(filesBackupDir, fname)
         if (!fs.existsSync(backupPath)) {
           fs.writeFileSync(backupPath, f.content ?? '', 'utf-8')
+          wroteAnyBackup = true
         }
       }
       currentSnap.entries[key] = {
@@ -317,8 +365,11 @@ function _storeDirIncrementalSnapshot(root, safeTurnId, filesMeta, toolName) {
       existed: e.existed,
       isDirectory: false,
       content: e.content,
+      ...(e.skippedReason ? { skippedReason: e.skippedReason } : {}),
     }))
-    pruneDirSnapshots(snapshotsRoot, { protectTurnId: safeTurnId })
+    if (wroteAnyBackup) {
+      pruneDirSnapshots(snapshotsRoot, { workspaceRoot: root, protectTurnId: safeTurnId })
+    }
     return currentSnap
   } catch (e) {
     return {
@@ -455,6 +506,10 @@ function rollbackPreWriteSnapshot(meta, targetPaths = null) {
         const normPath = process.platform === 'win32' ? path.resolve(ent.path).toLowerCase() : path.resolve(ent.path)
         if (filterSet && !filterSet.has(normPath)) continue
         try {
+          if (ent.existed && ent.skippedReason && ent.content == null && !ent.backupPath && !ent.backupRel) {
+            failed.push({ path: ent.path, error: `snapshot skipped (${ent.skippedReason})` })
+            continue
+          }
           if (ent.existed) {
             let content = ent.content
             if (content == null && ent.backupPath && fs.existsSync(ent.backupPath)) {
@@ -666,10 +721,15 @@ function rollbackCheckpoint(id, opts = {}) {
   // Restore exact captured pre-write file contents (when content is stored, e.g. non-git)
   const restored = []
   const failed = []
+  const hasSkippedFiles = (snapshot.files || []).some(f => !f.isDirectory && f.existed && f.skippedReason && f.content == null)
   const hasCapturedContents = (snapshot.files || []).some(f => !f.isDirectory && f.content !== null && f.content !== undefined)
-  if (hasCapturedContents) {
+  if (hasCapturedContents || hasSkippedFiles) {
     for (const f of snapshot.files || []) {
       if (f.isDirectory) continue
+      if (f.existed && f.skippedReason && (f.content === null || f.content === undefined)) {
+        failed.push({ path: f.path, error: `snapshot skipped (${f.skippedReason})` })
+        continue
+      }
       if (f.content === null || f.content === undefined) continue
       try {
         if (f.existed) {
@@ -688,6 +748,9 @@ function rollbackCheckpoint(id, opts = {}) {
     if (failed.length === 0 && (restored.length > 0 || (snapshot.files || []).length > 0)) {
       db.markAgentCheckpointRolledBack(id)
       return { success: true, restored, sessionId: cp.session_id, method: snapshot.preWrite?.method || 'file_snapshot' }
+    }
+    if (failed.length > 0) {
+      return { success: false, error: 'some files could not be restored', restored, failed, sessionId: cp.session_id }
     }
   }
 

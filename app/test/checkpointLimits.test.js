@@ -60,4 +60,23 @@ describe('checkpoint snapshot limits & GC', () => {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
+
+  it('refuses to prune symlinked snapshot directories escaping workspaceRoot', () => {
+    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-snap-ws-'))
+    const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-snap-out-'))
+    try {
+      fs.mkdirSync(path.join(outside, 'victim_turn'), { recursive: true })
+      fs.writeFileSync(path.join(outside, 'victim_turn', 'keep.txt'), 'safe', 'utf-8')
+      const aetherDir = path.join(ws, '.aether')
+      fs.mkdirSync(aetherDir, { recursive: true })
+      const linkPath = path.join(aetherDir, 'snapshots')
+      fs.symlinkSync(outside, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
+      const res = pruneDirSnapshots(linkPath, { workspaceRoot: ws, maxTurns: 0, maxTotalBytes: 0 })
+      expect(res.removed).toBe(0)
+      expect(fs.existsSync(path.join(outside, 'victim_turn', 'keep.txt'))).toBe(true)
+    } finally {
+      fs.rmSync(ws, { recursive: true, force: true })
+      fs.rmSync(outside, { recursive: true, force: true })
+    }
+  })
 })

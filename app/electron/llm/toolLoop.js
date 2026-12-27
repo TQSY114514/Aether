@@ -1398,7 +1398,7 @@ Reply ONLY with JSON:
             // below (both carry the same name). Blocked / validation-failed tools
             // (entry.error already set) are NOT emitted here — they're reported
             // later in the allExecuted loop.
-            try { onToolCall?.({ name: fn.name, args, result: null, error: null, risk: tool.risk, latencyMs: null, startedAt: Date.now(), depth }) } catch {}
+            try { onToolCall?.({ callId: tc?.id || null, name: fn.name, args, result: null, error: null, risk: tool.risk, latencyMs: null, startedAt: Date.now(), depth }) } catch {}
             const t0 = Date.now()
             let r
             const currentArgsHash = hashToolArgs(fn.name, args)
