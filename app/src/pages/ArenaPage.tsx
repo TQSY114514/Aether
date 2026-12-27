@@ -8,6 +8,8 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { useStore } from '@/store'
+import { m } from 'motion/react'
+import { SPRING_PILL } from '@/utils/motion'
 import { renderMarkdown } from '@/utils/markdown'
 import { normalizeArenaCompareResponse, toArenaSlotState, type ArenaSlotState } from '@/utils/arenaExport'
 import { t } from '@/utils/i18n'
@@ -247,24 +249,44 @@ export default function ArenaPage() {
           style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
         >
           <button
+            type="button"
             onClick={() => setActiveTab('compare')}
-            className={`px-3 py-1 rounded-[5px] transition-colors cursor-pointer ${
+            className={`relative px-3 py-1 rounded-[5px] transition-colors motion-reduce:transition-none cursor-pointer active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
               activeTab === 'compare'
-                ? 'bg-[var(--content-bg)] text-[var(--text-primary)] font-semibold shadow-xs'
+                ? 'text-[var(--text-primary)] font-semibold'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {t('arena.tab.compare')}
+            {activeTab === 'compare' && (
+              <m.span
+                layoutId="arena-tab-pill"
+                transition={SPRING_PILL}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[5px] bg-[var(--content-bg)] shadow-xs"
+              />
+            )}
+            <span className="relative z-[1]">{t('arena.tab.compare')}</span>
           </button>
           <button
+            type="button"
             onClick={() => setActiveTab('benchmark')}
-            className={`px-3 py-1 rounded-[5px] transition-colors cursor-pointer ${
+            className={`relative px-3 py-1 rounded-[5px] transition-colors motion-reduce:transition-none cursor-pointer active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] ${
               activeTab === 'benchmark'
-                ? 'bg-[var(--content-bg)] text-[var(--text-primary)] font-semibold shadow-xs'
+                ? 'text-[var(--text-primary)] font-semibold'
                 : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
             }`}
           >
-            {t('arena.tab.benchmark')} (<span className="font-mono tabular-nums">{leaderboard.length}</span>)
+            {activeTab === 'benchmark' && (
+              <m.span
+                layoutId="arena-tab-pill"
+                transition={SPRING_PILL}
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 rounded-[5px] bg-[var(--content-bg)] shadow-xs"
+              />
+            )}
+            <span className="relative z-[1]">
+              {t('arena.tab.benchmark')} (<span className="font-mono tabular-nums">{leaderboard.length}</span>)
+            </span>
           </button>
         </div>
       </div>

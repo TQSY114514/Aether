@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, Fragment } from 'react'
 import { Brain, ChevronRight } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { t } from '@/utils/i18n'
+import { useSmoothStream } from '@/utils/useSmoothStream'
+import { segmentFadeWords, splitSettledTail } from '@/utils/streamSmoother'
 
 type ThinkingBlockProps = {
   text: string
@@ -120,50 +122,96 @@ export default function ThinkingBlock({
     }
   }, [streaming, elapsed, duration, propDuration])
 
-  // Smart follow scroll: track if user manually scrolled up
+  // Smart follow scroll: track if user manually scrolled up (ignoring programmatic chase frames)
+  const autoScrollUntilRef = useRef<number>(0)
+  const lastScrollTopRef = useRef<number>(0)
   const handleScroll = useCallback(() => {
     const el = contentRef.current
     if (!el) return
-    followingRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 36
+    const dist = el.scrollHeight - el.scrollTop - el.clientHeight
+    const isAutoChasing =
+      performance.now() < autoScrollUntilRef.current &&
+      el.scrollTop >= lastScrollTopRef.current
+    lastScrollTopRef.current = el.scrollTop
+    followingRef.current = isAutoChasing || dist < 36
   }, [])
 
   const needsFormattedBody = open || preview
-  const [throttledText, setThrottledText] = useState(text)
-  const lastFmtAtRef = useRef(0)
+  const preMountedLenRef = useRef<number | null>(null)
+  if (preMountedLenRef.current === null) {
+    preMountedLenRef.current = needsFormattedBody ? separateGluedReasoningBlocks(text).length : text.length
+  }
+  const scrollRafRef = useRef<number>(0)
+  const reducedMotionRef = useRef<boolean>(false)
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    reducedMotionRef.current = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  }
+  const smoothedText = useSmoothStream(text, streaming && needsFormattedBody)
 
-  // Throttle regex cleanup over growing reasoning text while actively streaming
-  useEffect(() => {
-    if (!streaming || !needsFormattedBody) {
-      lastFmtAtRef.current = Date.now()
-      setThrottledText(text)
-      return
-    }
-    const elapsedMs = Date.now() - lastFmtAtRef.current
-    if (elapsedMs >= 250) {
-      lastFmtAtRef.current = Date.now()
-      setThrottledText(text)
-      return
-    }
-    const timer = setTimeout(() => {
-      lastFmtAtRef.current = Date.now()
-      setThrottledText(text)
-    }, 250 - elapsedMs)
-    return () => clearTimeout(timer)
-  }, [text, streaming, needsFormattedBody])
-
-  // Formatting only depends on the throttled snapshot; the raw `text` is used
-  // as-is when formatting is disabled, so streaming tokens don't re-run regexes.
   const formattedText = useMemo(
-    () => (needsFormattedBody ? separateGluedReasoningBlocks(throttledText) : ''),
-    [throttledText, needsFormattedBody]
+    () => (needsFormattedBody ? separateGluedReasoningBlocks(smoothedText) : ''),
+    [smoothedText, needsFormattedBody]
   )
   const cleanText = needsFormattedBody ? formattedText : text
+  if (cleanText.length < preMountedLenRef.current) {
+    preMountedLenRef.current = 0
+  }
 
-  // Auto-scroll to bottom only if user hasn't scrolled up to read earlier thoughts
+  // Smooth exponential follow-scroll only if user hasn't scrolled up to read earlier thoughts
   useEffect(() => {
-    if (streaming && open && followingRef.current && contentRef.current) {
-      contentRef.current.scrollTop = contentRef.current.scrollHeight
+    if (!streaming || !open || !followingRef.current) {
+      if (scrollRafRef.current) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = 0
+      }
+      return
     }
+    const el = contentRef.current
+    if (!el) return
+    if (reducedMotionRef.current) {
+      autoScrollUntilRef.current = performance.now() + 90
+      el.scrollTop = el.scrollHeight
+      lastScrollTopRef.current = el.scrollTop
+      return
+    }
+    if (scrollRafRef.current) return
+    const chase = () => {
+      scrollRafRef.current = 0
+      const node = contentRef.current
+      if (!node || !followingRef.current) return
+      const target = Math.max(0, node.scrollHeight - node.clientHeight)
+      const prevTop = node.scrollTop
+      const diff = target - prevTop
+      if (Math.abs(diff) <= 1.5) {
+        autoScrollUntilRef.current = performance.now() + 90
+        node.scrollTop = target
+        lastScrollTopRef.current = node.scrollTop
+        return
+      }
+      const step = diff > 0 ? Math.max(1, Math.ceil(diff * 0.24)) : -Math.max(1, Math.ceil(-diff * 0.24))
+      autoScrollUntilRef.current = performance.now() + 90
+      node.scrollTop = prevTop + step
+      lastScrollTopRef.current = node.scrollTop
+      if (node.scrollTop === prevTop) return
+      scrollRafRef.current = requestAnimationFrame(chase)
+    }
+    scrollRafRef.current = requestAnimationFrame(chase)
+  }, [cleanText, streaming, open])
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current) {
+        cancelAnimationFrame(scrollRafRef.current)
+        scrollRafRef.current = 0
+      }
+    }
+  }, [])
+
+  const streamingBody = useMemo(() => {
+    if (!streaming || !open || reducedMotionRef.current) return null
+    const { settled, tail, tailOffset } = splitSettledTail(cleanText, 240, preMountedLenRef.current ?? 0)
+    const segments = segmentFadeWords(tail, tailOffset)
+    return { settled, segments }
   }, [cleanText, streaming, open])
 
   if (!cleanText || !cleanText.trim()) return null
@@ -254,7 +302,24 @@ export default function ThinkingBlock({
               overflowY: open ? 'auto' : 'hidden',
             }}
           >
-            {open ? cleanText : previewText}
+            {open ? (
+              streamingBody ? (
+                <>
+                  {streamingBody.settled}
+                  {streamingBody.segments.map((seg) =>
+                    seg.fade ? (
+                      <span key={seg.start} className="aether-stream-word">{seg.value}</span>
+                    ) : (
+                      <Fragment key={seg.start}>{seg.value}</Fragment>
+                    )
+                  )}
+                </>
+              ) : (
+                cleanText
+              )
+            ) : (
+              previewText
+            )}
             {streaming && <span className="animate-pulse motion-reduce:animate-none font-bold ml-0.5" style={{ color: 'var(--accent)' }}>▋</span>}
           </pre>
           {showPreview && (

@@ -85,3 +85,26 @@ describe('markdownDom image collection & click delegation', () => {
     expect(onOpen).toHaveBeenCalledWith([{ name: 'snap', preview: 'https://a/snap.png' }], 0)
   })
 })
+
+describe('markdown inline site icons', () => {
+  it('prepends distinct inline SVG icons for known hosts and fallback globe for generic hosts', () => {
+    const gh = renderMarkdown('[Aether](https://github.com/TQSY114514/Aether)')
+    const claude = renderMarkdown('[Claude](https://claude.ai/code)')
+    const generic = renderMarkdown('[Docs](https://example.com/guide)')
+    expect(gh).toContain('class="mc-ext-link"')
+    expect(gh).toContain('class="mc-link-icon"')
+    expect(claude).toContain('fill="var(--accent)"')
+    expect(generic).toContain('class="mc-link-icon"')
+    expect(gh).not.toBe(claude)
+    expect(gh).not.toBe(generic)
+  })
+
+  it('skips duplicate icons for image-badge links and strips javascript: URLs without icons', () => {
+    const badge = renderMarkdown('[![badge](https://example.com/b.png)](https://github.com/a/b)')
+    expect(badge).not.toContain('mc-link-icon')
+    const bad = renderMarkdown('[evil](javascript:alert(1))')
+    expect(bad).not.toContain('mc-link-icon')
+    expect(bad).not.toContain('javascript:')
+  })
+})
+

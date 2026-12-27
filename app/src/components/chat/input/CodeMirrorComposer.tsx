@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Compartment, EditorState, Prec, StateEffect, StateField } from '@codemirror/state'
 import { Decoration, type DecorationSet, EditorView, WidgetType, keymap, placeholder as cmPlaceholder } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { smoothCaretExtension } from './smoothCaret'
 
 export interface CodeMirrorComposerHandle {
   focus: () => void
@@ -190,6 +191,7 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
           composerTheme,
           EditorView.lineWrapping,
           historyCompRef.current.of(history()),
+          smoothCaretExtension(),
           ghostField,
           placeholderComp.of(cmPlaceholder(ghostSuffix ? '' : placeholder)),
           editableComp.of(EditorView.editable.of(!disabled)),
@@ -270,6 +272,7 @@ const CodeMirrorComposer = forwardRef<CodeMirrorComposerHandle, CodeMirrorCompos
       } finally {
         syncExternalRef.current = false
       }
+      callbacksRef.current.onCursorChange?.(nextPos, nextPos)
     }, [value])
 
     // Undo must not cross chat boundaries: a session switch replaces the doc,

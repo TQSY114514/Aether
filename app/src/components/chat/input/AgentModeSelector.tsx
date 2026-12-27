@@ -1,8 +1,10 @@
 import { useMemo } from 'react'
+import { m } from 'motion/react'
 import { Compass, Flame, Zap } from 'lucide-react'
 import Tooltip from '@/components/Tooltip'
 import { useStore } from '@/store'
 import { t } from '@/utils/i18n'
+import { SPRING_PILL } from '@/utils/motion'
 import type { AgentMode } from '@/store/types'
 
 export interface AgentModeSelectorProps {
@@ -88,28 +90,39 @@ export default function AgentModeSelector({ mode, onChange, disabled = false, co
       role="group"
       aria-label={t('agent.mode.group_label', isZh ? '智能体运行模式' : 'Agent Operating Mode')}
     >
-      {modes.map((m) => {
-        const isActive = m.value === activeMode
-        const Icon = m.Icon
+      {modes.map((opt) => {
+        const isActive = opt.value === activeMode
+        const Icon = opt.Icon
         return (
-          <Tooltip key={m.value} text={m.tooltip}>
+          <Tooltip key={opt.value} text={opt.tooltip}>
             <button
               type="button"
               disabled={disabled}
-              onClick={() => onChange(m.value)}
+              onClick={() => onChange(opt.value)}
               aria-pressed={isActive}
-              aria-label={m.tooltip}
-              style={isActive && m.activeTone ? { color: m.activeTone } : undefined}
-              className={`h-full inline-flex items-center gap-1 rounded-[4px] font-medium outline-none select-none transition-colors duration-150 motion-reduce:transition-none motion-reduce:transform-none active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
+              aria-label={opt.tooltip}
+              style={isActive && opt.activeTone ? { color: opt.activeTone } : undefined}
+              className={`relative h-full inline-flex items-center rounded-[4px] font-medium outline-none select-none transition-[color,scale] duration-[var(--dur-fast)] motion-reduce:transition-none active:scale-[0.98] motion-reduce:active:scale-100 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer ${
                 compact ? 'px-2 text-[11px]' : 'px-2.5 text-[11px]'
               } ${
                 isActive
-                  ? 'bg-[var(--bg-primary)] text-[var(--accent)] font-semibold border border-[var(--border)]'
-                  : 'bg-transparent text-[var(--text-muted)] border border-transparent hover:text-[var(--text-primary)]'
+                  ? 'text-[var(--accent)] font-semibold'
+                  : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              <Icon size={11} className="shrink-0" aria-hidden="true" />
-              <span>{m.label}</span>
+              {isActive && (
+                <m.span
+                  layoutId="agent-mode-pill"
+                  transition={SPRING_PILL}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 rounded-[4px] border"
+                  style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
+                />
+              )}
+              <span className="relative z-[1] inline-flex items-center gap-1">
+                <Icon size={11} className="shrink-0" aria-hidden="true" />
+                <span>{opt.label}</span>
+              </span>
             </button>
           </Tooltip>
         )

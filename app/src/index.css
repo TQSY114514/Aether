@@ -512,6 +512,8 @@ textarea, input {
 .mc del { opacity: 0.6; }
 .mc a { color: var(--link, var(--accent)); text-decoration: underline; text-underline-offset: 2px; }
 .mc a:hover { color: var(--link-hover, var(--accent-hover)); }
+.mc .mc-link-icon { display: inline-block; width: 13px; height: 13px; vertical-align: -2px; margin-right: 4px; opacity: 0.78; flex-shrink: 0; }
+.mc a.mc-ext-link:hover .mc-link-icon { opacity: 1; }
 .mc strong { font-weight: 600; }
 .mc em { font-style: italic; }
 .mc h2 { font-size: 1.15em; font-weight: 650; letter-spacing: -0.015em; margin: 14px 0 6px; color: var(--text-primary); }
@@ -1031,16 +1033,106 @@ pre.code-block.mc-copy-sweep::after {
   pointer-events: none;
 }
 
-/* Shared segmented indicator thumb (RTL-aware logical direction) */
-.seg-thumb {
-  transform: translateX(0%);
-  transition: transform var(--dur-base) var(--ease-out);
+/* Alma-inspired smooth gliding caret overlay for CodeMirrorComposer */
+.cm-smooth-caret-active .cm-scroller {
+  position: relative;
 }
-.seg-thumb[data-pos="1"] {
-  transform: translateX(100%);
+.cm-smooth-caret-active .cm-content {
+  caret-color: transparent !important;
 }
-[dir="rtl"] .seg-thumb[data-pos="1"] {
-  transform: translateX(-100%);
+.cm-smooth-caret-active .cm-cursor,
+.cm-smooth-caret-active .cm-dropCursor {
+  opacity: 0 !important;
+}
+.cm-smooth-caret-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 4;
+}
+.cm-smooth-caret-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 2.25px;
+  border-radius: 1.5px;
+  background: var(--accent);
+  will-change: transform, opacity;
+}
+@keyframes aetherCaretBreath {
+  0%, 40% { opacity: 1; }
+  50%, 90% { opacity: 0.28; }
+  100% { opacity: 1; }
+}
+.cm-smooth-caret-bar[data-state="active"],
+.cm-smooth-caret-bar[data-state="rest"] {
+  opacity: 1;
+}
+.cm-smooth-caret-bar[data-state="breathing"] {
+  /* Standard 1.2s caret blink cycle with shared ease-in-out curve */
+  animation: aetherCaretBreath 1200ms var(--ease-in-out) infinite;
+}
+[data-window-blurred="true"] .cm-smooth-caret-bar {
+  animation-play-state: paused;
+}
+@keyframes aetherCaretTrailFade {
+  from {
+    opacity: 0.55;
+    transform: scaleX(1);
+  }
+  to {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+}
+.cm-smooth-caret-trail {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 1px;
+  pointer-events: none;
+  animation: aetherCaretTrailFade var(--dur-base) var(--ease-out) forwards;
+}
+.cm-smooth-caret-trail[data-dir="right"] {
+  transform-origin: right center;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 65%, transparent));
+}
+.cm-smooth-caret-trail[data-dir="left"] {
+  transform-origin: left center;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 65%, transparent), transparent);
+}
+
+/* Windows High Contrast / forced-colors: restore native OS caret */
+@media (forced-colors: active) {
+  .cm-smooth-caret-layer,
+  .cm-smooth-caret-bar,
+  .cm-smooth-caret-trail {
+    display: none !important;
+  }
+  .cm-smooth-caret-active .cm-content {
+    caret-color: auto !important;
+  }
+  .cm-smooth-caret-active .cm-cursor,
+  .cm-smooth-caret-active .cm-dropCursor {
+    opacity: 1 !important;
+  }
+}
+
+/* Alma-inspired streaming word fade & settled block entrance */
+@keyframes aetherWordFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.aether-stream-word {
+  animation: aetherWordFade var(--dur-base) var(--ease-out) both;
+}
+@keyframes aetherBlockSettle {
+  from { opacity: 0.65; }
+  to { opacity: 1; }
+}
+.aether-stream-block {
+  animation: aetherBlockSettle var(--dur-base) var(--ease-out) both;
 }
 
 /* Accessibility: prefers-reduced-motion fallback */
@@ -1055,6 +1147,24 @@ pre.code-block.mc-copy-sweep::after {
     -webkit-mask-image: none !important;
     mask-image: none !important;
     animation: none !important;
+  }
+  .cm-smooth-caret-layer,
+  .cm-smooth-caret-bar,
+  .cm-smooth-caret-trail {
+    display: none !important;
+    animation: none !important;
+  }
+  .cm-smooth-caret-active .cm-content {
+    caret-color: var(--text-primary) !important;
+  }
+  .cm-smooth-caret-active .cm-cursor,
+  .cm-smooth-caret-active .cm-dropCursor {
+    opacity: 1 !important;
+  }
+  .aether-stream-word,
+  .aether-stream-block {
+    animation: none !important;
+    opacity: 1 !important;
   }
   pre.code-block.mc-copy-sweep::after {
     animation: none !important;

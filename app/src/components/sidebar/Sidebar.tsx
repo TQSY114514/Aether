@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useCallback, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { useVirtualizer } from '@tanstack/react-virtual'
+import { m } from 'motion/react'
+import { SPRING_PILL } from '@/utils/motion'
 import { useStore } from '@/store'
 import { useUI } from '@/components/ui/feedback'
 import {
@@ -412,17 +414,20 @@ export default function Sidebar() {
 
             <div className="flex items-center gap-1 flex-wrap">
               <div role="group" aria-label={tr('sidebar.view.group_label', 'Grouping mode', '分组方式')} className="relative inline-grid grid-cols-2 items-center p-0.5 rounded-[6px] border border-[var(--border)] bg-[var(--bg-primary)] shrink-0">
-                <span
-                  aria-hidden="true"
-                  data-pos={prefs.groupMode === 'project' ? '1' : '0'}
-                  className="seg-thumb pointer-events-none absolute top-0.5 bottom-0.5 start-0.5 w-[calc(50%-2px)] rounded-[4px] bg-[var(--bg-secondary)]"
-                />
                 {([{ id: 'time' as const, label: tr('sidebar.view.recent', 'Recent', '最近') }, { id: 'project' as const, label: tr('sidebar.view.project', 'Projects', '项目') }]).map((opt) => {
                   const active = prefs.groupMode === opt.id
                   return (
                     <button key={opt.id} type="button" aria-pressed={active} onClick={() => setPrefs((p) => (p.groupMode === opt.id ? p : { ...p, groupMode: opt.id }))}
                       className={`relative z-[1] px-2 py-0.5 text-[11px] rounded-[4px] active:scale-[0.97] motion-reduce:transform-none cursor-pointer ${FOCUS_RING} ${active ? 'text-[var(--text-primary)] font-medium' : 'bg-transparent text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`}>
-                      {opt.label}
+                      {active && (
+                        <m.span
+                          layoutId="sidebar-group-pill"
+                          transition={SPRING_PILL}
+                          aria-hidden="true"
+                          className="pointer-events-none absolute inset-0 rounded-[4px] bg-[var(--bg-secondary)]"
+                        />
+                      )}
+                      <span className="relative z-[1]">{opt.label}</span>
                     </button>
                   )
                 })}

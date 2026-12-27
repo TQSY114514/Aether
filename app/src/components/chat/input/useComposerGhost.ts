@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, useRef, type RefObject } from 'react'
+import { useState, useMemo, useEffect, useCallback, useRef, useSyncExternalStore, type RefObject } from 'react'
 import type { Message } from '@/types'
 import type { SlashCommand } from '../slashCommands'
 import type { CodeMirrorComposerHandle } from './CodeMirrorComposer'
@@ -9,9 +9,16 @@ import {
   cyclePredictionIndex,
   normalizePredictionAlternatives,
   resolveEffectiveGhostSuffix,
+  takeNextGhostWord,
   type ActiveReferenceSuggestion,
   type SlashArgCandidate,
 } from '@/utils/ghostCompletion'
+import {
+  getCombinedPromptHistory,
+  getPromptHistoryVersion,
+  subscribePromptHistory,
+} from '@/utils/composerHistory'
+import { buildWordCorpus } from '@/utils/wordCompletion'
 
 interface UseComposerGhostParams {
   input: string
@@ -82,24 +89,49 @@ export function useComposerGhost({
     if (slashIndex >= slashResults.length) setSlashIndex(Math.max(0, slashResults.length - 1))
   }, [slashIndex, slashResults.length])
 
-  const recentUserPrompts = useMemo(() => extractRecentUserPrompts(messages), [messages])
+  const historyVersion = useSyncExternalStore(
+    subscribePromptHistory,
+    getPromptHistoryVersion,
+    getPromptHistoryVersion
+  )
+
+  const recentUserPrompts = useMemo(() => {
+    const sessionMsgs = extractRecentUserPrompts(messages)
+    const combined = getCombinedPromptHistory(currentSessionId)
+    const seen = new Set<string>()
+    const out: string[] = []
+    for (const p of [...sessionMsgs, ...combined]) {
+      if (!p || seen.has(p)) continue
+      seen.add(p)
+      out.push(p)
+    }
+    return out
+  }, [messages, currentSessionId, historyVersion])
+
+  const wordCorpus = useMemo(
+    () => buildWordCorpus(messages, recentUserPrompts),
+    [messages, recentUserPrompts]
+  )
+
+  const clampedStart = Math.min(selection.start, input.length)
+  const clampedEnd = Math.min(selection.end, input.length)
 
   const ghost = useMemo(
     () =>
       computeGhostCompletion({
         input,
-        cursorPos: selection.start,
-        selectionEnd: selection.end,
+        cursorPos: clampedStart,
+        selectionEnd: clampedEnd,
         isComposing,
         dismissed: ghostDismissed,
         slashCommands,
         slashResults,
         slashSelectedIndex: showSlash ? slashIndex : argIndex,
         activeReference: activeRefSuggestion,
-        // Keep history suggestions quiet on short 2-4 char prefixes so everyday typing isn't noisy.
-        recentUserPrompts: input.trimStart().length >= 5 ? recentUserPrompts : [],
+        recentUserPrompts,
+        wordCorpus,
       }),
-    [input, selection, isComposing, ghostDismissed, slashCommands, slashResults, showSlash, slashIndex, argIndex, activeRefSuggestion, recentUserPrompts]
+    [input, clampedStart, clampedEnd, isComposing, ghostDismissed, slashCommands, slashResults, showSlash, slashIndex, argIndex, activeRefSuggestion, recentUserPrompts, wordCorpus]
   )
 
   const slashArgCandidates = ghost.slashArgCandidates
@@ -157,17 +189,17 @@ export function useComposerGhost({
     return () => clearTimeout(timer)
   }, [nextPromptEnabled, input, isStreaming, isArenaRunning, currentSessionId, activeModelId, messages])
 
-  const cursorAtEnd = selection.start === input.length && selection.end === input.length
-  const liveAnchor = canRequestIdlePrediction({
+  const cursorAtEnd = input === '' || (clampedStart === input.length && clampedEnd === input.length)
+  const turnAnchor = canRequestIdlePrediction({
     enabled: nextPromptEnabled,
-    input,
+    input: '',
     isStreaming,
     isArenaRunning,
     sessionId: currentSessionId,
     modelId: activeModelId,
     messages,
   }).anchorKey
-  const anchorMatches = Boolean(predictionAnchor && predictionAnchor === liveAnchor)
+  const anchorMatches = Boolean(predictionAnchor && predictionAnchor === turnAnchor)
   const safeAltIndex = idleAlternatives.length > 0 ? Math.min(Math.max(0, idleAltIndex), idleAlternatives.length - 1) : 0
   const activeIdlePrediction = anchorMatches && idleAlternatives.length > 0 ? idleAlternatives[safeAltIndex] : ''
   const effectiveGhostSuffix = resolveEffectiveGhostSuffix({
@@ -179,7 +211,7 @@ export function useComposerGhost({
     dismissed: ghostDismissed,
     cursorAtEnd,
   })
-  const isIdlePrediction = Boolean(effectiveGhostSuffix && input === '' && !ghost.ghostSuffix && activeIdlePrediction)
+  const isIdlePrediction = Boolean(effectiveGhostSuffix && input === '' && activeIdlePrediction)
 
   const applyComposerText = useCallback((next: string, cursorAt?: number) => {
     const pos = cursorAt ?? next.length
@@ -284,12 +316,21 @@ export function useComposerGhost({
     }
     if (effectiveGhostSuffix) {
       if (e.key === 'Tab') { e.preventDefault(); acceptGhost(); return true }
-      if (isIdlePrediction) {
-        if (e.key === 'ArrowRight' && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && input === '') {
+      if (e.key === 'ArrowRight' && cursorAtEnd && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.altKey) {
+          const chunk = takeNextGhostWord(effectiveGhostSuffix)
+          if (chunk) {
+            e.preventDefault()
+            applyComposerText(input + chunk)
+            return true
+          }
+        } else {
           e.preventDefault()
           acceptGhost()
           return true
         }
+      }
+      if (isIdlePrediction) {
         if (e.altKey && !e.ctrlKey && !e.metaKey && e.key === ']' && idleAlternatives.length > 1) {
           e.preventDefault()
           cyclePrediction(1)
@@ -304,7 +345,7 @@ export function useComposerGhost({
       if (e.key === 'Escape') { e.preventDefault(); dismissGhost(); return true }
     }
     return false
-  }, [showSlash, slashResults, slashIndex, input, applyComposerText, handleSlashSelect, setShowSlash, slashArgCandidates, ghostDismissed, argIndex, handleSelectSlashArg, effectiveGhostSuffix, isIdlePrediction, idleAlternatives.length, cyclePrediction, acceptGhost, dismissGhost])
+  }, [showSlash, slashResults, slashIndex, input, cursorAtEnd, applyComposerText, handleSlashSelect, setShowSlash, slashArgCandidates, ghostDismissed, argIndex, handleSelectSlashArg, effectiveGhostSuffix, isIdlePrediction, idleAlternatives.length, cyclePrediction, acceptGhost, dismissGhost])
 
   return {
     slashIndex, setSlashIndex, slashResults,

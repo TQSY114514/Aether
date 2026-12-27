@@ -3,6 +3,7 @@
 
 import hljsCore from 'highlight.js/lib/core'
 import createDOMPurify from 'dompurify'
+import { renderLinkIconHtml } from './linkIcons'
 import js from 'highlight.js/lib/languages/javascript'
 import ts from 'highlight.js/lib/languages/typescript'
 import py from 'highlight.js/lib/languages/python'
@@ -439,13 +440,14 @@ function renderInner(raw: string, hljs: typeof hljsCore | null, skipAutoHighligh
   const linkTokens: string[] = []
   t = t.replace(RE_LINK, (_, label, url) => {
     const s = safeUrl(url)
-    const html = s ? `<a href="${escapeAttr(s)}" target="_blank" rel="noreferrer noopener">${label}</a>` : label
+    const icon = s && !/<img\b/i.test(label) ? renderLinkIconHtml(s) : ''
+    const html = s ? `<a class="mc-ext-link" href="${escapeAttr(s)}" target="_blank" rel="noreferrer noopener">${icon}${label}</a>` : label
     const ph = `\x00L${linkTokens.length}\x00`
     linkTokens.push(html)
     return ph
   })
   t = t.replace(RE_AUTO_URL, (_, url: string) =>
-    `<a href="${escapeAttr(url)}" target="_blank" rel="noreferrer noopener">${url}</a>`)
+    `<a class="mc-ext-link" href="${escapeAttr(url)}" target="_blank" rel="noreferrer noopener">${renderLinkIconHtml(url)}${url}</a>`)
   t = t.replace(/\x00L(\d+)\x00/g, (_, i) => linkTokens[Number(i)] || '')
 
   t = t.replace(RE_HR, '<hr>')

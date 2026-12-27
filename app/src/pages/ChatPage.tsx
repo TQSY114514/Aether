@@ -15,11 +15,8 @@ import FileWorkspacePane from '@/components/workspace/FileWorkspacePane'
 import PreviewPane from '@/components/workspace/PreviewPane'
 import TerminalPane from '@/components/workspace/TerminalPane'
 import WorkspaceQuickMenu from '@/components/workspace/WorkspaceQuickMenu'
-import {
-  extractArtifactsFromMessages, isValidPreviewKind, loadRailState, openPreviewInRail, saveRailState,
-  setRailWidth, toggleRailWideMode,
-  type PreviewTarget, type WorkspaceRailState, type WorkspaceTab,
-} from '@/components/workspace/workspaceState'
+import ArtifactsPopover from '@/components/workspace/ArtifactsPopover'
+import { extractArtifactsFromMessages, isValidPreviewKind, loadRailState, openPreviewInRail, saveRailState, setRailWidth, toggleRailWideMode, type PreviewTarget, type WorkspaceRailState, type WorkspaceTab } from '@/components/workspace/workspaceState'
 import { aggregateSessionFileChanges } from '@/utils/sessionReview'
 import { t } from '@/utils/i18n'
 import { Bot, FileDiff, History, PanelRight, Search, Swords, X } from 'lucide-react'
@@ -88,10 +85,8 @@ export default function ChatPage() {
     () => aggregateSessionFileChanges(messages, fileSummariesByMessage),
     [messages, fileSummariesByMessage]
   )
-  const sessionArtifactsCount = useMemo(
-    () => extractArtifactsFromMessages(messages).length,
-    [messages]
-  )
+  const sessionArtifacts = useMemo(() => extractArtifactsFromMessages(messages), [messages])
+  const sessionArtifactsCount = sessionArtifacts.length
 
   // Persisted right WorkspaceRail state (default collapsed: open = false)
   const [rail, setRail] = useState<WorkspaceRailState>(() => loadRailState())
@@ -494,6 +489,14 @@ export default function ChatPage() {
         </>
       )}
 
+      <ArtifactsPopover key={currentSessionId ?? 'none'}
+        sessionId={currentSessionId}
+        cwd={activeCwd}
+        modifiedFiles={reviewSummary.files}
+        artifacts={sessionArtifacts}
+        onOpenArtifact={handleOpenPreview}
+        onOpenFileInRail={(path) => { setViewFilePath(null); queueMicrotask(() => setViewFilePath(path)); openRailTab('files') }}
+      />
       <WorkspaceQuickMenu
         sessionId={currentSessionId}
         changesCount={effectiveReview.fileCount}

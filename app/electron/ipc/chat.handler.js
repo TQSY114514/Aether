@@ -597,8 +597,6 @@ The user is asking a quick side question about the ongoing conversation.
       if (session && session.config) {
         try { sessionCfg = JSON.parse(session.config) } catch {}
       }
-      const activeMode = payload.agentMode || sessionCfg?.agentMode
-      if (activeMode === 'plan') return empty
 
       const recent = (typeof db?.getRecentChatMessages === 'function'
         ? db.getRecentChatMessages(sid, 6)
@@ -613,6 +611,11 @@ The user is asking a quick side question about the ongoing conversation.
 
       let targetModelId = payload.modelId || sessionCfg?.modelId
       const isProvEnabled = (p) => Boolean(p) && p.enabled !== 0 && p.enabled !== false
+      const isReasoningHeavyModel = (name) => /reasoner|thinking|qwq|\bo[134](?:-|$)|\br1\b/i.test(String(name || ''))
+      const isNonChatModel = (m) => {
+        if (m?.model_type && String(m.model_type).toLowerCase() !== 'chat') return true
+        return /(?:^|[-_/:.])(embed|embedding|whisper|tts|dall-e|imagen|moderation|rerank|bge|e5|jina-embed|speech|audio|transcrib|stable-diffusion|flux|midjourney|sora|veo)(?:$|[-_/:.\d])/i.test(String(m?.model_name || ''))
+      }
       let model = targetModelId ? db?.getModel?.(targetModelId) : null
       let provider = model?.provider_id ? db?.getProvider?.(model.provider_id) : null
       if (model && !isProvEnabled(provider)) {
@@ -654,6 +657,26 @@ The user is asking a quick side question about the ongoing conversation.
       if (!provider) provider = db?.getProvider?.(model.provider_id)
       if (!isProvEnabled(provider)) return empty
 
+      // Avoid burning predict token budget on hidden chain-of-thought reasoning models
+      // when a fast sibling chat model exists on the same enabled provider.
+      if (isReasoningHeavyModel(model.model_name)) {
+        const sameProviderList = []
+        const rawList = typeof db?.getAllModelsMetadata === 'function'
+          ? (db.getAllModelsMetadata() || [])
+          : typeof db?.getAllModels === 'function'
+            ? (db.getAllModels() || [])
+            : []
+        for (const item of rawList) {
+          const cand = db?.getModel?.(item.id) || item
+          if (cand && cand.provider_id === model.provider_id && cand.model_name && !isReasoningHeavyModel(cand.model_name) && !isNonChatModel(cand)) {
+            sameProviderList.push(cand)
+          }
+        }
+        const preferred = sameProviderList.find((c) => /deepseek-chat|mini|flash|haiku/i.test(String(c.model_name || '')))
+          || sameProviderList[0]
+        if (preferred) model = preferred
+      }
+
       const prevCtrl = predictAbortControllers.get(sid)
       if (prevCtrl) {
         try { prevCtrl.abort() } catch {}
@@ -662,7 +685,7 @@ The user is asking a quick side question about the ongoing conversation.
       predictAbortControllers.set(sid, ctrl)
       const timer = setTimeout(() => {
         try { ctrl.abort() } catch {}
-      }, 6000)
+      }, 12000)
       if (typeof timer.unref === 'function') timer.unref()
 
       try {
@@ -681,7 +704,7 @@ The user is asking a quick side question about the ongoing conversation.
             },
             { role: 'user', content: transcript },
           ],
-          options: { max_tokens: 128, temperature: 0.3 },
+          options: { max_tokens: 180, temperature: 0.3 },
         })
         if (ctrl.signal.aborted) return empty
         const seen = new Set()

@@ -686,10 +686,14 @@ export function writeViewedStore(sessionId: number | null, map: Record<string, s
 
 /** Convert session turn-aggregated file summaries into ReviewFileItem entries. */
 export function toSessionReviewFiles(
-  files: ReadonlyArray<{ path: string; status: 'created' | 'modified' | 'deleted'; added: number; removed: number; diffs: string[]; turnsCount?: number }>
+  files: ReadonlyArray<{ path: string; absPath?: string; status: 'created' | 'modified' | 'deleted'; added: number; removed: number; diffs: string[]; turnsCount?: number }>
 ): ReviewFileItem[] {
+  const counts = new Map<string, number>()
+  for (const f of files) {
+    counts.set(f.path, (counts.get(f.path) || 0) + 1)
+  }
   return files.map((f) => ({
-    path: f.path,
+    path: (counts.get(f.path) || 0) > 1 && f.absPath ? f.absPath : f.path,
     status: f.status,
     added: f.added,
     removed: f.removed,

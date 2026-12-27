@@ -238,11 +238,11 @@ Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以�
 - **[Claude Code](https://claude.ai/code) (Anthropic)** — 级联式项目指令发现、生命周期钩子模型与渐进式权限阶梯。
 - **[OpenAI Codex CLI](https://github.com/openai/codex)** — 基于证据的验证闭环、单键权限快捷操作与检查点回退。
 - **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — Agent 消息与传输层解耦、统一事件流与运行中转向（steering）。
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — 哈希锚定编辑、符号级代码智能与多 Worktree 子代理编排。
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — 哈希锚定编辑、符号级代码智能、本地词级/二元词灰字补全与多 Worktree 子代理编排。
 - **[Aider](https://github.com/Aider-AI/aider)** — 容错的 SEARCH/REPLACE 补丁流程与 Git 原生编辑体验。
 - **[OpenClaw](https://github.com/openclaw/openclaw)** — 上下文压缩规划、工具调用异常修复与工具结果脱敏。
-- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算与优雅收尾、SQLite + FTS5 长期记忆与本地 Prompt Cache 遥测。
-- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — 零依赖标准库 Go 侧车网关与紧凑的侧栏优先桌面布局。
+- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算与优雅收尾、SQLite + FTS5 长期记忆、本地 Prompt Cache 遥测，以及历史灰字补全与下一步提示词预测。
+- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — 零依赖标准库 Go 侧车网关、平滑滑动光标、词级流式渐显与低掉帧的侧栏优先桌面布局。
 - **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — 本地网关回环绑定与 HTTP Host 头校验，以及高密度侧边栏布局。
 - **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Git Worktree 隔离的多模型竞技场与思考参数自适应。
 
@@ -254,8 +254,8 @@ Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以�
 ### 核心基础设施与 UI 生态
 - **运行时、构建与多语言核心**：[Electron](https://www.electronjs.org) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (Joshua Wise) · [Ink v5](https://github.com/vadimdemedes/ink) (Vadim Demedes) · [React](https://react.dev) · [Zustand](https://github.com/pmndrs/zustand) (Poimandres) · [Tailwind CSS](https://tailwindcss.com) · [Vite](https://vite.dev) / [Rolldown](https://rolldown.rs) · [Rust](https://www.rust-lang.org) · [Go](https://go.dev) · [Python](https://www.python.org)（[uv](https://docs.astral.sh/uv/)）· [WebAssembly](https://webassembly.org)。
 - **测试与验证生态**：[Vitest](https://vitest.dev) · [Playwright](https://playwright.dev)。
-- **UI、编辑器与内容渲染管线**：[CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
-- **设计工程与动效参考**：[Microsoft Fluent 2](https://fluent2.microsoft.design/layout) · [IBM Carbon](https://carbondesignsystem.com/building-blocks/foundations/spacing/overview)（`DESIGN.md` 4px 网格与高密度桌面布局）· [affectUI](https://github.com/flohoeller/affectui)（Trace Waterfall、Context Map 与容器查询 Agent UI 实践）· [Emil Kowalski](https://emilkowal.ski)（统一缓动曲线、原点感知 Popover 与按压微交互）· [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)（`docs/ui-design.md` 去 AI-Slop 视觉准则）。
+- **UI、编辑器与内容渲染管线**：[CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [Motion](https://motion.dev) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
+- **设计工程与动效参考**：[Microsoft Fluent 2](https://fluent2.microsoft.design/layout) · [IBM Carbon](https://carbondesignsystem.com/building-blocks/foundations/spacing/overview)（`DESIGN.md` 4px 网格与高密度桌面布局）· [affectUI](https://github.com/flohoeller/affectui)（Trace Waterfall、Context Map 与容器查询 Agent UI 实践）· [Emil Kowalski](https://emilkowal.ski)（统一缓动曲线、原点感知 Popover 与按压微交互）· [Impeccable](https://github.com/pbakaus/impeccable) · [LottieFiles Motion Design Skill](https://github.com/LottieFiles/motion-design-skill) · [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)（`docs/ui-design.md` 去 AI-Slop 视觉准则）。
 - **组件与协议设计**：[Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api)。
 
 ---

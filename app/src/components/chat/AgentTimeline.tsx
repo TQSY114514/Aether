@@ -1,10 +1,12 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence, m } from 'motion/react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import ToolCallBlock from './ToolCallBlock'
 import ThinkingBlock from './ThinkingBlock'
 import InlineStepsCard from './InlineStepsCard'
 import ImageLightboxModal, { type LightboxImage } from './ImageLightboxModal'
 import { t } from '@/utils/i18n'
+import { useMotionTransitions } from '@/utils/motion'
 import { renderMarkdown, sanitizeHtml } from '@/utils/markdown'
 import { handleMarkdownContainerClick, handleMarkdownContainerKeyDown, useLocalImageFallback } from '@/utils/markdownDom'
 import {
@@ -145,6 +147,7 @@ function AgentTimeline({
   turnStartedAt,
   streaming = false,
 }: AgentTimelineProps) {
+  const mt = useMotionTransitions()
   const hasThinking = Boolean(thinkingText)
   const hasTools = Boolean(toolCalls && toolCalls.length > 0)
   const hasSteps = Boolean(planSteps && planSteps.length > 0)
@@ -284,28 +287,37 @@ function AgentTimeline({
     )
   }
 
+  const toolCount = toolCalls?.length ?? 0
+  const toolCountLabel = toolCount === 1
+    ? t('timeline.tools_count_prefix_one')
+    : toolCount > 1
+    ? t('timeline.tools_count_prefix', toolCount)
+    : ''
+  const settledSummary = `${toolCountLabel}${durationMs != null ? t('timeline.worked_for', formatElapsed(durationMs)) : t('timeline.activity')}`
+
   return (
     <div className="mb-2">
-      <div className="flex items-center gap-3 flex-wrap text-[12px] mb-1">
-        {hasActivity && (
+      {hasActivity && (
+        <div className="flex items-center gap-2.5 my-2">
+          <div className="flex-1 h-px" style={{ backgroundColor: 'color-mix(in srgb, var(--border) 75%, transparent)' }} aria-hidden="true" />
           <button
             type="button"
             onClick={toggleActivity}
             aria-expanded={activityOpen}
             aria-label={t('timeline.toggle_activity')}
-            className="inline-flex items-center gap-1 py-0.5 px-1 -mx-1 rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1 py-0.5 px-2 rounded-full text-[11.5px] tabular-nums text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)]/70 active:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer shrink-0"
           >
-            <span>
-              {durationMs != null
-                ? t('timeline.worked_for', formatElapsed(durationMs))
-                : t('timeline.activity')}
-            </span>
+            <span>{settledSummary}</span>
             {activityOpen
               ? <ChevronDown size={12} className="shrink-0 opacity-75" />
               : <ChevronRight size={12} className="shrink-0 opacity-75" />}
           </button>
-        )}
-        {hasTodos && (
+          <div className="flex-1 h-px" style={{ backgroundColor: 'color-mix(in srgb, var(--border) 75%, transparent)' }} aria-hidden="true" />
+        </div>
+      )}
+
+      {hasTodos && (
+        <div className="flex items-center gap-3 flex-wrap text-[12px] mb-1">
           <button
             type="button"
             onClick={toggleSteps}
@@ -316,12 +328,22 @@ function AgentTimeline({
             <StepsProgressRing completed={completedTodos} total={totalTodos} />
             <span>{t('timeline.steps_progress', completedTodos, totalTodos)}</span>
           </button>
-        )}
-      </div>
-
-      {hasActivity && activityOpen && (
-        <div className="mb-1.5">{activityBody}</div>
+        </div>
       )}
+
+      <AnimatePresence initial={false}>
+        {hasActivity && activityOpen && (
+          <m.div
+            key="activity-body"
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0, pointerEvents: 'auto', transition: mt.soft }}
+            exit={{ opacity: 0, y: -3, pointerEvents: 'none', transition: mt.exit }}
+            className="mb-1.5"
+          >
+            {activityBody}
+          </m.div>
+        )}
+      </AnimatePresence>
       {hasTodos && stepsOpen && (
         <InlineStepsCard
           todos={todos!}

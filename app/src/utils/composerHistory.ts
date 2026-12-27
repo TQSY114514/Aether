@@ -119,6 +119,20 @@ function touchSessionHistoryIndex(storage: Storage, sessionId: number): void {
   writeStringArray(storage, PROMPT_HISTORY_SESSION_INDEX_KEY, next)
 }
 
+let _promptHistoryVersion = 0
+const _promptHistoryListeners = new Set<() => void>()
+
+export function subscribePromptHistory(cb: () => void): () => void {
+  _promptHistoryListeners.add(cb)
+  return () => {
+    _promptHistoryListeners.delete(cb)
+  }
+}
+
+export function getPromptHistoryVersion(): number {
+  return _promptHistoryVersion
+}
+
 /**
  * Record a sent user prompt into both global history and (when provided)
  * per-session history, each capped at 50 entries.
@@ -149,6 +163,10 @@ export function recordPromptHistory(
     )
     writeStringArray(storage, key, nextSession)
     touchSessionHistoryIndex(storage, sessionId)
+  }
+  _promptHistoryVersion += 1
+  for (const cb of _promptHistoryListeners) {
+    try { cb() } catch {}
   }
 }
 
@@ -189,6 +207,33 @@ export function getPromptHistory(
     append(readStringArray(storage, PROMPT_HISTORY_GLOBAL_KEY))
   }
 
+  return out
+}
+
+/**
+ * Merge current-session and global prompt histories (single-line, newest first,
+ * skipping slash commands and attachment prefixes) for inline ghost completion.
+ */
+export function getCombinedPromptHistory(
+  sessionId: number | null,
+  limit = 80,
+  storage?: Storage | null
+): string[] {
+  const sessionItems = sessionId != null ? getPromptHistory(sessionId, { storage, includeGlobalFallback: false }) : []
+  const globalItems = getPromptHistory(null, { storage, includeGlobalFallback: true })
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const raw of [...sessionItems, ...globalItems]) {
+    const trimmed = (raw || '').trim()
+    if (!trimmed || trimmed.startsWith('/') || trimmed.startsWith('[File:') || trimmed.startsWith('[Snippet') || trimmed.startsWith('📎 ')) {
+      continue
+    }
+    const firstLine = trimmed.split(/\r?\n/)[0].trim()
+    if (!firstLine || firstLine.length < 3 || seen.has(firstLine)) continue
+    seen.add(firstLine)
+    out.push(firstLine)
+    if (out.length >= limit) break
+  }
   return out
 }
 

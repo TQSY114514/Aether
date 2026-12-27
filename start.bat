@@ -30,8 +30,16 @@ for /f "delims=" %%s in ('git rev-parse HEAD 2^>nul') do set CUR_SHA=%%s
 :: Enter app directory
 cd /d "%~dp0app"
 
-:: Install dependencies if missing
-if not exist "node_modules" (
+:: Install dependencies if missing, or if package-lock.json is newer than the last
+:: install (npm writes node_modules\.package-lock.json on every install). Without
+:: the second check, pulling a change that adds a dependency fails at vite build.
+set NEED_INSTALL=0
+if not exist "node_modules" set NEED_INSTALL=1
+if "%NEED_INSTALL%"=="0" (
+    powershell -NoProfile -Command "if (-not (Test-Path 'node_modules\.package-lock.json')) { exit 1 }; if ((Get-Item 'package-lock.json').LastWriteTime -gt (Get-Item 'node_modules\.package-lock.json').LastWriteTime) { exit 1 }" >nul 2>nul
+    if errorlevel 1 set NEED_INSTALL=1
+)
+if "%NEED_INSTALL%"=="1" (
     echo.
     echo [1/2] Installing dependencies...
     call npm install --no-audit --no-fund

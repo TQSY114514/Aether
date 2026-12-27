@@ -72,6 +72,11 @@ export default function FileWorkspacePane({
 }: FileWorkspacePaneProps) {
   const storeSessionId = useStore((s) => s.currentSessionId)
   const effectiveSessionId = sessionIdProp !== undefined ? sessionIdProp : storeSessionId
+  const effectiveSessionCwd = useStore((s) =>
+    effectiveSessionId != null
+      ? (s.sessions.find((x) => x.id === effectiveSessionId)?.cwd ?? null)
+      : null,
+  )
 
   const [treeCollapsed, setTreeCollapsed] = useState(false)
   const [treeHeightPct, setTreeHeightPct] = useState(36)
@@ -149,7 +154,32 @@ export default function FileWorkspacePane({
     }
   }, [effectiveSessionId])
 
-  useEffect(() => { if (previewFilePath) loadFile(previewFilePath) }, [previewFilePath, loadFile])
+  const dirtyPathRef = useRef<string | null>(null)
+  const lastSessionIdRef = useRef<number | null | undefined>(effectiveSessionId)
+  const lastSessionCwdRef = useRef<string | null>(effectiveSessionCwd)
+  dirtyPathRef.current = editing && file && draft !== file.content ? selectedPath : null
+  useEffect(() => {
+    const sessionChanged = lastSessionIdRef.current !== effectiveSessionId
+    const cwdChanged = lastSessionCwdRef.current !== effectiveSessionCwd
+    lastSessionIdRef.current = effectiveSessionId
+    lastSessionCwdRef.current = effectiveSessionCwd
+    const workspaceChanged = sessionChanged || cwdChanged
+    if (workspaceChanged && !previewFilePath) {
+      loadSeqRef.current += 1
+      setSelectedPath(null)
+      setFile(null)
+      setEditing(false)
+      setDraft('')
+      setError(null)
+      setLoading(false)
+      setSaveFeedback(null)
+      setSelRange(null)
+      return
+    }
+    if (!previewFilePath) return
+    if (!workspaceChanged && dirtyPathRef.current && stripLineSuffix(previewFilePath).path === dirtyPathRef.current) return
+    loadFile(previewFilePath)
+  }, [previewFilePath, effectiveSessionId, effectiveSessionCwd, loadFile])
 
   useEffect(() => {
     if (!file || !selRange || !codeScrollRef.current) return

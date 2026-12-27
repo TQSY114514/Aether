@@ -1,4 +1,6 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
+import { m } from 'motion/react'
+import { SPRING_SNAPPY } from '@/utils/motion'
 import { useStore } from '@/store'
 import { cn } from '@/lib/utils'
 import InputReference from '@/components/chat/InputReference'
@@ -388,7 +390,7 @@ export default function ChatInput() {
     activeModelId,
     isStreaming,
     isArenaRunning,
-    nextPromptEnabled: nextPromptEnabled && !poorMode && agentMode !== 'plan',
+    nextPromptEnabled: nextPromptEnabled && !poorMode,
   })
 
   const handleActiveRefChange = useCallback((sug: ActiveReferenceSuggestion | null) => {
@@ -777,7 +779,7 @@ export default function ChatInput() {
             >
               <span className="inline-flex items-center gap-1 min-w-0 truncate">
                 <ChevronRight size={11} className="shrink-0" style={{ color: 'var(--accent)' }} aria-hidden="true" />
-                <span className="truncate">Tab / Right to accept · Esc to dismiss</span>
+                <span className="truncate">{t('composer.ghost.hint_accept')}</span>
               </span>
               <div className="inline-flex items-center gap-1 shrink-0">
                 <button
@@ -786,17 +788,17 @@ export default function ChatInput() {
                   className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-medium hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                   style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
                 >
-                  Accept
+                  {t('composer.ghost.accept_btn')}
                 </button>
                 {predictionCount > 1 && (
                   <button
                     type="button"
                     onClick={() => cyclePrediction(1)}
-                    title="Next suggestion (Alt+])"
+                    title={t('composer.ghost.next_btn', predictionIndex + 1, predictionCount)}
                     className="px-1.5 py-0.5 rounded-[4px] border text-[10.5px] font-mono tabular-nums hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                     style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-primary)' }}
                   >
-                    Next ({predictionIndex + 1}/{predictionCount})
+                    {t('composer.ghost.next_btn', predictionIndex + 1, predictionCount)}
                   </button>
                 )}
                 <button
@@ -805,7 +807,7 @@ export default function ChatInput() {
                   className="px-1.5 py-0.5 rounded-[4px] border border-transparent text-[10.5px] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)] active:scale-[0.97] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:transform-none cursor-pointer"
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  Dismiss
+                  {t('common.dismiss')}
                 </button>
               </div>
             </div>
@@ -816,7 +818,7 @@ export default function ChatInput() {
           )}
 
           {/* Integrated Bottom Toolbar inside Composer */}
-          <div className="flex items-center justify-between gap-1.5 pt-2 mt-1.5 border-t flex-nowrap min-w-0" style={{ borderColor: 'color-mix(in srgb, var(--border) 65%, transparent)' }}>
+          <div className="flex items-center justify-between gap-1.5 pt-1.5 mt-1 flex-nowrap min-w-0">
             <div className="flex items-center gap-1.5 flex-nowrap min-w-0 shrink">
               {/* 1. File Attachment Trigger (far-left, harness convention) */}
               <button
@@ -829,8 +831,6 @@ export default function ChatInput() {
               >
                 <Paperclip size={13.5} />
               </button>
-
-              <div className="h-3.5 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
 
               {/* 2. Mode: Plan / Act */}
               <AgentModeSelector mode={agentMode} onChange={setAgentMode} compact />
@@ -880,8 +880,6 @@ export default function ChatInput() {
                 <SessionUsageRollbackBadge sessionId={currentSessionId} />
               )}
 
-              <div className="h-3.5 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
-
               {/* Side Question (BTW) trigger */}
               <button
                 type="button"
@@ -900,14 +898,17 @@ export default function ChatInput() {
               </button>
 
               {isArenaRunning || (isStreaming && !input.trim() && pending.length === 0 && snippets.length === 0) ? (
-                <button
+                <m.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_SNAPPY}
                   onClick={() => { stopGeneration(); window.dispatchEvent(new CustomEvent('aether:generation-stopped')) }}
-                  className="shrink-0 h-6.5 w-6.5 flex items-center justify-center rounded-[6px] bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--border)] transition-colors active:scale-[0.96] cursor-pointer"
+                  className="shrink-0 h-6.5 w-6.5 flex items-center justify-center rounded-[6px] bg-[var(--bg-secondary)] border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--border)] transition-colors cursor-pointer"
                   title={t('chat.stop')}
                   aria-label={t('chat.stop')}
                 >
                   <Square size={11} fill="currentColor" />
-                </button>
+                </m.button>
               ) : isStreaming && (input.trim() || pending.length > 0 || snippets.length > 0) ? (
                 <div className="flex items-center gap-1 shrink-0">
                   <button
@@ -942,15 +943,18 @@ export default function ChatInput() {
                   )}
                 </div>
               ) : (
-                <button
+                <m.button
+                  type="button"
+                  whileTap={{ scale: 0.94 }}
+                  transition={SPRING_SNAPPY}
                   onClick={() => handleSubmit()}
                   disabled={(!input.trim() && pending.length === 0 && snippets.length === 0) || (chatMode === 'arena' && arenaModelIds.length < 2)}
-                  className="shrink-0 h-6.5 w-6.5 flex items-center justify-center rounded-[6px] bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-opacity active:scale-[0.96] disabled:opacity-25 cursor-pointer"
+                  className="shrink-0 h-6.5 w-6.5 flex items-center justify-center rounded-[6px] bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-opacity disabled:opacity-25 cursor-pointer"
                   title={t('chat.send')}
                   aria-label={t('chat.send')}
                 >
                   <Send size={12} />
-                </button>
+                </m.button>
               )}
             </div>
           </div>
