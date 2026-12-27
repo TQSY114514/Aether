@@ -774,7 +774,7 @@ describe('Tier 2: Boundary & Corner Cases', () => {
     expect(() => JSON.parse(repaired)).not.toThrow()
   })
 
-  it('T2-B12: Root sandbox escapes blocked for Windows drive roots, UNC paths, and system paths', () => {
+  it.skipIf(process.platform !== 'win32')('T2-B12: Root sandbox escapes blocked for Windows drive roots, UNC paths, and system paths', () => {
     expect(isDangerousRoot('C:\\')).toBe(true)
     expect(isDangerousRoot('c:')).toBe(true)
     expect(isDangerousRoot('D:\\')).toBe(true)
@@ -908,7 +908,7 @@ describe('Tier 3: Cross-Feature Combinations', () => {
     expect(enqueued).toBe(false)
   })
 
-  it('T3-C05: Project Scoping + 4-Tier Permission Modes + Subagent Write Paths', () => {
+  it.skipIf(process.platform !== 'win32')('T3-C05: Project Scoping + 4-Tier Permission Modes + Subagent Write Paths', () => {
     const ws = createTempWorkspace('sandbox-modes-')
     sandbox.setWorkspaceRoot(ws)
 

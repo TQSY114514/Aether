@@ -108,9 +108,15 @@ jobs:
       needs.detect.outputs.tui == 'true' ||
       needs.detect.outputs.deps == 'true' ||
       needs.detect.outputs.ci == 'true'
-    # Windows-only tests (sandbox-win / UNC / \\?\ prefix path checks) require
-    # Windows path semantics — must run on windows-latest, not ubuntu.
-    runs-on: windows-latest
+    # Matrix: Windows keeps the Windows-path semantics tests (sandbox-win / UNC /
+    # \\?\ prefix, drive roots); Linux covers POSIX paths, symlinks and case
+    # sensitivity. Windows-only fixtures use it.skipIf(platform !== 'win32').
+    name: tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4

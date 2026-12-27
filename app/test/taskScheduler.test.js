@@ -113,7 +113,7 @@ function statusMapFor(mod, dbb = db) {
 // ─── legacy mode (queue off) ────────────────────────────────────────────────
 
 describe('child session isolation', () => {
-  it('inherits parent workspace and is hidden from normal chat sessions', async () => {
+  it.skipIf(process.platform !== 'win32')('inherits parent workspace and is hidden from normal chat sessions', async () => {
     const sandbox = nodeRequire('../electron/tools/sandbox')
     sandbox.setWorkspaceRoot('C:\\AetherProject')
 

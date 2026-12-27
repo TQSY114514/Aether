@@ -302,8 +302,11 @@ function defaultWorkspace() {
 function resolveInside(target, { mustExist = false } = {}, sessionId) {
   const root = getWorkspaceRoot(sessionId)
   let abs = path.isAbsolute(target) ? target : path.join(root, target)
-  // Windows 不安全前缀（\\?\ 原始路径 / UNC 共享）直接拒绝（平台无关判定）
-  if (hasUnsafeWindowsPrefix(abs)) {
+  // Windows 不安全前缀（\\?\ 原始路径 / UNC 共享）直接拒绝（平台无关判定）。
+  // 同时检查原始入参：POSIX 下 isAbsolute('\\\\server\\share') 为 false，join() 会掩盖前缀。
+  // 原始入参只按字面反斜杠判定（不把 '/' 归一成反斜杠），避免 '\/notes.txt' 之类合法相对路径被误判。
+  const rawUnsafe = typeof target === 'string' && /^\\{2,}(?:\?[\\/]|[^\\])/.test(target)
+  if (rawUnsafe || hasUnsafeWindowsPrefix(abs)) {
     return { ok: false, reason: 'unsafe Windows path prefix (\\\\?\\ or UNC)', abs }
   }
   // 系统关键根目录（C:\Windows / /etc / /usr 等）拒绝

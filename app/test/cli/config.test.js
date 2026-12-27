@@ -73,9 +73,10 @@ describe('resolveDefaults 优先级（W5-t30）', () => {
       .toMatchObject({ workspace: join(cwd, 'env-ws') })
     expect(resolveDefaults({ opts: {}, env: {}, config: { workspace: 'conf-ws' }, cwd }))
       .toMatchObject({ workspace: join(cwd, 'conf-ws') })
-    // 绝对路径原样保留
-    expect(resolveDefaults({ opts: {}, env: {}, config: { workspace: 'C:\\abs\\ws' }, cwd }))
-      .toMatchObject({ workspace: 'C:\\abs\\ws' })
+    // 绝对路径原样保留（盘符路径仅 Windows 语义；POSIX 用 / 开头的绝对路径）
+    const absWs = process.platform === 'win32' ? 'C:\\abs\\ws' : '/abs/ws'
+    expect(resolveDefaults({ opts: {}, env: {}, config: { workspace: absWs }, cwd }))
+      .toMatchObject({ workspace: absWs })
   })
 
   it('flag > env > config（maxIterations），非数字忽略', () => {

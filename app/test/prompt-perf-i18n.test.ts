@@ -165,7 +165,8 @@ describe('session:set-cwd workspace switching', () => {
       expect(savedCwd).toBe(fs.realpathSync(tmpDir))
       expect(savedConfig?.workspace).toBe(fs.realpathSync(tmpDir))
       expect(() => handlers['session:set-cwd']({}, 42, path.join(tmpDir, 'nonexistent-dir'))).toThrow(/Directory does not exist/)
-      expect(() => handlers['session:set-cwd']({}, 42, 'C:\\')).toThrow(/Forbidden working directory/)
+      const forbiddenRoot = process.platform === 'win32' ? 'C:\\' : '/'
+      expect(() => handlers['session:set-cwd']({}, 42, forbiddenRoot)).toThrow(/Forbidden working directory/)
     } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true })
     }
