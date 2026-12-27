@@ -238,7 +238,7 @@ function AgentTimeline({
     <div className="pl-3 mt-1 space-y-1">
       {chronologicalNodes.map((node) => {
         if (node.kind === 'thinking') {
-          const isThinkLive = Boolean(streaming && node.thinking.streaming && thinkingStreaming !== false)
+          const isThinkLive = Boolean(streaming && node.thinking.streaming)
           const thinkDurSec = node.thinking.durationMs != null && node.thinking.durationMs > 0
             ? node.thinking.durationMs / 1000
             : undefined

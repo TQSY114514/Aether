@@ -317,7 +317,8 @@ export function ensureToolCallListener() {
     if (_thinkingStreamRaf) { cancelAnimationFrame(_thinkingStreamRaf); _thinkingStreamRaf = 0 }
     flushStreamUpdates()
     if (_streamRaf) { cancelAnimationFrame(_streamRaf); _streamRaf = 0 }
-    const entry = { name: tool.name, args: tool.args, result: tool.result, error: tool.error, failureKind: tool.failure_kind ?? null, recoveryHint: tool.recovery_hint ?? null, risk: tool.risk, latencyMs: tool.latencyMs ?? null, checkpointId: tool.checkpointId ?? null, diff: tool.diff ?? null, afterSnapshot: tool.after_snapshot ?? null, startedAt: tool.startedAt ?? null, exitCode: tool.exitCode ?? null, commandFailed: tool.commandFailed ?? false, timedOut: tool.timedOut ?? false, added: tool.added ?? null, removed: tool.removed ?? null, depth: tool.depth ?? null }
+    const entryCallId = tool.callId ?? tool.id ?? null
+    const entry = { callId: entryCallId, name: tool.name, args: tool.args, result: tool.result, error: tool.error, failureKind: tool.failure_kind ?? null, recoveryHint: tool.recovery_hint ?? null, risk: tool.risk, latencyMs: tool.latencyMs ?? null, checkpointId: tool.checkpointId ?? null, diff: tool.diff ?? null, afterSnapshot: tool.after_snapshot ?? null, startedAt: tool.startedAt ?? null, exitCode: tool.exitCode ?? null, commandFailed: tool.commandFailed ?? false, timedOut: tool.timedOut ?? false, added: tool.added ?? null, removed: tool.removed ?? null, depth: tool.depth ?? null }
     getStore().setState((s) => {
       const sid = sessionId || s.currentSessionId
       const nextStreaming = { ...s.streamingBySession }
@@ -343,14 +344,22 @@ export function ensureToolCallListener() {
       const last = existing[existing.length - 1]
       const isCompletion = entry.result != null || entry.error != null
       let nextCalls = [...existing, entry]
-      if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null) {
-        nextCalls = [...existing.slice(0, -1), entry]
-      } else if (isCompletion) {
-        const pendingIdx = existing.findIndex((c) => c.name === entry.name && c.result == null && c.error == null)
+      if (isCompletion) {
+        const pendingIdx = entryCallId != null
+          ? existing.findIndex((c) => c.callId === entryCallId && c.result == null && c.error == null)
+          : existing.findIndex((c) => c.name === entry.name && c.result == null && c.error == null)
         if (pendingIdx >= 0) {
           nextCalls = [...existing]
           nextCalls[pendingIdx] = entry
+        } else if (entryCallId != null) {
+          const fallbackIdx = existing.findIndex((c) => c.callId == null && c.name === entry.name && c.result == null && c.error == null)
+          if (fallbackIdx >= 0) {
+            nextCalls = [...existing]
+            nextCalls[fallbackIdx] = entry
+          }
         }
+      } else if (existing.length > 0 && last.name === entry.name && last.result == null && last.error == null && (entryCallId == null || last.callId == null || last.callId === entryCallId)) {
+        nextCalls = [...existing.slice(0, -1), entry]
       }
       const segList = s.timelineSegmentsByMessage?.[messageId] ? [...s.timelineSegmentsByMessage[messageId]] : []
       const toolDepth = typeof entry.depth === 'number' ? entry.depth : 0

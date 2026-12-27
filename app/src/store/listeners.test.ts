@@ -12,6 +12,7 @@ type ToolPayload = {
   messageId: number
   sessionId: number
   tool: {
+    callId?: string | null
     name: string
     args: unknown
     result: string | null
@@ -217,6 +218,30 @@ describe("tool call listener", () => {
     const calls = useStore.getState().toolCallsByMessage[msgId]
     expect(calls).toHaveLength(2)
     expect(calls[1].result).toBe("found")
+  })
+
+  it("matches completion FIFO across interleaved tool calls instead of clobbering the latest pending call", () => {
+    const msgId = 8
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { name: "read_file", args: { path: "a" }, result: null, error: null } })
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { name: "grep_search", args: { query: "x" }, result: "hits", error: null } })
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { name: "read_file", args: { path: "c" }, result: null, error: null } })
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { name: "read_file", args: { path: "a" }, result: "content-a", error: null } })
+    const calls = useStore.getState().toolCallsByMessage[msgId]
+    expect(calls).toHaveLength(3)
+    expect(calls[0]).toMatchObject({ name: "read_file", args: { path: "a" }, result: "content-a" })
+    expect(calls[1]).toMatchObject({ name: "grep_search", result: "hits" })
+    expect(calls[2]).toMatchObject({ name: "read_file", args: { path: "c" }, result: null })
+  })
+
+  it("matches parallel out-of-order completions by callId when provided", () => {
+    const msgId = 9
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { callId: "c-b", name: "read_file", args: { path: "b" }, result: null, error: null } })
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { callId: "c-a", name: "read_file", args: { path: "a" }, result: null, error: null } })
+    toolCb!({ messageId: msgId, sessionId: 1, tool: { callId: "c-a", name: "read_file", args: { path: "a" }, result: "content-a", error: null } })
+    const calls = useStore.getState().toolCallsByMessage[msgId]
+    expect(calls).toHaveLength(2)
+    expect(calls[0]).toMatchObject({ callId: "c-b", result: null })
+    expect(calls[1]).toMatchObject({ callId: "c-a", result: "content-a" })
   })
 })
 

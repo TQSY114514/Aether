@@ -170,6 +170,16 @@ function drainPendingAsNull() {
 }
 
 /**
+ * @param {import('child_process').ChildProcess | null | undefined} proc
+ * @returns {boolean}
+ */
+function isProcAlive(proc) {
+  return Boolean(proc && !proc.killed && proc.exitCode === null && proc.signalCode === null)
+}
+
+const MAX_STDOUT_BUF_BYTES = 32 * 1024 * 1024
+
+/**
  * @param {boolean} [scheduleForceKill]
  */
 function killDaemonSync(scheduleForceKill = false) {
@@ -184,12 +194,12 @@ function killDaemonSync(scheduleForceKill = false) {
       proc.stdin?.end()
     } catch {}
     try {
-      if (proc.exitCode === null && !proc.killed) {
+      if (isProcAlive(proc)) {
         proc.kill()
         if (scheduleForceKill) {
           const forceKill = setTimeout(() => {
             try {
-              if (proc.exitCode === null) proc.kill('SIGKILL')
+              if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
             } catch {}
           }, 1000)
           if (typeof forceKill.unref === 'function') forceKill.unref()
@@ -221,7 +231,7 @@ function shutdownDaemon() {
   stdoutBuf = ''
   drainPendingAsNull()
 
-  if (!proc || proc.exitCode !== null) {
+  if (!proc || proc.exitCode !== null || proc.signalCode !== null) {
     return Promise.resolve()
   }
 
@@ -235,7 +245,7 @@ function shutdownDaemon() {
     }
     const killTimer = setTimeout(() => {
       try {
-        if (proc.exitCode === null) proc.kill('SIGKILL')
+        if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
       } catch {}
       done()
     }, 1000)
@@ -258,7 +268,7 @@ function shutdownDaemon() {
  * @returns {{ running: boolean, pid: number | null, restarts: number, pending: number, lastBinary: string | null }}
  */
 function getDaemonStats() {
-  const running = Boolean(daemonProc && !daemonProc.killed && daemonProc.exitCode === null)
+  const running = isProcAlive(daemonProc)
   return {
     running,
     pid: running && daemonProc?.pid ? daemonProc.pid : null,
@@ -287,7 +297,7 @@ function ensureDaemon(bin) {
     return Promise.resolve(null)
   }
 
-  if (daemonProc && !daemonProc.killed && daemonProc.exitCode === null && daemonBin === bin) {
+  if (isProcAlive(daemonProc) && daemonBin === bin) {
     clearIdleTimer()
     return Promise.resolve(daemonProc)
   }
@@ -364,6 +374,10 @@ function ensureDaemon(bin) {
     child.stdout?.on('data', (chunk) => {
       if (daemonProc !== child) return
       stdoutBuf += chunk
+      if (stdoutBuf.length > MAX_STDOUT_BUF_BYTES) {
+        killDaemonSync(true)
+        return
+      }
       let nlIdx
       while ((nlIdx = stdoutBuf.indexOf('\n')) !== -1) {
         const line = stdoutBuf.slice(0, nlIdx).trim()
