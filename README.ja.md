@@ -4,11 +4,11 @@
 
 # Aether
 
-### 高確信度のローカルファースト AI エンジニアリングワークベンチ。Zero Slop。
+### ローカルファーストの多言語 AI エンジニアリングワークベンチ。ネイティブ高速パス、決定論的タイムライン、Zero Slop。
 
-モデルの実証評価、プロジェクト作業スペースの文脉、受控されたエージェント実行をシームレスに統合するポストデジタル・ミニマリズム開発ワークベンチ。
+デスクトップ・TUI・SDK を統合し、モデルの実証評価、ワークスペース文脈、制御されたエージェント実行をひとつにまとめた開発ワークベンチ。
 
-プレフィックスキャッシュ安全な二層ツールルーティング · Plan / Act / YOLO ゲートと Soft-CWD による即時スナップショットロールバック · 邪魔にならない不可視メモリ · 高コントラストな白黒インダストリアルデザイン。
+Rust / Go の高速パス · プレフィックスキャッシュ安全な二層ルーティング · 時系列エージェントタイムライン · Plan / Act / YOLO ゲートと即時ロールバック · AutoMemory ナレッジグラフ。
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)

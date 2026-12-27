@@ -4,11 +4,11 @@
 
 # Aether
 
-### High-conviction AI engineering. Local-first, zero slop.
+### Local-first polyglot AI workbench. Native hot paths, deterministic timelines, zero slop.
 
-A post-digital minimalist AI engineering workbench connecting empirical model evaluation, project workspace context, and controlled agent execution.
+A desktop, TUI, and SDK engineering workbench uniting empirical model evaluation, workspace context, and controlled agent execution.
 
-Prefix-cache-safe dual-layer routing, Plan/Act/YOLO execution gates with Soft-CWD & instant pre-write rollbacks, and zero-disturbance invisible memory. Local-first storage, pluggable providers, and strict anti-AI-slop design.
+Rust & Go hot paths, prefix-cache-safe dual-layer routing, chronological agent timelines, Plan/Act/YOLO gates with pre-write rollbacks, and AutoMemory KG. Local-first SQLite storage, pluggable providers, and strict anti-AI-slop design.
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)

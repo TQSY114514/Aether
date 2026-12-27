@@ -4,11 +4,11 @@
 
 # Aether
 
-### 高确定性 AI 工程工作台。本地优先，拒绝 AI-Slop。
+### 本地优先的多语言 AI 工程工作台：原生热路径、可追溯时间线、零冗余。
 
-Aether 是一个连接模型实证评测、项目工作区上下文与受控智能体执行的后数字极简主义开发工作台。
+Aether 统一桌面端、TUI 与 SDK，连接模型实证评测、项目工作区上下文与受控智能体执行。
 
-前缀缓存安全双层路由 · Plan/Act/YOLO 门禁与 Soft-CWD 写前快照一键回退 · 零打扰隐形记忆 · 极简黑白工业风。本地优先数据存储、多模型接入灵活性与纯粹的工程品格，让整个工作流始终完全受控。
+Rust / Go 原生热路径 · 前缀缓存安全双层路由 · 按时序交错的 Agent 时间线 · Plan/Act/YOLO 门禁与写前快照回退 · AutoMemory 知识图谱。全本地 SQLite 存储、可插拔模型后端与克制的工业美学。
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)
