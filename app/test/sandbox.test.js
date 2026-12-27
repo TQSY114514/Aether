@@ -268,7 +268,7 @@ describe('checkCommand params (Task 1.3)', () => {
 const DEFAULT_WS = 'C:/Users/test/AppData/Aether/workspace'
 
 describe('workspace path validation', () => {
-  it('isInsideWorkspace returns true for paths inside workspace', () => {
+  it.skipIf(process.platform !== 'win32')('isInsideWorkspace returns true for paths inside workspace', () => {
     const r = sandbox.isInsideWorkspace(DEFAULT_WS + '/project')
     expect(r).toBe(true)
   })
@@ -278,7 +278,7 @@ describe('workspace path validation', () => {
     expect(r).toBe(false)
   })
 
-  it('checkWritePath returns ok for paths inside workspace', () => {
+  it.skipIf(process.platform !== 'win32')('checkWritePath returns ok for paths inside workspace', () => {
     const r = sandbox.checkWritePath(DEFAULT_WS + '/output.txt')
     expect(r.ok).toBe(true)
   })
@@ -298,7 +298,7 @@ describe('workspace path validation', () => {
 
 // ─── setWorkspaceRoot / setWorkspaceRootForSession ───────────────────────────
 describe('workspace root management', () => {
-  it('setWorkspaceRoot resolves to absolute path', () => {
+  it.skipIf(process.platform !== 'win32')('setWorkspaceRoot resolves to absolute path', () => {
     sandbox.setWorkspaceRoot('C:/Users/test/projects')
     const r = sandbox.checkWritePath('C:/Users/test/projects/src/main.js')
     expect(r.ok).toBe(true)
