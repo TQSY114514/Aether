@@ -28,12 +28,19 @@ export default function ShortcutOverlay({ open, onClose }: { open: boolean; onCl
 
   return (
     <div className="fixed inset-0 z-[200] flex items-center justify-center p-4" onClick={onClose}>
-      <div className="absolute inset-0 bg-black/50 modal-backdrop-fade" />
-      <div className="relative w-full max-w-md rounded-lg border shadow-xl p-6 animate-spring-up"
-        style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }} onClick={(e) => e.stopPropagation()}>
+      <div className="absolute inset-0 bg-black/50" />
+      <div
+        className="relative w-full max-w-md rounded-lg border shadow-xl p-6"
+        style={{ backgroundColor: 'var(--bg-primary)', borderColor: 'var(--border)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="flex items-center justify-between mb-5">
           <h2 className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }}>{t('shortcuts.title')}</h2>
-          <button onClick={onClose} className="p-1 rounded-md hover:bg-[var(--border)] transition-colors">
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-md hover:bg-[var(--border)] active:opacity-80 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none cursor-pointer"
+          >
             <kbd className="text-[10px] px-1.5 py-0.5 rounded border" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>ESC</kbd>
           </button>
         </div>
