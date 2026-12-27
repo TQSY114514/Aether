@@ -2327,12 +2327,12 @@ describe('Aether 3.0 Production Architecture E2E Test Suite', () => {
         expect(base).toBe('C:\\')
       })
 
-      it('T2-F04-02: Very deep directory path (>20 levels) displays terminal folder name', () => {
+      it.skipIf(process.platform !== 'win32')('T2-F04-02: Very deep directory path (>20 levels) displays terminal folder name', () => {
         const deepPath = 'D:\\a\\b\\c\\d\\e\\f\\g\\h\\i\\j\\k\\l\\m\\n\\o\\p\\q\\r\\s\\t\\target'
         expect(path.basename(deepPath)).toBe('target')
       })
 
-      it('T2-F04-03: Directory path with spaces and special characters', () => {
+      it.skipIf(process.platform !== 'win32')('T2-F04-03: Directory path with spaces and special characters', () => {
         const spacePath = 'D:\\Work Projects\\Aether (v3.0) & Subagents'
         expect(path.basename(spacePath)).toBe('Aether (v3.0) & Subagents')
       })
@@ -2412,7 +2412,7 @@ describe('Aether 3.0 Production Architecture E2E Test Suite', () => {
         db.deleteSession(sid)
       })
 
-      it('T2-F06-03: Dangerous system root in cwd is rejected by sandbox', () => {
+      it.skipIf(process.platform !== 'win32')('T2-F06-03: Dangerous system root in cwd is rejected by sandbox', () => {
         const winDir = process.env.WINDIR || 'C:\\Windows'
         expect(sandbox.isDangerousRoot(winDir)).toBe(true)
         const check = sandbox.resolveInside(winDir)

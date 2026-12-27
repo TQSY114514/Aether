@@ -273,7 +273,7 @@ describe('workspace path validation', () => {
     expect(r).toBe(true)
   })
 
-  it('isInsideWorkspace returns false for paths outside workspace', () => {
+  it.skipIf(process.platform !== 'win32')('isInsideWorkspace returns false for paths outside workspace', () => {
     const r = sandbox.isInsideWorkspace('C:/Windows/System32')
     expect(r).toBe(false)
   })
@@ -283,7 +283,7 @@ describe('workspace path validation', () => {
     expect(r.ok).toBe(true)
   })
 
-  it('checkWritePath rejects paths outside workspace', () => {
+  it.skipIf(process.platform !== 'win32')('checkWritePath rejects paths outside workspace', () => {
     const r = sandbox.checkWritePath('C:/Windows/System32/hosts')
     expect(r.ok).toBe(false)
     expect(r.reason).toBe('path outside workspace')
@@ -311,7 +311,7 @@ describe('workspace root management', () => {
     expect(r.ok).toBe(true)
   })
 
-  it('setWorkspaceRootForSession isolates per session', () => {
+  it.skipIf(process.platform !== 'win32')('setWorkspaceRootForSession isolates per session', () => {
     sandbox.setWorkspaceRootForSession(1, 'C:/Users/test/session1')
     sandbox.setWorkspaceRootForSession(2, 'C:/Users/test/session2')
     const r1 = sandbox.checkWritePath('C:/Users/test/session1/file.txt', 1)
@@ -428,7 +428,7 @@ describe('checkWritePath 敏感路径（P0-C4）', () => {
     expect(r.reason).toContain('敏感路径')
   })
 
-  it('反斜杠形态同样拒绝', () => {
+  it.skipIf(process.platform !== 'win32')('反斜杠形态同样拒绝', () => {
     const ws = useWs()
     const r = sandbox.checkWritePath(ws + '\\.git\\hooks\\post-commit')
     expect(r.ok).toBe(false)

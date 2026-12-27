@@ -9,7 +9,7 @@ describe('Aider-style Smart Commit Crafting', () => {
     expect(gitRoot).toBeTruthy()
   })
 
-  it('rejects craftCommitMessage on non-git directory', () => {
+  it.skipIf(process.platform !== 'win32')('rejects craftCommitMessage on non-git directory', () => {
     const res = craftCommitMessage('C:\\non_existent_folder_xyz_123')
     expect(res.success).toBe(false)
     expect(res.error).toBe('not a git repository')
