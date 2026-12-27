@@ -153,13 +153,81 @@ async function captureGitDiffAsync(paths) {
   return out
 }
 
+const MAX_SNAPSHOT_FILE_BYTES = 2 * 1024 * 1024 // 2 MB per-file backup cap
+const BINARY_PROBE_BYTES = 8192
+const MAX_DIR_SNAPSHOT_TURNS = 30
+const MAX_DIR_SNAPSHOT_TOTAL_BYTES = 100 * 1024 * 1024 // 100 MB per-workspace GC cap
+
+function isLikelyBinary(buf) {
+  if (!buf || buf.length === 0) return false
+  const len = Math.min(buf.length, BINARY_PROBE_BYTES)
+  for (let i = 0; i < len; i++) {
+    if (buf[i] === 0) return true
+  }
+  return false
+}
+
+function _dirSizeBytes(dirPath) {
+  let total = 0
+  try {
+    for (const ent of fs.readdirSync(dirPath, { withFileTypes: true })) {
+      const p = path.join(dirPath, ent.name)
+      if (ent.isDirectory()) total += _dirSizeBytes(p)
+      else if (ent.isFile()) {
+        try { total += fs.statSync(p).size } catch {}
+      }
+    }
+  } catch {}
+  return total
+}
+
+function pruneDirSnapshots(snapshotsRoot, { maxTurns = MAX_DIR_SNAPSHOT_TURNS, maxTotalBytes = MAX_DIR_SNAPSHOT_TOTAL_BYTES, protectTurnId = null } = {}) {
+  try {
+    if (!snapshotsRoot || !fs.existsSync(snapshotsRoot)) return { removed: 0, freedBytes: 0 }
+    const entries = []
+    for (const ent of fs.readdirSync(snapshotsRoot, { withFileTypes: true })) {
+      if (!ent.isDirectory()) continue
+      const fullPath = path.join(snapshotsRoot, ent.name)
+      let mtimeMs = 0
+      try { mtimeMs = fs.statSync(fullPath).mtimeMs } catch {}
+      entries.push({ name: ent.name, fullPath, mtimeMs, size: _dirSizeBytes(fullPath) })
+    }
+    entries.sort((a, b) => a.mtimeMs - b.mtimeMs) // oldest first
+    let totalBytes = entries.reduce((sum, e) => sum + e.size, 0)
+    let remaining = entries.length
+    let removed = 0
+    let freedBytes = 0
+    for (const entry of entries) {
+      if (remaining <= maxTurns && totalBytes <= maxTotalBytes) break
+      if (protectTurnId && entry.name === protectTurnId) continue
+      try {
+        fs.rmSync(entry.fullPath, { recursive: true, force: true })
+        remaining--
+        totalBytes -= entry.size
+        removed++
+        freedBytes += entry.size
+      } catch {}
+    }
+    return { removed, freedBytes }
+  } catch {
+    return { removed: 0, freedBytes: 0 }
+  }
+}
+
 function captureFiles(paths) {
   return paths.map(p => {
     try {
       const stat = fs.existsSync(p) ? fs.statSync(p) : null
       if (!stat) return { path: p, existed: false, isDirectory: false, content: null }
       if (stat.isDirectory()) return { path: p, existed: true, isDirectory: true, content: null }
-      return { path: p, existed: true, isDirectory: false, content: fs.readFileSync(p, 'utf-8') }
+      if (stat.size > MAX_SNAPSHOT_FILE_BYTES) {
+        return { path: p, existed: true, isDirectory: false, content: null, skippedReason: 'too_large', size: stat.size }
+      }
+      const buf = fs.readFileSync(p)
+      if (isLikelyBinary(buf)) {
+        return { path: p, existed: true, isDirectory: false, content: null, skippedReason: 'binary', size: stat.size }
+      }
+      return { path: p, existed: true, isDirectory: false, content: buf.toString('utf-8') }
     } catch (e) {
       return { path: p, existed: false, isDirectory: false, content: null, error: e.message }
     }
@@ -173,8 +241,14 @@ async function captureFilesAsync(paths) {
       try { stat = await fs.promises.stat(p) } catch { stat = null }
       if (!stat) return { path: p, existed: false, isDirectory: false, content: null }
       if (stat.isDirectory()) return { path: p, existed: true, isDirectory: true, content: null }
-      const content = await fs.promises.readFile(p, 'utf-8')
-      return { path: p, existed: true, isDirectory: false, content }
+      if (stat.size > MAX_SNAPSHOT_FILE_BYTES) {
+        return { path: p, existed: true, isDirectory: false, content: null, skippedReason: 'too_large', size: stat.size }
+      }
+      const buf = await fs.promises.readFile(p)
+      if (isLikelyBinary(buf)) {
+        return { path: p, existed: true, isDirectory: false, content: null, skippedReason: 'binary', size: stat.size }
+      }
+      return { path: p, existed: true, isDirectory: false, content: buf.toString('utf-8') }
     } catch (e) {
       return { path: p, existed: false, isDirectory: false, content: null, error: e.message }
     }
@@ -194,10 +268,11 @@ function sanitizeTurnId(turnId) {
  * - In non-Git directories: saves incremental file backups under `<workspaceRoot>/.aether/snapshots/<turnId>/files/`
  *   without creating a JSON sidecar manifest (metadata is kept in the returned snapshot object and SQLite).
  * Always deduplicates per `(turnId, path)` so multiple writes to the same file in a turn
- * preserve the true pre-turn state.
+ * preserve the true pre-turn state. Skips binary files and files over 2 MB, and prunes old turns automatically.
  */
 function _storeDirIncrementalSnapshot(root, safeTurnId, filesMeta, toolName) {
-  const snapshotDir = path.join(root, '.aether', 'snapshots', safeTurnId)
+  const snapshotsRoot = path.join(root, '.aether', 'snapshots')
+  const snapshotDir = path.join(snapshotsRoot, safeTurnId)
   const filesBackupDir = path.join(snapshotDir, 'files')
   let currentSnap = _activeTurnSnapshots.get(safeTurnId)
   if (!currentSnap) {
@@ -215,7 +290,7 @@ function _storeDirIncrementalSnapshot(root, safeTurnId, filesMeta, toolName) {
     fs.mkdirSync(filesBackupDir, { recursive: true })
     for (let i = 0; i < filesMeta.length; i++) {
       const f = filesMeta[i]
-      if (f.isDirectory) continue
+      if (f.isDirectory || f.skippedReason) continue
       const key = process.platform === 'win32' ? f.path.toLowerCase() : f.path
       if (Object.hasOwn(currentSnap.entries, key)) continue // preserve earliest pre-turn state!
 
@@ -243,6 +318,7 @@ function _storeDirIncrementalSnapshot(root, safeTurnId, filesMeta, toolName) {
       isDirectory: false,
       content: e.content,
     }))
+    pruneDirSnapshots(snapshotsRoot, { protectTurnId: safeTurnId })
     return currentSnap
   } catch (e) {
     return {
@@ -646,4 +722,7 @@ module.exports = {
   captureGitDiff,
   captureGitDiffAsync,
   clearGitRootCache,
+  isLikelyBinary,
+  pruneDirSnapshots,
+  MAX_SNAPSHOT_FILE_BYTES,
 }

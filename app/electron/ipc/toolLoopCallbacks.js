@@ -520,6 +520,18 @@ function buildToolLoopCallbacks({ db, send, getWc, sessionId, msgId, controller,
   const compactArgsForDb = (tool) => {
     const compacted = redactArgs(tool.args, 0, { toolName: tool.name, budget: MAX_ARGS_BUDGET, key: '' })
     if (compacted && typeof compacted === 'object' && !Array.isArray(compacted) && jsonLen(compacted) > MAX_ARGS_BUDGET) {
+      for (const k of Object.keys(compacted)) {
+        if (jsonLen(compacted) <= MAX_ARGS_BUDGET) break
+        if (PRIORITY_ARG_KEYS.includes(k)) continue
+        const v = compacted[k]
+        if (typeof v === 'string' && v.length > 256) {
+          compacted[k] = v.slice(0, 256) + '\n…[truncated]'
+        } else if (Array.isArray(v) && v.length > 5) {
+          compacted[k] = v.slice(0, 5).map((item) =>
+            typeof item === 'string' && item.length > 256 ? item.slice(0, 256) + '\n…[truncated]' : item
+          )
+        }
+      }
       const keys = Object.keys(compacted)
       for (let i = keys.length - 1; i >= 0 && jsonLen(compacted) > MAX_ARGS_BUDGET; i--) {
         if (!PRIORITY_ARG_KEYS.includes(keys[i])) delete compacted[keys[i]]

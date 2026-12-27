@@ -1087,9 +1087,9 @@ Reply in this format:
         try { tool = getTool(fn.name) } catch (e) {
           // MCP manager load failure or registry error — don't let one broken
           // tool crash the whole Promise.all batch. Report it as a tool error.
-          return { tc, entry: { name: fn.name, args, result: null, error: `failed to load tool: ${e?.message || fn.name}`, risk: null, latencyMs: null, checkpointId: null, failure_kind: 'tool_load_error' } }
+          return { tc, entry: { callId: tc?.id || null, name: fn.name, args, result: null, error: `failed to load tool: ${e?.message || fn.name}`, risk: null, latencyMs: null, checkpointId: null, failure_kind: 'tool_load_error' } }
         }
-        const entry = { name: fn.name, args, result: null, error: null, risk: tool ? tool.risk : null, latencyMs: null, checkpointId: null, depth }
+        const entry = { callId: tc?.id || null, name: fn.name, args, result: null, error: null, risk: tool ? tool.risk : null, latencyMs: null, checkpointId: null, depth }
 
         // Schema validation: reject arguments that don't match the tool's
         // declared JSON schema — prevents type confusion and missing fields.

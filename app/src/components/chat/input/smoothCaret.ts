@@ -276,7 +276,7 @@ class SmoothCaretPlugin {
 
     this.resizeObserver = typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => {
-          if (this.syncCanvasSize() && !this.rafId) this.drawFrame()
+          if (this.syncCanvasSize()) this.drawFrame()
           this.scheduleMeasure(false)
         })
       : null
@@ -306,7 +306,7 @@ class SmoothCaretPlugin {
   private handleDprChange = () => {
     if (this.destroyed) return
     this.observeDpr()
-    if (this.syncCanvasSize() && !this.rafId) this.drawFrame()
+    if (this.syncCanvasSize()) this.drawFrame()
   }
 
   private observeDpr() {
@@ -315,8 +315,8 @@ class SmoothCaretPlugin {
       this.dprMql = null
     }
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return
-    const nextDpr = Math.min(3, window.devicePixelRatio || 1)
-    this.dprMql = window.matchMedia(`(resolution: ${nextDpr}dppx)`)
+    const rawDpr = window.devicePixelRatio || 1
+    this.dprMql = window.matchMedia(`(resolution: ${rawDpr}dppx)`)
     this.dprMql.addEventListener('change', this.handleDprChange)
   }
 
@@ -335,9 +335,10 @@ class SmoothCaretPlugin {
     const nextDpr = Math.min(3, window.devicePixelRatio || 1)
     const nextW = Math.max(1, Math.round(nextCssW * nextDpr))
     const nextH = Math.max(1, Math.round(nextCssH * nextDpr))
+    const cssChanged = Math.abs(nextCssW - this.cssW) > 0.01 || Math.abs(nextCssH - this.cssH) > 0.01
     this.cssW = nextCssW
     this.cssH = nextCssH
-    if (nextW === this.canvasW && nextH === this.canvasH && nextDpr === this.dpr) return false
+    if (nextW === this.canvasW && nextH === this.canvasH && nextDpr === this.dpr) return cssChanged
     this.canvasW = nextW
     this.canvasH = nextH
     this.dpr = nextDpr
@@ -555,6 +556,11 @@ class SmoothCaretPlugin {
         }
 
         const resized = this.syncCanvasSize()
+        const clipChanged =
+          m.clipLeft !== this.clip.left ||
+          m.clipTop !== this.clip.top ||
+          m.clipWidth !== this.clip.width ||
+          m.clipHeight !== this.clip.height
         this.clip = { left: m.clipLeft, top: m.clipTop, width: m.clipWidth, height: m.clipHeight }
         this.width = CARET_WIDTH_PX
         this.height = m.h
@@ -570,6 +576,13 @@ class SmoothCaretPlugin {
         this.view.dom.classList.add('cm-smooth-caret-active')
         this.canvas.style.visibility = 'visible'
 
+        const scrolled = dsx !== 0 || dsy !== 0
+        if (this.initialized && scrolled) {
+          for (const c of this.corners) c.shiftBy(-dsx, -dsy)
+          this.centerX -= dsx
+          this.centerY -= dsy
+        }
+
         if (!this.initialized || Math.abs(newCy - this.centerY) > SNAP_JUMP_Y) {
           this.cancelLoop()
           this.centerX = newCx
@@ -582,13 +595,6 @@ class SmoothCaretPlugin {
           return
         }
 
-        const scrolled = dsx !== 0 || dsy !== 0
-        if (scrolled) {
-          for (const c of this.corners) c.shiftBy(-dsx, -dsy)
-          this.centerX -= dsx
-          this.centerY -= dsy
-        }
-
         const moved = Math.abs(newCx - this.centerX) >= 0.35 || Math.abs(newCy - this.centerY) >= 0.35
         if (moved) {
           const jvx = Math.abs(newCx - this.centerX) / Math.max(1, this.width)
@@ -599,7 +605,7 @@ class SmoothCaretPlugin {
           this.jumped = true
           this.resetBlinkCycle()
           this.ensureLoop()
-        } else if (fromScroll || scrolled || resized) {
+        } else if (fromScroll || scrolled || resized || clipChanged) {
           this.drawFrame()
         }
       },
