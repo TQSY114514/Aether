@@ -16,10 +16,16 @@
 const fs = require('fs')
 const path = require('path')
 
-const MAX_FINDINGS = 12
+const MAX_FINDINGS = 30
 const MAX_CITES_PER_FINDING = 6
 const MAX_CLAIM_CHARS = 400
 const MAX_VERIFY_BYTES = 2 * 1024 * 1024 // 2 MB cap for line-count verification
+
+function _realpathSync(p) {
+  const fn = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native : fs.realpathSync
+  const resolved = fn(p)
+  return process.platform === 'win32' ? resolved.replace(/^\\\\\?\\/, '') : resolved
+}
 
 /**
  * Parse a citation string into `{ filePath, startLine, endLine }`.
@@ -74,7 +80,7 @@ function verifyCitation(rawCite, workspaceRoot) {
 
   let realRoot
   try {
-    realRoot = fs.realpathSync(path.resolve(workspaceRoot))
+    realRoot = _realpathSync(path.resolve(workspaceRoot))
   } catch {
     return { ok: false, reason: `workspace root does not exist: ${workspaceRoot}` }
   }
@@ -89,7 +95,7 @@ function verifyCitation(rawCite, workspaceRoot) {
 
   let realTarget
   try {
-    realTarget = fs.realpathSync(candidate)
+    realTarget = _realpathSync(candidate)
   } catch (e) {
     return { ok: false, reason: `failed to resolve citation path ${parsed.filePath}: ${e.message}` }
   }

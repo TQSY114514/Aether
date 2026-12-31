@@ -44,6 +44,7 @@ function IterationBudget(opts) {
   };
   this._exhausted = false;
   this._exhaustedReason = null;
+  this._wrapUpEmitted = false;
 
   // Apply opts if provided
   if (typeof opts === 'number') {
@@ -176,6 +177,7 @@ IterationBudget.prototype.reset = function () {
   };
   this._exhausted = false;
   this._exhaustedReason = null;
+  this._wrapUpEmitted = false;
   return this;
 };
 
@@ -222,7 +224,24 @@ IterationBudget.prototype.usage = function () {
 IterationBudget.prototype._checkThreshold = function (dimension, current, max) {
   if (max <= 0) return;
 
-  // Aether 3.0: 80% budget anxiety warnings are eliminated (no-op)
+  // Aether 3.0 F15: 80% budget:warning anxiety prompts stay disabled.
+  // Emit a single calm wrap-up hint at 95% so long-horizon runs can verify & summarize cleanly.
+  if (
+    dimension === 'iterations' &&
+    max >= 10 &&
+    !this._wrapUpEmitted &&
+    current < max &&
+    current >= Math.ceil(max * 0.95)
+  ) {
+    this._wrapUpEmitted = true;
+    this.emit('budget:wrap_up', {
+      dimension: dimension,
+      current: current,
+      max: max,
+      remaining: Math.max(0, max - current),
+    });
+  }
+
   // Exhausted check
   if (current >= max) {
     this._setExhausted(dimension);

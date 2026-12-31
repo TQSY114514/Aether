@@ -321,6 +321,8 @@ async function _runSubagent({
         }
       } catch {}
     }
+    try { require('./compaction').clearCompactionState(childSessionId) } catch {}
+    try { require('./toolResultMiddleware').cleanupSessionSpills(childSessionId) } catch {}
     try { db.deleteSession(childSessionId) } catch {}
   }
 
@@ -330,7 +332,16 @@ async function _runSubagent({
   const maxChars = Math.max(200, Number(cfg.maxOutputChars) || 12000)
   if (ledgerMarkdown) {
     if (ledgerMarkdown.length >= maxChars) {
-      finalContent = ledgerMarkdown.slice(0, maxChars)
+      const suffix = '\n[… additional findings omitted; see findings field]'
+      const limit = Math.max(0, maxChars - suffix.length)
+      const lines = ledgerMarkdown.split('\n')
+      let kept = ''
+      for (const line of lines) {
+        const next = kept ? `${kept}\n${line}` : line
+        if (next.length > limit) break
+        kept = next
+      }
+      finalContent = kept ? `${kept}${suffix}` : ledgerMarkdown.slice(0, maxChars)
     } else {
       const sep = finalContent ? '\n\n' : ''
       const bodyBudget = maxChars - ledgerMarkdown.length - sep.length

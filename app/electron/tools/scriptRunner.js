@@ -414,7 +414,7 @@ async function authorizeAndExecuteTool(name, args, ctx, deps, runGuard = null) {
   const rawResult = await raceWithAbort(tool.run(execArgs, nestedCtx), runGuard?.signal)
   ensureNotAborted(runGuard, ctx)
   const textOut = typeof rawResult === 'string' ? rawResult : JSON.stringify(rawResult)
-  const filtered = deps.applyMiddleware(textOut, { tool: name, db: ctx?.db })
+  const filtered = deps.applyMiddleware(textOut, { tool: name, db: ctx?.db, sessionId: ctx?.sessionId })
   return filtered && typeof filtered === 'object' && 'text' in filtered ? filtered.text : filtered
 }
 

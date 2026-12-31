@@ -103,7 +103,9 @@ function maybeLocalMicrocompactMessages(input = {}) {
   const config = input.config || {}
   const rawMessages = Array.isArray(input.messages) ? input.messages : []
   const messages = rawMessages.map(cloneMessage)
-  const estimatedTokenCount = estimateMessageTokens(messages)
+  const estimatedTokenCount = (Number.isFinite(input.estimatedTokenCount) && input.estimatedTokenCount > 0)
+    ? Math.floor(input.estimatedTokenCount)
+    : estimateMessageTokens(messages)
   const thresholdTokens =
     positiveInt(config.thresholdTokens) ??
     buildDefaultMicrocompactThreshold(config.autoCompactThreshold)
@@ -246,12 +248,16 @@ function isErrorToolResult(msg) {
   if (msg.isError === true) return true
   const text = typeof msg.content === 'string' ? msg.content.trim() : ''
   if (!text) return false
+  const lower = text.toLowerCase()
   return (
-    text.startsWith('[ERROR]') ||
-    text.startsWith('[FAILED:') ||
-    text.startsWith('[TIMED OUT]') ||
-    text.startsWith('<tool_use_error>') ||
-    text.startsWith('Error:')
+    lower.startsWith('[error]') ||
+    lower.startsWith('[error:') ||
+    lower.startsWith('[failed') ||
+    lower.startsWith('[blocked]') ||
+    lower.startsWith('[blocked:') ||
+    lower.startsWith('[timed out]') ||
+    lower.startsWith('<tool_use_error>') ||
+    lower.startsWith('error:')
   )
 }
 

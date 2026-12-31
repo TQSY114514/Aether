@@ -1523,7 +1523,7 @@ const TOOLS = [
 
     try {
       const { applyMiddleware } = require('../llm/toolResultMiddleware')
-      return applyMiddleware(typeof raw === 'string' ? raw : (Array.isArray(raw) ? raw : JSON.stringify(raw)), { tool: toolName, db: ctx?.db })
+      return applyMiddleware(typeof raw === 'string' ? raw : (Array.isArray(raw) ? raw : JSON.stringify(raw)), { tool: toolName, db: ctx?.db, sessionId: ctx?.sessionId })
     } catch {
       return typeof raw === 'string' ? raw : (Array.isArray(raw) ? raw : JSON.stringify(raw))
     }
