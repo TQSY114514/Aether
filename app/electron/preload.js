@@ -409,4 +409,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onData: (cb) => subscribe('terminal:data', cb),
     onExit: (cb) => subscribe('terminal:exit', cb),
   },
+  externalSessions: {
+    list: (opts) => ipcRenderer.invoke('external-sessions:list', opts),
+    read: (opts) => ipcRenderer.invoke('external-sessions:read', opts),
+  },
 })

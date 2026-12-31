@@ -1,4 +1,4 @@
-import { useState, useCallback } from 'react'
+import { useState, useCallback, useRef, useEffect } from 'react'
 import { createPortal } from 'react-dom'
 import type { TurnFileSummary, FileChangeEntry } from '@/store/types'
 import { useStore } from '@/store'
@@ -24,6 +24,15 @@ function formatPath(fullPath: string) {
 export default function FileSummaryDeck({ summary, sessionId, messageId }: FileSummaryDeckProps) {
   const { confirm } = useUI()
   const [deckOpen, setDeckOpen] = useState(() => (summary?.files?.length ?? 0) > 1)
+  const [showAllFiles, setShowAllFiles] = useState(false)
+  const firstRevealedFileRef = useRef<HTMLButtonElement | null>(null)
+  const pendingFocusRef = useRef(false)
+  useEffect(() => {
+    if (showAllFiles && pendingFocusRef.current) {
+      pendingFocusRef.current = false
+      firstRevealedFileRef.current?.focus()
+    }
+  }, [showAllFiles])
   const [expandedFiles, setExpandedFiles] = useState<Record<string, boolean>>({})
   const [modalDiffFile, setModalDiffFile] = useState<FileChangeEntry | null>(null)
   const [rollingBack, setRollingBack] = useState(false)
@@ -408,7 +417,7 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
       {/* Files list */}
       {deckOpen && (
       <div className="max-h-52 overflow-y-auto divide-y overscroll-y-contain" style={{ borderColor: 'var(--border)' }}>
-        {files.map((file: FileChangeEntry) => {
+        {(showAllFiles ? files : files.slice(0, 3)).map((file: FileChangeEntry, idx: number) => {
           const isExpanded = !!expandedFiles[file.path]
           const { dir, fileName } = formatPath(file.path)
           const hasDiff = !!file.diff
@@ -416,9 +425,10 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
           return (
             <div key={file.path} className="flex flex-col">
               <button
+                ref={idx === 3 ? firstRevealedFileRef : undefined}
                 type="button"
                 onClick={() => hasDiff && toggleFile(file.path)}
-                className={`w-full flex items-center justify-between px-3 py-1.5 text-left transition-colors hover:bg-[var(--bg-primary)] ${
+                className={`w-full flex items-center justify-between px-3 py-1.5 text-left transition-colors motion-reduce:transition-none hover:bg-[var(--bg-primary)] active:scale-[0.99] motion-reduce:active:scale-100 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
                   hasDiff ? 'cursor-pointer' : 'cursor-default'
                 }`}
               >
@@ -541,6 +551,21 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
             </div>
           )
         })}
+        {files.length > 3 && (
+          <button
+            type="button"
+            aria-expanded={showAllFiles}
+            onClick={() => {
+              if (!showAllFiles) pendingFocusRef.current = true
+              setShowAllFiles((v) => !v)
+            }}
+            className="w-full px-3 py-1.5 text-left text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer"
+          >
+            {showAllFiles
+              ? t('sidebar.show_less')
+              : t('chat.files_more', files.length - 3)}
+          </button>
+        )}
       </div>
       )}
 

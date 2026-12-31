@@ -1964,6 +1964,15 @@ const strings: Record<string, string> = {
   "composer.ghost.hint_accept": "Tab / 右方向键 采纳 · Esc 忽略",
   "composer.ghost.accept_btn": "采纳",
   "composer.ghost.next_btn": "下一个（{0}/{1}）",
-  "common.failed": "操作失败"
+  "common.failed": "操作失败",
+  "chat.files_more": "展开其余 {0} 个文件",
+  "workspace.overview.external_cli": "外部 CLI 会话",
+  "workspace.overview.external_empty": "末尾暂无可读消息。",
+  "workspace.overview.external_read_error": "读取会话失败",
+  "workspace.overview.external_role_assistant": "助手",
+  "workspace.overview.external_role_user": "用户",
+  "workspace.overview.more_external": "展开其余 {0} 个会话",
+  "workspace.overview.needs_you": "待你处理",
+  "workspace.overview.question_fallback": "提问"
 }
 export default strings

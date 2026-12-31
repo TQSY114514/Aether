@@ -32,9 +32,11 @@ import {
   type OverviewPullRequest,
 } from './overviewHelpers'
 import {
-  ArtifactIcon, COUNT_BADGE, FOCUS_RING, LIST_ROW_BTN, localizePrStateLabel,
-  localizeSubagentStatusLabel, MENU_ITEM, OverviewQuickActions, OverviewSnapshotCard,
-  PrStatusIcon, SECTION_HEADER, SubagentIcon, tr,
+  ArtifactIcon, COUNT_BADGE, ExternalSessionPreviewModal, FOCUS_RING, LIST_ROW_BTN,
+  localizePrStateLabel, localizeSubagentStatusLabel, MENU_ITEM,
+  OverviewExternalSessionsSection, OverviewNeedsYouInbox, OverviewQuickActions,
+  OverviewSnapshotCard, PrStatusIcon, SECTION_HEADER, SubagentIcon, tr,
+  useExternalSessions, type NeedsYouItem,
 } from './OverviewSections'
 
 export interface OverviewPanelProps {
@@ -46,6 +48,7 @@ export interface OverviewPanelProps {
   totalAdded?: number
   totalRemoved?: number
   activeTab?: WorkspaceTab
+  railOpen?: boolean
   wideMode?: boolean
   onSelectTab: (tab: WorkspaceTab) => void
   onOpenAgents: () => void
@@ -59,12 +62,21 @@ export interface OverviewPanelProps {
 
 export default function OverviewPanel({
   sessionId, cwd, branch, isClean = true, changesCount = 0, totalAdded = 0, totalRemoved = 0,
-  activeTab, wideMode, onSelectTab, onOpenAgents, onInspectSubagent, onOpenArtifact,
+  activeTab, railOpen = true, wideMode, onSelectTab, onOpenAgents, onInspectSubagent, onOpenArtifact,
   onOpenPlugins, onToggleWideMode, onClose, className = '',
 }: OverviewPanelProps) {
   const messages = useStore((s) => s.messages)
   const subagentsByMessage = useStore((s) => s.subagentsByMessage)
+  const permissionRequests = useStore((s) => s.permissionRequests)
+  const pendingQuestions = useStore((s) => s.pendingQuestions)
+  const sessions = useStore((s) => s.sessions)
+  const selectSession = useStore((s) => s.selectSession)
   const { toast } = useUI()
+
+  const {
+    extSessions, extExpanded, setExtExpanded, extPreview, setExtPreview,
+    extMessages, extLoading, extError, loadExternalSessions, openExternalSession,
+  } = useExternalSessions(railOpen, activeTab)
 
   const [prs, setPrs] = useState<OverviewPullRequest[]>([])
   const [prsLoading, setPrsLoading] = useState(false)
@@ -81,6 +93,16 @@ export default function OverviewPanel({
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const refreshSeqRef = useRef(0)
+
+  const needsYouItems = useMemo<NeedsYouItem[]>(() => {
+    const titleById = new Map(sessions.map((s) => [s.id, s.title || `#${s.id}`]))
+    const out: NeedsYouItem[] = []
+    for (const r of permissionRequests) out.push({ id: `perm:${r.reqId}`, kind: 'permission', sessionId: r.sessionId, sessionTitle: titleById.get(r.sessionId) || `#${r.sessionId}`, label: r.name })
+    for (const q of pendingQuestions) {
+      if (q.sessionId != null) out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || tr('workspace.overview.question_fallback', 'Question', '提问') })
+    }
+    return out
+  }, [permissionRequests, pendingQuestions, sessions])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -109,6 +131,7 @@ export default function OverviewPanel({
 
   const loadLiveData = useCallback(async (clearStale = false) => {
     const seq = ++refreshSeqRef.current
+    loadExternalSessions(() => refreshSeqRef.current !== seq)
     if (clearStale) {
       setPrs([])
       setPrsError(null)
@@ -177,7 +200,7 @@ export default function OverviewPanel({
       setIpcSubagents([])
       setSubsLoading(false)
     }
-  }, [sessionId, cwd])
+  }, [sessionId, cwd, loadExternalSessions])
 
   useEffect(() => {
     void loadLiveData(true)
@@ -382,6 +405,7 @@ export default function OverviewPanel({
 
       {/* Scrollable Overview content */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-3">
+        <OverviewNeedsYouInbox items={needsYouItems} onSelectSession={(sid) => void selectSession(sid)} />
         {/* Primary AGY-style action list */}
         <OverviewQuickActions
           activeTab={activeTab}
@@ -585,7 +609,22 @@ export default function OverviewPanel({
           messageCount={messages.length}
           onCopyPath={() => void handleCopyPath()}
         />
+        <OverviewExternalSessionsSection
+          sessions={extSessions}
+          expanded={extExpanded}
+          onToggle={() => setExtExpanded((v) => !v)}
+          onOpen={openExternalSession}
+        />
       </div>
+      {extPreview && (
+        <ExternalSessionPreviewModal
+          session={extPreview}
+          messages={extMessages}
+          loading={extLoading}
+          error={extError}
+          onClose={() => setExtPreview(null)}
+        />
+      )}
     </div>
   )
 }

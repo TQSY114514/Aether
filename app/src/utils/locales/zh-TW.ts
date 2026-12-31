@@ -1966,6 +1966,15 @@ const strings: Record<string, string> = {
   "composer.ghost.hint_accept": "Tab / 右方向鍵 採納 · Esc 略過",
   "composer.ghost.accept_btn": "採納",
   "composer.ghost.next_btn": "下一個（{0}/{1}）",
-  "common.failed": "操作失敗"
+  "common.failed": "操作失敗",
+  "chat.files_more": "展開其餘 {0} 個檔案",
+  "workspace.overview.external_cli": "外部 CLI 工作階段",
+  "workspace.overview.external_empty": "末尾暫無可讀訊息。",
+  "workspace.overview.external_read_error": "讀取工作階段失敗",
+  "workspace.overview.external_role_assistant": "助手",
+  "workspace.overview.external_role_user": "使用者",
+  "workspace.overview.more_external": "展開其餘 {0} 個工作階段",
+  "workspace.overview.needs_you": "待你處理",
+  "workspace.overview.question_fallback": "提問"
 }
 export default strings

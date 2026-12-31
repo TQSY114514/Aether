@@ -700,5 +700,9 @@ interface Window {
       onData: (cb: (payload: { id: string; chunk: string; stream: 'stdout' | 'stderr' }) => void) => () => void
       onExit: (cb: (payload: { id: string; code: number | null; signal: string | null }) => void) => () => void
     }
+    externalSessions: {
+      list: (opts?: { limit?: number }) => Promise<Array<{ id: string; token: string; source: 'claude-code' | 'codex'; title: string; cwd: string | null; updatedAt: number; sizeBytes: number }>>
+      read: (opts: { token: string; tailCount?: number }) => Promise<{ ok: boolean; source?: 'claude-code' | 'codex'; messages: Array<{ role: 'user' | 'assistant'; text: string; timestamp: string | null }>; error?: string }>
+    }
   }
 }
