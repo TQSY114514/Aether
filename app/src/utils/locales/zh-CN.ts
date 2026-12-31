@@ -1972,6 +1972,7 @@ const strings: Record<string, string> = {
   "workspace.overview.external_role_assistant": "助手",
   "workspace.overview.external_role_user": "用户",
   "workspace.overview.more_external": "展开其余 {0} 个会话",
-  "workspace.overview.needs_you": "待你处理"
+  "workspace.overview.needs_you": "待你处理",
+  "workspace.overview.question_fallback": "提问"
 }
 export default strings

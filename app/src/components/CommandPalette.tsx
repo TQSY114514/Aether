@@ -338,7 +338,7 @@ export default function CommandPalette({ open, onClose }: { open: boolean; onClo
   let flatIdx = 0
 
   return (
-    <div className="fixed inset-0 z-[110] flex items-start justify-center pt-[12vh] p-4">
+    <div role="dialog" aria-modal="true" className="fixed inset-0 z-[110] flex items-start justify-center pt-[12vh] p-4">
       <div className="absolute inset-0 bg-black/40" onClick={onClose} />
       <div
         className="relative w-full max-w-lg rounded-[12px] border overflow-hidden"

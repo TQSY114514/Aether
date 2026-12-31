@@ -15,7 +15,8 @@ const path = require('path')
 
 const MAX_SCAN_DEPTH = 5
 const MAX_CANDIDATE_FILES = 200
-const MAX_VISITED_ENTRIES = 2000
+const MAX_VISITED_PER_PROJECT = 500
+const MAX_VISITED_TOTAL = 2500
 const MAX_TOKEN_CACHE = 512
 const HEAD_READ_BYTES = 16 * 1024
 const TAIL_READ_BYTES = 64 * 1024
@@ -23,18 +24,40 @@ const MAX_TITLE_CHARS = 120
 const MAX_PREVIEW_TEXT = 1000
 const MAX_TOKEN_LENGTH = 128
 
-// Generated context wrappers emitted by Codex as role="user" response_items
-const CODEX_GENERATED_PREFIX_RE = /^(?:<environment_context>|<user_instructions>|<permissions instructions>|<collaboration_mode>|<turn_aborted>|# AGENTS\.md instructions)/i
+// XML-wrapped system context emitted by Codex as role="user" response_items
+const CODEX_GENERATED_PREFIX_RE = /^(?:<environment_context>|<user_instructions>|<permissions instructions>|<collaboration_mode>|<turn_aborted>)/i
 
 /** @type {Map<string, { source: string, realPath: string, homeDir?: string }>} */
 const _tokenToEntry = new Map()
 /** @type {Map<string, string>} */
 const _keyToToken = new Map()
 
+function _realpathSync(targetPath) {
+  const fn = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native : fs.realpathSync
+  return fn(targetPath)
+}
+
+async function _realpathAsync(targetPath) {
+  return fs.promises.realpath(targetPath)
+}
+
+function _normForCompare(p) {
+  if (process.platform === 'win32') {
+    return path.resolve(p).replace(/^\\\\\?\\/, '').toLowerCase()
+  }
+  return p
+}
+
 function _issueToken(source, realPath, homeDir) {
   const key = `${source}:${realPath}`
   const existing = _keyToToken.get(key)
   if (existing && _tokenToEntry.has(existing)) {
+    // Refresh insertion order for true LRU eviction
+    const entry = _tokenToEntry.get(existing)
+    _tokenToEntry.delete(existing)
+    _tokenToEntry.set(existing, entry)
+    _keyToToken.delete(key)
+    _keyToToken.set(key, existing)
     return existing
   }
   if (_tokenToEntry.size >= MAX_TOKEN_CACHE) {
@@ -52,9 +75,8 @@ function _issueToken(source, realPath, homeDir) {
 }
 
 function _isWithinRealDir(rootReal, targetReal) {
-  const norm = (s) => (process.platform === 'win32' ? s.toLowerCase() : s)
-  const r = norm(rootReal)
-  const t = norm(targetReal)
+  const r = _normForCompare(rootReal)
+  const t = _normForCompare(targetReal)
   return t === r || t.startsWith(r.endsWith(path.sep) ? r : r + path.sep)
 }
 
@@ -66,8 +88,13 @@ function _getSourceRoots(homeDir) {
   ]
 }
 
-async function _walkJsonlAsync(rootReal, currentDir, depth, out, state) {
-  if (depth > MAX_SCAN_DEPTH || out.length >= MAX_CANDIDATE_FILES || state.visited >= MAX_VISITED_ENTRIES) return
+async function _walkJsonlAsync(rootReal, currentDir, depth, out, state, branchBudget) {
+  if (
+    depth > MAX_SCAN_DEPTH ||
+    out.length >= MAX_CANDIDATE_FILES ||
+    state.totalVisited >= MAX_VISITED_TOTAL ||
+    branchBudget.visited >= branchBudget.limit
+  ) return
   let entries
   try {
     entries = await fs.promises.readdir(currentDir, { withFileTypes: true })
@@ -77,8 +104,13 @@ async function _walkJsonlAsync(rootReal, currentDir, depth, out, state) {
   // Visit newest-named date directories/files first (e.g. Codex YYYY/MM/DD)
   entries.sort((a, b) => b.name.localeCompare(a.name))
   for (const ent of entries) {
-    if (out.length >= MAX_CANDIDATE_FILES || state.visited >= MAX_VISITED_ENTRIES) break
-    state.visited += 1
+    if (
+      out.length >= MAX_CANDIDATE_FILES ||
+      state.totalVisited >= MAX_VISITED_TOTAL ||
+      branchBudget.visited >= branchBudget.limit
+    ) break
+    state.totalVisited += 1
+    branchBudget.visited += 1
     const full = path.join(currentDir, ent.name)
     let lst
     try {
@@ -89,11 +121,14 @@ async function _walkJsonlAsync(rootReal, currentDir, depth, out, state) {
     // Never follow symlinks outside or into loops
     if (lst.isSymbolicLink()) continue
     if (lst.isDirectory()) {
-      await _walkJsonlAsync(rootReal, full, depth + 1, out, state)
+      // Give each top-level project/year folder its own visit cap so one huge
+      // project cannot starve sibling folders.
+      const nextBudget = depth === 0 ? { visited: 0, limit: MAX_VISITED_PER_PROJECT } : branchBudget
+      await _walkJsonlAsync(rootReal, full, depth + 1, out, state, nextBudget)
     } else if (lst.isFile() && ent.name.endsWith('.jsonl')) {
       let realPath
       try {
-        realPath = await fs.promises.realpath(full)
+        realPath = await _realpathAsync(full)
       } catch {
         continue
       }
@@ -223,13 +258,13 @@ async function listExternalSessions({ homeDir, limit = 16 } = {}) {
     try {
       const lst = await fs.promises.lstat(dir)
       if (lst.isSymbolicLink() || !lst.isDirectory()) continue
-      rootReal = await fs.promises.realpath(dir)
+      rootReal = await _realpathAsync(dir)
     } catch {
       continue
     }
     const candidates = []
-    const state = { visited: 0 }
-    await _walkJsonlAsync(rootReal, rootReal, 0, candidates, state)
+    const state = { totalVisited: 0 }
+    await _walkJsonlAsync(rootReal, rootReal, 0, candidates, state, { visited: 0, limit: MAX_VISITED_TOTAL })
     candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
     for (const c of candidates.slice(0, safeLimit)) {
       found.push(_summarizeSession(source, c, homeDir))
@@ -258,7 +293,7 @@ function readExternalSession({ token, filePath, homeDir, tailCount = 30 } = {}) 
   }
   let targetReal
   try {
-    targetReal = fs.realpathSync(path.resolve(resolvedPath))
+    targetReal = _realpathSync(path.resolve(resolvedPath))
   } catch {
     return { ok: false, error: 'session file not found', messages: [] }
   }
@@ -268,7 +303,7 @@ function readExternalSession({ token, filePath, homeDir, tailCount = 30 } = {}) 
     try {
       const lst = fs.lstatSync(dir)
       if (lst.isSymbolicLink() || !lst.isDirectory()) continue
-      rootReal = fs.realpathSync(dir)
+      rootReal = _realpathSync(dir)
     } catch {
       continue
     }

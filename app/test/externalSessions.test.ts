@@ -32,7 +32,7 @@ describe('externalSessions read-only discovery & containment', () => {
         [
           JSON.stringify({ type: 'session_meta', payload: { cwd: '/repo/b', timestamp: '2026-12-31T08:00:00Z' } }),
           JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T08:00:30Z', payload: { role: 'user', content: [{ type: 'input_text', text: '<environment_context>\n  <cwd>/repo/b</cwd>\n</environment_context>' }] } }),
-          JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T08:00:45Z', payload: { role: 'user', content: [{ type: 'input_text', text: '# AGENTS.md instructions for /repo/b' }] } }),
+          JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T08:00:45Z', payload: { role: 'user', content: [{ type: 'input_text', text: '<user_instructions>repo rules</user_instructions>' }] } }),
           JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T08:01:00Z', payload: { role: 'user', content: [{ type: 'input_text', text: 'Add benchmark script' }] } }),
           JSON.stringify({ type: 'response_item', timestamp: '2026-12-31T08:02:00Z', payload: { role: 'assistant', content: [{ type: 'output_text', text: 'Done — added scripts/bench.js.' }] } }),
         ].join('\n'),
@@ -53,7 +53,7 @@ describe('externalSessions read-only discovery & containment', () => {
       expect(codex?.cwd).toBe('/repo/b')
 
       const preview = readExternalSession({ token: codex.token, tailCount: 10 })
-      expect(preview.ok).toBe(true)
+      expect(preview.ok, preview.error).toBe(true)
       expect(preview.source).toBe('codex')
       expect(preview).not.toHaveProperty('path')
       expect(preview.messages).toHaveLength(2)

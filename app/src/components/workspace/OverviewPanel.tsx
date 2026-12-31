@@ -99,7 +99,7 @@ export default function OverviewPanel({
     const out: NeedsYouItem[] = []
     for (const r of permissionRequests) out.push({ id: `perm:${r.reqId}`, kind: 'permission', sessionId: r.sessionId, sessionTitle: titleById.get(r.sessionId) || `#${r.sessionId}`, label: r.name })
     for (const q of pendingQuestions) {
-      if (q.sessionId != null) out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || 'Question' })
+      if (q.sessionId != null) out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || tr('workspace.overview.question_fallback', 'Question', '提问') })
     }
     return out
   }, [permissionRequests, pendingQuestions, sessions])

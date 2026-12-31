@@ -2065,7 +2065,8 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "workspace.overview.external_role_assistant": "Assistant",
   "workspace.overview.external_role_user": "User",
   "workspace.overview.more_external": "+{0} more sessions",
-  "workspace.overview.needs_you": "Needs you"
+  "workspace.overview.needs_you": "Needs you",
+  "workspace.overview.question_fallback": "Question"
 },
 }
 

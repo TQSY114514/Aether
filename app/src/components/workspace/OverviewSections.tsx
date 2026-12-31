@@ -421,15 +421,21 @@ export function ExternalSessionPreviewModal({
 }) {
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const closeBtnRef = useRef<HTMLButtonElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
 
   useEffect(() => {
     const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null
     closeBtnRef.current?.focus()
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        // Yield Escape to any higher dialog (e.g. CommandPalette, PermissionDialog)
+        const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'))
+        const myOverlay = dialogRef.current?.parentElement
+        if (dialogs.length > 0 && myOverlay && dialogs[dialogs.length - 1] !== myOverlay) return
         e.preventDefault()
         e.stopPropagation()
-        onClose()
+        onCloseRef.current()
         return
       }
       if (e.key === 'Tab' && dialogRef.current) {
@@ -453,7 +459,7 @@ export function ExternalSessionPreviewModal({
       window.removeEventListener('keydown', onKey, true)
       prev?.focus?.()
     }
-  }, [onClose])
+  }, [session.id])
   if (typeof document === 'undefined') return null
   return createPortal(
     <div
@@ -486,7 +492,11 @@ export function ExternalSessionPreviewModal({
             <X size={14} />
           </button>
         </div>
-        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
+        <div
+          tabIndex={0}
+          aria-label={session.title}
+          className={`flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5 ${FOCUS_RING}`}
+        >
           {loading ? (
             <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
               <Loader2 size={13} className="animate-spin motion-reduce:animate-none" />

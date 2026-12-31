@@ -1973,7 +1973,8 @@
       "workspace.overview.external_role_assistant": "助手",
       "workspace.overview.external_role_user": "用户",
       "workspace.overview.more_external": "展开其余 {0} 个会话",
-      "workspace.overview.needs_you": "待你处理"
+      "workspace.overview.needs_you": "待你处理",
+      "workspace.overview.question_fallback": "提问"
     }
   },
   {
@@ -12622,7 +12623,8 @@
       "workspace.overview.external_role_assistant": "助手",
       "workspace.overview.external_role_user": "使用者",
       "workspace.overview.more_external": "展開其餘 {0} 個工作階段",
-      "workspace.overview.needs_you": "待你處理"
+      "workspace.overview.needs_you": "待你處理",
+      "workspace.overview.question_fallback": "提問"
     }
   },
   {
