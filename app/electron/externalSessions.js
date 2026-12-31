@@ -26,7 +26,6 @@ const MAX_TOKEN_LENGTH = 128
 
 // XML-wrapped system context emitted by Codex as role="user" response_items
 const CODEX_GENERATED_PREFIX_RE = /^(?:<environment_context>|<user_instructions>|<permissions instructions>|<collaboration_mode>|<turn_aborted>)/i
-const CODEX_AGENTS_WRAPPER_RE = /^# AGENTS\.md instructions for [^\r\n]+[\s\S]*<\/INSTRUCTIONS>\s*$/i
 
 /** @type {Map<string, { source: string, realPath: string, homeDir?: string }>} */
 const _tokenToEntry = new Map()
@@ -167,7 +166,9 @@ function _extractText(content) {
 
 function _isCodexGeneratedContext(text) {
   const trimmed = String(text || '').trimStart()
-  return CODEX_GENERATED_PREFIX_RE.test(trimmed) || CODEX_AGENTS_WRAPPER_RE.test(trimmed)
+  if (CODEX_GENERATED_PREFIX_RE.test(trimmed)) return true
+  const trimmedEnd = trimmed.trimEnd()
+  return trimmed.startsWith('# AGENTS.md instructions for ') && /<\/INSTRUCTIONS>$/i.test(trimmedEnd)
 }
 
 function _parseJsonlMessage(line) {

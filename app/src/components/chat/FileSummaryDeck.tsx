@@ -428,7 +428,7 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
                 ref={idx === 3 ? firstRevealedFileRef : undefined}
                 type="button"
                 onClick={() => hasDiff && toggleFile(file.path)}
-                className={`w-full flex items-center justify-between px-3 py-1.5 text-left transition-colors motion-reduce:transition-none hover:bg-[var(--bg-primary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
+                className={`w-full flex items-center justify-between px-3 py-1.5 text-left transition-colors motion-reduce:transition-none hover:bg-[var(--bg-primary)] active:scale-[0.99] motion-reduce:active:scale-100 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)] ${
                   hasDiff ? 'cursor-pointer' : 'cursor-default'
                 }`}
               >
