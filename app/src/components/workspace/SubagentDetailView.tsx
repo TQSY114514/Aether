@@ -187,7 +187,11 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
     const fetchStart = Date.now()
     if (!silent) { setLoading(true); setError(null) }
     try {
-      const res = await api.transcript({ subagentId: subagent.id, childSessionId: subagent.childSessionId ?? undefined })
+      const res = await api.transcript({
+        parentSessionId: subagent.parentSessionId ?? undefined,
+        subagentId: subagent.id,
+        childSessionId: subagent.childSessionId ?? undefined,
+      })
       if (gen !== fetchGenRef.current) return
       if (!res?.ok) { if (!silent) setError(res?.error || tl(t, 'subagent.transcript_failed', 'Failed to load subagent transcript.')); return }
       const msgs = Array.isArray(res.messages) ? res.messages : []
@@ -204,7 +208,7 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
     } catch (err) {
       if (gen === fetchGenRef.current && !silent) setError(err instanceof Error ? err.message : tl(t, 'subagent.transcript_failed', 'Failed to load subagent transcript.'))
     } finally { if (gen === fetchGenRef.current && !silent) setLoading(false) }
-  }, [subagent.id, subagent.childSessionId])
+  }, [subagent.id, subagent.childSessionId, subagent.parentSessionId])
 
   useEffect(() => {
     const idChanged = prevIdRef.current !== subagent.id
@@ -223,7 +227,11 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
     const iv = setInterval(async () => {
       try {
         const fetchStart = Date.now()
-        const res = await api.peek({ subagentIds: [subagent.id], tailCount: 60 })
+        const res = await api.peek({
+          parentSessionId: subagent.parentSessionId ?? undefined,
+          subagentIds: [subagent.id],
+          tailCount: 60,
+        })
         const rep = res?.ok && Array.isArray(res.reports) ? res.reports[0] : null
         if (!rep || rep.status === 'not_found') return
         if (Array.isArray(rep.streamEvents) && rep.streamEvents.length > 0) lastSnapshotAtRef.current = fetchStart
@@ -243,7 +251,7 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
       } catch {}
     }, 1800)
     return () => clearInterval(iv)
-  }, [active, subagent.id, subagent.status, subagent.providerId, subagent.modelId, subagent.ttftMs, subagent.latencyMs, onSubagentUpdated])
+  }, [active, subagent.id, subagent.parentSessionId, subagent.status, subagent.providerId, subagent.modelId, subagent.ttftMs, subagent.latencyMs, onSubagentUpdated])
 
   const providerMap = useMemo(() => new Map(providers.map((p) => [p.id, p])), [providers])
   const selectableModels = useMemo(() => {
@@ -295,7 +303,7 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
   }
 
   const handleCancel = () => runIntervention('cancel', tl(t, 'subagent.cancel_failed', 'Unable to cancel subagent.'), async () => {
-    const res = await getSubagentApi()?.intervene?.({ subagentId: subagent.id, action: 'cancel' })
+    const res = await getSubagentApi()?.intervene?.({ parentSessionId: subagent.parentSessionId ?? undefined, subagentId: subagent.id, action: 'cancel' })
     let ok = Boolean(res?.ok)
     if (!ok && subagent.taskId != null && taskApi()) ok = Boolean((await taskApi()!.cancel(subagent.taskId))?.ok)
     if (ok) { onSubagentUpdated?.({ id: subagent.id, status: 'cancelled', currentTool: null }); reportFeedback('success', tl(t, 'subagent.cancelled_msg', 'Subagent cancelled.'), 'info') }
@@ -308,7 +316,7 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
     return runIntervention('steer', tl(t, 'subagent.steer_failed', 'Failed to send steering instruction.'), async () => {
       const api = getSubagentApi()
       if (!api?.intervene) { reportFeedback('error', tl(t, 'subagent.ipc_unavailable', 'Subagent intervention IPC is unavailable.')); return }
-      const res = await api.intervene({ subagentId: subagent.id, action: 'steer', message })
+      const res = await api.intervene({ parentSessionId: subagent.parentSessionId ?? undefined, subagentId: subagent.id, action: 'steer', message })
       if (res?.ok) { setSteerInput(''); reportFeedback('success', tl(t, 'subagent.steer_sent', 'Steering instruction injected.')); void loadTranscript(true) }
       else reportFeedback('error', res?.error || tl(t, 'subagent.steer_failed', 'Failed to send steering instruction.'))
     })
@@ -318,7 +326,7 @@ export default function SubagentDetailView({ subagent, onBack, onSubagentUpdated
     runIntervention('swap', tl(t, 'subagent.swap_failed', 'Model hot-swap failed.'), async () => {
       const api = getSubagentApi()
       if (!api?.intervene) { reportFeedback('error', tl(t, 'subagent.ipc_unavailable', 'Subagent intervention IPC is unavailable.')); return }
-      const res = await api.intervene({ subagentId: subagent.id, action: 'hot_swap_model', providerId, modelId: modelName })
+      const res = await api.intervene({ parentSessionId: subagent.parentSessionId ?? undefined, subagentId: subagent.id, action: 'hot_swap_model', providerId, modelId: modelName })
       if (res?.ok) {
         setSwapOpen(false); setModelSearch('')
         onSubagentUpdated?.({ id: subagent.id, providerId, providerName: providerLabel, modelId: modelName, status: res.report?.status || 'running', swapHistory: res.report?.swapHistory ?? subagent.swapHistory })

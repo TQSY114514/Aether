@@ -30,7 +30,7 @@ const TOOL_AXIS = {
   lsp_diagnostics: AXES.FILESYSTEM, lsp_code_actions: AXES.FILESYSTEM,
   lsp_rename: AXES.FILESYSTEM, find_symbol: AXES.FILESYSTEM,
   sandbox_init: AXES.FILESYSTEM, sandbox_apply: AXES.FILESYSTEM, generate_repo_map: AXES.FILESYSTEM,
-  inspect_app_bundle: AXES.FILESYSTEM, extract_asar: AXES.FILESYSTEM, audit_agent_bundle: AXES.FILESYSTEM, extract_asar: AXES.FILESYSTEM, audit_agent_bundle: AXES.FILESYSTEM,
+  inspect_app_bundle: AXES.FILESYSTEM, extract_asar: AXES.FILESYSTEM, audit_agent_bundle: AXES.FILESYSTEM,
   // shell: 命令执行
   run_command: AXES.SHELL, debug_loop: AXES.SHELL, test_first: AXES.SHELL,
   python_exec: AXES.SHELL, wasm_plugin_run: AXES.SHELL,
@@ -53,6 +53,7 @@ const TOOL_AXIS = {
   list_providers_and_models: AXES.FILESYSTEM,
   probe_model_health: AXES.NETWORK,
   spawn_subagent: AXES.FILESYSTEM,
+  list_subagents: AXES.FILESYSTEM,
   peek_subagent_stream: AXES.FILESYSTEM,
   control_subagent: AXES.FILESYSTEM,
 }

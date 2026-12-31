@@ -177,7 +177,7 @@ Sub-agents & Extended Tools: you may call multiple INDEPENDENT tools in one roun
  * @param {Function} [args.waitIfPaused] - Async function that suspends execution if the loop is paused.
  * @returns {Promise<Object>} The final LLM response message and metrics.
  */
-async function runToolLoop({ provider, model, messages, tools = true, signal, onToolCall, onPlanStep, onPlanSnapshot, onStatus, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent, onTurnComplete, options = {}, agentMode = 'act', workspaceRoot = null, requestPermission, checkSavedRule, maxIterations, onThinkingStart, onThinkingEnd, onThinkingDelta, onUsage, sessionId, messageId, onBudgetUpdate, onAudit, onVerification, db, autoCommit = false, getPendingInjections, clearPendingInjections, budget: externalBudget, waitIfPaused, onFileSummary, toolJournal = [], onJournalEntry, findingsLedger = null }) {
+async function runToolLoop({ provider, model, messages, tools = true, signal, onToolCall, onPlanStep, onPlanSnapshot, onStatus, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent, onTurnComplete, options = {}, agentMode = 'act', workspaceRoot = null, requestPermission, checkSavedRule, maxIterations, onThinkingStart, onThinkingEnd, onThinkingDelta, onUsage, sessionId, messageId, onBudgetUpdate, onAudit, onVerification, db, autoCommit = false, getPendingInjections, clearPendingInjections, budget: externalBudget, waitIfPaused, onFileSummary, toolJournal = [], onJournalEntry, findingsLedger = null, subagentId = null }) {
   let activeProvider = provider
   let activeModel = model
   const normalizedAgentMode = normalizeAgentMode(agentMode)
@@ -190,7 +190,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
       if (summary?.fileCount > 0) onFileSummary?.(summary)
     } catch {}
   }
-  toolCache.clear()
+  const loopToolCache = toolCache.createToolCache()
   // Task Journal replay buffer: frozen snapshot of pre-crash journal entries to replay strictly in order
   const replayJournal = Array.isArray(toolJournal) ? toolJournal.map(j => ({ ...j, _consumed: false })) : []
   let journalReplayPtr = 0
@@ -684,7 +684,7 @@ Reply in this format:
     requestPermission, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent,
     onPlanStep, onPlanSnapshot, onStatus, onThinkingStart, onThinkingEnd, onThinkingDelta, onToolCall,
   }
-  const toolCtx = { sessionId, provider: activeProvider, model: activeModel, signal, sessionSignal: signal, agentMode: normalizedAgentMode, requestPermission, onTodoUpdate, onAskUser, onStream: onStream || undefined, onSubagentEvent: onSubagentEvent || undefined, callbacks, db, findingsLedger: findingsLedger || null }
+  const toolCtx = { sessionId, subagentId: subagentId || null, provider: activeProvider, model: activeModel, signal, sessionSignal: signal, agentMode: normalizedAgentMode, rawAgentMode: String(agentMode || 'act').toLowerCase(), requestPermission, onTodoUpdate, onAskUser, onStream: onStream || undefined, onSubagentEvent: onSubagentEvent || undefined, callbacks, db, findingsLedger: findingsLedger || null }
   const permissionCtx = { provider: activeProvider, model: activeModel, agentMode: normalizedAgentMode, sessionId, signal }
   const usageAccum = { input: 0, output: 0 }
 
@@ -1420,7 +1420,8 @@ Reply ONLY with JSON:
             } else {
               // Tool cache: skip execution if we already have a result for this
               // exact call in this turn (idempotent read-only tools only).
-              const cached = toolCache.get(fn.name, args)
+              const cacheScope = getWorkspaceRoot(sessionId) || wsRoot
+              const cached = loopToolCache.get(fn.name, args, cacheScope)
               if (cached.hit) {
                 cachedHit = true
                 r = { result: cached.result }
@@ -1431,7 +1432,8 @@ Reply ONLY with JSON:
                   { ...toolCtx, agentMode: effectiveMode, highRiskApproved: Boolean(userDecision && highRiskReason) },
                   signal
                 )
-                if (!r.error) toolCache.set(fn.name, args, r.result)
+                const postCacheScope = getWorkspaceRoot(sessionId) || wsRoot
+                if (!r.error) loopToolCache.set(fn.name, args, r.result, postCacheScope)
               }
             }
             entry.latencyMs = (journalHit || cachedHit) ? 0 : Date.now() - t0

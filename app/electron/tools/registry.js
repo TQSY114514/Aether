@@ -1215,6 +1215,10 @@ const TOOLS = [
   }},
   { name: 'dispatch_subagent', description: 'Dispatch a specialized sub-agent by role (explore, explorer, build, implementer, review, research, debug, oracle, librarian, hunter, verifier) with role-scoped tools, or run parallel sub-tasks. Live progress renders inline in SubagentDeck.', risk: 'dangerous', parameters: { type: 'object', properties: { role: { type: 'string', description: 'Sub-agent role (explore, explorer, build, implementer, review, research, debug, oracle, librarian, hunter, verifier)' }, task: { type: 'string', description: 'Clear, self-contained task instruction for the sub-agent' }, tasks: { type: 'array', description: 'Optional list of parallel sub-tasks (each a string or { role, task, write_paths, read_only })', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, task: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' } }, read_only: { type: 'boolean' } }, required: ['task'] }] } }, maxIterations: { type: 'number', description: 'Optional iteration cap (default 40)' } }, required: ['role', 'task'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const roles = require('../llm/agentRoles')
     const SA = require('../llm/subAgent')
     const roleName = String(args.role || 'explore').trim().toLowerCase()
@@ -1390,6 +1394,16 @@ const TOOLS = [
     if (!toolName) return 'Error: tool_name is required.'
     if (toolName === 'call_extended_tool') return 'Error: recursive call_extended_tool is not allowed.'
 
+    const spawnToolNames = new Set(['spawn_subagent', 'dispatch_subagent', 'delegate_task', 'run_agent', 'run_workflow', 'run_arena'])
+    if (spawnToolNames.has(toolName)) {
+      try {
+        const supervisor = require('../llm/subagentSupervisor')
+        if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx?.subagentId, ctx?.sessionId)) {
+          return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+        }
+      } catch {}
+    }
+
     let targetTool = null
     try {
       const mcp = require('../mcp/manager')
@@ -1515,6 +1529,10 @@ const TOOLS = [
     }
   }},
   { name: 'delegate_task', description: 'Delegate parallel sub-tasks to sub-agents. Parallel writers MUST declare non-overlapping write_paths (omitting write_paths claims the entire workspace and blocks other parallel writers; pass write_paths: [] or read_only: true for read-only tasks; max 3 parallel writers).', risk: 'dangerous', parameters: { type: 'object', properties: { tasks: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { task: { type: 'string', description: 'Sub-task instruction' }, prompt: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' }, description: 'Disjoint relative file/directory paths this writer touches (omit = whole workspace, [] = read-only)' }, read_only: { type: 'boolean' } }, required: ['task'] }] }, minItems: 1, maxItems: 5 } }, required: ['tasks'] }, run: async (args, ctx) => {
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx?.subagentId, ctx?.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const tasks = Array.isArray(args.tasks) ? args.tasks.filter(Boolean) : []
     if (!tasks.length) throw new Error('tasks must be non-empty')
     const SA = require('../llm/subAgent')
@@ -1556,6 +1574,10 @@ const TOOLS = [
   }},
   { name: 'run_agent', description: 'Spawn a specialized sub-agent (explore/build/review/research/debug/oracle/librarian).', risk: 'dangerous', parameters: { type: 'object', properties: { role: { type: 'string', enum: ['explore', 'build', 'review', 'research', 'debug', 'oracle', 'librarian'] }, task: { type: 'string' }, maxIterations: { type: 'number' } }, required: ['role', 'task'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const roles = require('../llm/agentRoles'); const SA = require('../llm/subAgent')
     if (!roles.getRole(args.role)) return `unknown role: ${args.role}`
     const td = String(args.task || '').trim(); if (!td) return 'task is required'
@@ -1581,6 +1603,10 @@ const TOOLS = [
   }},
   { name: 'run_workflow', description: 'Execute a typed multi-step workflow (feature/bugfix/refactor/explore). Optional: maxSubagentCalls budget, stepModels role→model mapping, checkpointKey for resume.', risk: 'dangerous', parameters: { type: 'object', properties: { template: { type: 'string', enum: ['feature', 'bugfix', 'refactor', 'explore'] }, request: { type: 'string' }, maxSubagentCalls: { type: 'number', minimum: 1 }, stepModels: { type: 'object' }, checkpointKey: { type: 'string' } }, required: ['template', 'request'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const wf = require('../llm/workflow'); const tn = String(args.template || 'feature'); const req = String(args.request || '').trim(); if (!req) return 'request required'
     try {
       const r = await wf.runWorkflow({ db: ctx.db, provider: ctx.provider, model: ctx.model, templateName: tn, userRequest: req, signal: ctx.signal, parentSessionId: ctx.sessionId, maxSubagentCalls: args.maxSubagentCalls != null ? Number(args.maxSubagentCalls) : null, stepModels: args.stepModels || null, checkpointKey: args.checkpointKey ? String(args.checkpointKey) : null })
@@ -1594,6 +1620,10 @@ const TOOLS = [
   }},
   { name: 'run_arena', description: 'Multi-agent arena: plan ->cross-review ->judge ->execute. Modes: plan_only, full. Optional: maxRounds>1 enables Evaluator-Optimizer refine loop with judgeThreshold; roles can be [{role, model}] for role-model mapping; executeModel overrides executor model; supervise=true lets an LLM supervisor pick roles dynamically; checkpointKey persists phase state for resume.', risk: 'dangerous', parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['plan_only', 'full'] }, request: { type: 'string' }, roles: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, model: { type: 'object' } } }] } }, maxRounds: { type: 'number', minimum: 1 }, judgeThreshold: { type: 'number', minimum: 0 }, maxSubagentCalls: { type: 'number', minimum: 1 }, executeModel: { type: 'object' }, supervise: { type: 'boolean' }, checkpointKey: { type: 'string' } }, required: ['request'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const ar = require('../llm/agentArena'); const mode = String(args.mode || 'plan_only'); const req = String(args.request || '').trim(); if (!req) return 'request required'
     try {
       const r = await ar.runArena({ db: ctx.db, provider: ctx.provider, model: ctx.model, userRequest: req, signal: ctx.signal, parentSessionId: ctx.sessionId, mode, roles: Array.isArray(args.roles) && args.roles.length ? args.roles : ['explore', 'build', 'review'], maxRounds: Number(args.maxRounds) || 1, judgeThreshold: Number(args.judgeThreshold) || 0, maxSubagentCalls: Number(args.maxSubagentCalls) || 20, executeModel: args.executeModel || null, supervise: args.supervise === true, checkpointKey: args.checkpointKey ? String(args.checkpointKey) : null })
@@ -1731,6 +1761,8 @@ const TOOLS = [
 
       const report = await supervisor.spawnSupervisedSubagent({
         parentSessionId: ctx?.sessionId,
+        parentSubagentId: ctx?.subagentId || null,
+        parentAgentMode: ctx?.rawAgentMode || ctx?.agentMode || null,
         taskPrompt: args.taskPrompt,
         role: args.role || 'explore',
         providerId: args.providerId,
@@ -1750,9 +1782,12 @@ const TOOLS = [
       })
 
       if (report.status === 'completed') {
-        return `### Subagent [${report.subagentId}] Completed (${report.elapsedMs}ms, TTFT: ${report.ttftMs}ms)\n\n${report.finalOutput || report.output}`
+        const meta = `depth=${report.depth || 1}, tools=${report.toolCallsCompleted ?? 0}, touched=${(report.touchedFiles || []).length}`
+        return `### Subagent [${report.subagentId}] Completed (${report.elapsedMs}ms, TTFT: ${report.ttftMs}ms, ${meta})\n\n${report.finalOutput || report.output}`
       } else if (report.status === 'running') {
-        return `### Subagent [${report.subagentId}] Running (Healthy Streaming)\n- Model: \`${report.modelId}\` (${report.providerId})\n- Measured TTFT: ${report.ttftMs}ms\n- Completed Turns: ${report.completedTurnCount}\n\n**Live Thinking Preview**:\n${report.recentThinkingTail || '(thinking...)'}\n\n**Live Text Preview**:\n${report.recentTextTail || '(streaming...)'}\n\n*Notice: ${report.systemNotice || 'Subagent continues in background.'}*`
+        const active = (report.activeTools && report.activeTools.length > 0) ? `\n- Active Tools: ${report.activeTools.map((t) => `\`${t}\``).join(', ')}` : ''
+        const touched = (report.touchedFiles && report.touchedFiles.length > 0) ? `\n- Touched Files: ${report.touchedFiles.slice(0, 8).join(', ')}` : ''
+        return `### Subagent [${report.subagentId}] Running (Healthy Streaming)\n- Model: \`${report.modelId}\` (${report.providerId}) | Depth: ${report.depth || 1} | Children: ${report.childrenCount || 0}\n- Measured TTFT: ${report.ttftMs}ms | Completed Turns: ${report.completedTurnCount} | Tool Calls: ${report.toolCallsCompleted ?? 0}${active}${touched}\n\n**Live Thinking Preview**:\n${report.recentThinkingTail || '(thinking...)'}\n\n**Live Text Preview**:\n${report.recentTextTail || '(streaming...)'}\n\n*Notice: ${report.systemNotice || 'Subagent continues in background.'}*`
       } else if (report.status === 'stalled_suspected') {
         return `⚠️ ### Subagent [${report.subagentId}] Stalled Suspected!\nIdle duration: ${report.idleSinceLastActivityMs}ms without response. Consider hot-swapping model via \`control_subagent(action='hot_swap_model')\`.`
       } else {
@@ -1761,8 +1796,36 @@ const TOOLS = [
     },
   },
   {
+    name: 'list_subagents',
+    description: 'List subagents belonging strictly to the current session subtree (status, depth, active tools, touched files, findings count, and swap history).',
+    risk: 'safe',
+    parameters: {
+      type: 'object',
+      properties: {
+        includeCompleted: { type: 'boolean', description: 'Include completed/failed/cancelled subagents (default: true).' },
+      },
+    },
+    run: async (args, ctx) => {
+      const supervisor = require('../llm/subagentSupervisor')
+      const callerSessionId = (ctx?.sessionId != null && ctx.sessionId !== '') ? ctx.sessionId : null
+      const rows = supervisor.listSubagentsForCaller({
+        callerSessionId,
+        includeCompleted: args?.includeCompleted !== false,
+      })
+      if (!rows || rows.length === 0) return 'No subagents found for this session.'
+      return rows.map((r) => {
+        const indent = '  '.repeat(Math.max(0, (r.depth || 1) - 1))
+        const active = (r.activeTools && r.activeTools.length > 0) ? ` active=[${r.activeTools.join(', ')}]` : ''
+        const touched = (r.touchedFiles && r.touchedFiles.length > 0) ? ` files=${r.touchedFiles.length}` : ''
+        const findings = (r.findings && r.findings.length > 0) ? ` findings=${r.findings.length}` : ''
+        const parent = r.parentSubagentId ? ` parent=${r.parentSubagentId}` : ''
+        return `${indent}- \`${r.subagentId}\` [${String(r.status).toUpperCase()}] role=${r.role} model=${r.modelId} depth=${r.depth || 1}${parent} children=${r.childrenCount || 0} tools=${r.toolCallsCompleted ?? 0}${active}${touched}${findings} idle=${((r.idleSinceLastActivityMs || 0) / 1000).toFixed(1)}s`
+      }).join('\n')
+    },
+  },
+  {
     name: 'peek_subagent_stream',
-    description: 'Non-blockingly inspect live output, streaming reasoning (thinking), active tool calls, idle duration, and TTFT metrics for running subagents.',
+    description: 'Non-blockingly inspect live output, streaming reasoning (thinking), active tools, recent tool history, touched files, live findings, swap history, idle duration, and TTFT metrics for subagents owned by this session.',
     risk: 'safe',
     parameters: {
       type: 'object',
@@ -1772,19 +1835,21 @@ const TOOLS = [
             { type: 'array', items: { type: 'string' } },
             { type: 'string' },
           ],
-          description: 'Subagent ID or array of subagent IDs to inspect.',
+          description: 'Subagent ID, array of subagent IDs, or "*" for all subagents in this session.',
         },
         fromSeq: { type: 'number', description: 'Incremental sequence cursor from previous peek (default: 0).' },
         tailCount: { type: 'number', description: 'Number of recent events if fromSeq is 0 (default: 40).' },
       },
       required: ['subagentIds'],
     },
-    run: async (args) => {
+    run: async (args, ctx) => {
       const supervisor = require('../llm/subagentSupervisor')
+      const callerSessionId = (ctx?.sessionId != null && ctx.sessionId !== '') ? ctx.sessionId : null
       const reports = supervisor.peekSubagentStream({
         subagentIds: args?.subagentIds || [],
         fromSeq: args?.fromSeq || 0,
         tailCount: args?.tailCount != null ? Number(args.tailCount) : 40,
+        callerSessionId,
       })
 
       if (!reports || reports.length === 0) return 'No matching subagents found.'
@@ -1793,21 +1858,34 @@ const TOOLS = [
         if (r.status === 'not_found') {
           return `### Subagent \`${r.subagentId}\` [NOT FOUND]\n${r.error || 'No record exists.'}`
         }
-        const header = `### Subagent \`${r.subagentId}\` [${String(r.status).toUpperCase()}]`
-        const stats = `- Provider/Model: \`${r.providerId}\` / \`${r.modelId}\`\n- Elapsed: ${((r.elapsedMs || 0) / 1000).toFixed(1)}s | Idle: ${((r.idleSinceLastActivityMs || 0) / 1000).toFixed(1)}s | TTFT: ${r.ttftMs ? r.ttftMs + 'ms' : 'pending'}`
-        const tool = r.currentTool ? `- Active Tool: \`${r.currentTool}\`` : ''
+        const header = `### Subagent \`${r.subagentId}\` [${String(r.status).toUpperCase()}] (depth=${r.depth || 1}, children=${r.childrenCount || 0})`
+        const stats = `- Provider/Model: \`${r.providerId}\` / \`${r.modelId}\`\n- Elapsed: ${((r.elapsedMs || 0) / 1000).toFixed(1)}s | Idle: ${((r.idleSinceLastActivityMs || 0) / 1000).toFixed(1)}s | TTFT: ${r.ttftMs ? r.ttftMs + 'ms' : 'pending'} | Tools: ${r.toolCallsCompleted ?? 0} | Tokens~: ${r.estimatedTokens ?? 0}`
+        const activeList = (r.activeTools && r.activeTools.length > 0) ? r.activeTools : (r.currentTool ? [r.currentTool] : [])
+        const tool = activeList.length > 0 ? `- Active Tools: ${activeList.map((t) => `\`${t}\``).join(', ')}` : ''
+        const touched = (r.touchedFiles && r.touchedFiles.length > 0)
+          ? `- Touched Files: ${r.touchedFiles.slice(0, 12).map((f) => `\`${f}\``).join(', ')}`
+          : ''
+        const history = (r.toolHistory && r.toolHistory.length > 0)
+          ? `\n**Recent Tool History**:\n${r.toolHistory.slice(-8).map((h) => `- ${h.name}${h.target ? ` (${h.target})` : ''} [${h.status}${h.latencyMs != null ? `, ${h.latencyMs}ms` : ''}]${h.error ? ` — ${h.error}` : ''}`).join('\n')}`
+          : ''
+        const findings = (r.findings && r.findings.length > 0)
+          ? `\n**Live Findings (${r.findings.length})**:\n${r.findings.slice(-5).map((f) => `- [${f.severity || 'info'}] ${f.title || f.summary || f.claim || JSON.stringify(f).slice(0, 120)}`).join('\n')}`
+          : ''
+        const swaps = (r.swapHistory && r.swapHistory.length > 1)
+          ? `- Model Swaps: ${r.swapHistory.slice(1).map((s) => `${s.from || '?'} -> ${s.to || s.modelId}`).join('; ')}`
+          : ''
         const thinking = r.recentThinkingTail ? `\n**Recent Thinking**:\n${r.recentThinkingTail}` : ''
         const text = r.recentTextTail ? `\n**Recent Output**:\n${r.recentTextTail}` : ''
         const finalOut = (r.status === 'completed' && (r.finalOutput || r.output))
           ? `\n**Final Output**:\n${r.finalOutput || r.output}`
           : ''
-        return [header, stats, tool, thinking, text, finalOut].filter(Boolean).join('\n')
+        return [header, stats, tool, touched, swaps, history, findings, thinking, text, finalOut].filter(Boolean).join('\n')
       }).join('\n\n---\n\n')
     },
   },
   {
     name: 'control_subagent',
-    description: 'Intervene on an active subagent: hot-swap stalled model while inheriting state and drafts (action=hot_swap_model), inject real-time steering instructions (action=steer), or cancel execution (action=cancel).',
+    description: 'Intervene on an active subagent owned by this session: hot-swap stalled model while inheriting state and drafts (action=hot_swap_model), inject real-time steering instructions (action=steer), or cancel execution and its descendants (action=cancel).',
     risk: 'dangerous',
     parameters: {
       type: 'object',
@@ -1821,9 +1899,10 @@ const TOOLS = [
       },
       required: ['subagentId', 'action'],
     },
-    run: async (args) => {
+    run: async (args, ctx) => {
       const supervisor = require('../llm/subagentSupervisor')
-      const result = await supervisor.controlSubagent(args)
+      const callerSessionId = (ctx?.sessionId != null && ctx.sessionId !== '') ? ctx.sessionId : null
+      const result = await supervisor.controlSubagent({ ...args, callerSessionId })
       if (!result.ok) {
         return `❌ Control action "${args.action}" failed for subagent [${args.subagentId}]: ${result.error || result.message}`
       }

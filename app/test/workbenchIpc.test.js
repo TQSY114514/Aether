@@ -660,25 +660,36 @@ describe('Workbench IPC & DB Foundations', () => {
       expect(histItem.status).toBe('completed')
       expect(histItem.output).toBe('All queries parameterized')
 
-      // subagent:peek
-      const peek = await ipc.invoke('subagent:peek', { subagentIds: [spawned.subagentId] })
+      // subagent:peek (missing or wrong parentSessionId must fail closed)
+      const peekNoOwner = await ipc.invoke('subagent:peek', { subagentIds: [spawned.subagentId] })
+      expect(peekNoOwner.ok).toBe(true)
+      expect(peekNoOwner.reports[0].status).toBe('not_found')
+      const peekWrong = await ipc.invoke('subagent:peek', { parentSessionId: parentSid + 999, subagentIds: [spawned.subagentId] })
+      expect(peekWrong.reports[0].status).toBe('not_found')
+
+      const peek = await ipc.invoke('subagent:peek', { parentSessionId: parentSid, subagentIds: [spawned.subagentId] })
       expect(peek.ok).toBe(true)
       expect(peek.reports).toHaveLength(1)
       expect(peek.reports[0].recentTextTail).toContain('Found 2 potential issues')
 
-      // subagent:transcript for live & persisted
-      const liveTx = await ipc.invoke('subagent:transcript', { subagentId: spawned.subagentId })
+      // subagent:transcript for live & persisted (missing/wrong owner must fail closed)
+      expect((await ipc.invoke('subagent:transcript', { subagentId: spawned.subagentId })).ok).toBe(false)
+      expect((await ipc.invoke('subagent:transcript', { parentSessionId: parentSid + 999, childSessionId: histChildSid })).ok).toBe(false)
+
+      const liveTx = await ipc.invoke('subagent:transcript', { parentSessionId: parentSid, subagentId: spawned.subagentId })
       expect(liveTx.ok).toBe(true)
       expect(liveTx.liveThinkingTail).toContain('Analyzing files...')
       expect(liveTx.liveOutputTail).toContain('Found 2 potential issues')
       expect(liveTx.toolCalls.length).toBeGreaterThanOrEqual(1)
 
-      const histTx = await ipc.invoke('subagent:transcript', { childSessionId: histChildSid })
+      const histTx = await ipc.invoke('subagent:transcript', { parentSessionId: parentSid, childSessionId: histChildSid })
       expect(histTx.ok).toBe(true)
       expect(histTx.messages).toHaveLength(2)
 
-      // subagent:intervene -> steer
+      // subagent:intervene -> steer (missing owner must fail closed)
+      expect((await ipc.invoke('subagent:intervene', { subagentId: spawned.subagentId, action: 'steer', message: 'hijack' })).ok).toBe(false)
       const steerRes = await ipc.invoke('subagent:intervene', {
+        parentSessionId: parentSid,
         subagentId: spawned.subagentId,
         action: 'steer',
         message: 'Focus on ipc handlers',
@@ -687,6 +698,7 @@ describe('Workbench IPC & DB Foundations', () => {
 
       // subagent:intervene -> hot_swap_model (must resolve DB provider/model and NOT leak api_key)
       const swapRes = await ipc.invoke('subagent:intervene', {
+        parentSessionId: parentSid,
         subagentId: spawned.subagentId,
         action: 'hot_swap_model',
         providerId: prov2,
@@ -700,6 +712,7 @@ describe('Workbench IPC & DB Foundations', () => {
 
       // subagent:intervene -> cancel
       const cancelRes = await ipc.invoke('subagent:intervene', {
+        parentSessionId: parentSid,
         subagentId: spawned.subagentId,
         action: 'cancel',
       })

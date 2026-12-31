@@ -107,9 +107,18 @@ class SubagentLiveBuffer {
     this.ttftMs = null
     this.accumulatedThinking = ''
     this.accumulatedText = ''
+    /** @type {Map<string, string>} */
+    this.activeTools = new Map()
     this.currentTool = null
     this.completedTurnCount = 0
+    this._explicitTurnCount = 0
+    this._hasExplicitTurnComplete = false
+    this.toolCallsCompleted = 0
     this.estimatedTokens = 0
+    /** @type {Set<string>} */
+    this.touchedFiles = new Set()
+    /** @type {Array<{ seq: number, name: string, target: string, status: string, latencyMs: number|null, error: string|null }>} */
+    this.toolHistory = []
   }
 
   recordFirstTokenIfNeeded() {
@@ -126,7 +135,10 @@ class SubagentLiveBuffer {
   }
 
   recordTurnComplete() {
-    this.completedTurnCount += 1
+    this._hasExplicitTurnComplete = true
+    this._explicitTurnCount += 1
+    // Never reset or move completedTurnCount backwards when earlier tool_result events incremented it.
+    this.completedTurnCount = Math.max(this.completedTurnCount, this._explicitTurnCount)
     this.lastActivityAt = Date.now()
   }
 
@@ -164,18 +176,108 @@ class SubagentLiveBuffer {
     this._pushEvent(type, deltaText)
   }
 
+  _unwrapToolCall(toolName, payload) {
+    const rawArgs = payload && typeof payload === 'object' ? (payload.args || payload.arguments || payload) : null
+    if (toolName === 'call_extended_tool' && rawArgs && typeof rawArgs === 'object') {
+      const innerName = rawArgs.tool_name || rawArgs.name
+      let innerArgs = rawArgs.arguments
+      if (typeof innerArgs === 'string') {
+        try { innerArgs = JSON.parse(innerArgs) } catch { innerArgs = null }
+      }
+      if (innerName) {
+        return {
+          effectiveName: String(innerName),
+          effectiveArgs: innerArgs && typeof innerArgs === 'object' ? innerArgs : {},
+        }
+      }
+    }
+    return {
+      effectiveName: toolName,
+      effectiveArgs: rawArgs && typeof rawArgs === 'object' ? rawArgs : null,
+    }
+  }
+
+  _extractToolTarget(payload) {
+    const args = payload && typeof payload === 'object' ? (payload.args || payload.arguments || payload) : null
+    if (!args || typeof args !== 'object') return ''
+    const raw = args.path || args.file_path || args.target_file || args.command || args.query || args.url || ''
+    return raw ? String(raw).slice(0, 120) : ''
+  }
+
+  _recordTouchedFile(toolName, args) {
+    if (this.touchedFiles.size >= 50) return
+    if (!args || typeof args !== 'object') return
+    const p = args.path || args.file_path || args.target_file
+    if (typeof p === 'string' && p.trim()) {
+      this.touchedFiles.add(p.trim())
+    } else if (toolName === 'apply_patch' && Array.isArray(args.files)) {
+      for (const f of args.files) {
+        if (this.touchedFiles.size >= 50) break
+        if (typeof f === 'string' && f.trim()) this.touchedFiles.add(f.trim())
+      }
+    }
+  }
+
   /**
    * Appends tool execution lifecycle events.
+   * Tracks parallel active tools via Map so one finishing tool never clears another.
    * @param {string} type
    * @param {*} payload
    */
   appendToolEvent(type, payload = {}) {
     this.lastActivityAt = Date.now()
+    const hasExplicitName = Boolean(payload && typeof payload === 'object' && (payload.toolName || payload.name))
+    const hasCallId = Boolean(payload && typeof payload === 'object' && payload.callId)
+    const toolName = hasExplicitName
+      ? String(payload.toolName || payload.name)
+      : (typeof payload === 'string' ? payload : 'unknown')
+    const callKey = hasCallId ? `id:${payload.callId}` : `name:${toolName}`
+
     if (type === 'tool_call_start' || type === 'tool_start') {
-      this.currentTool = payload?.toolName || payload?.name || (typeof payload === 'string' ? payload : 'unknown')
+      this.activeTools.set(callKey, toolName)
+      this.currentTool = toolName
     } else if (type === 'tool_result' || type === 'tool_end' || type === 'tool_error') {
-      this.currentTool = null
-      this.completedTurnCount += 1
+      if (hasCallId || hasExplicitName || typeof payload === 'string') {
+        const deleted = this.activeTools.delete(callKey)
+        if (!deleted && this.activeTools.size > 0 && !hasCallId) {
+          for (const [k, v] of this.activeTools.entries()) {
+            if (v === toolName) { this.activeTools.delete(k); break }
+          }
+        }
+      } else if (this.activeTools.size > 0) {
+        const keys = Array.from(this.activeTools.keys())
+        this.activeTools.delete(keys[keys.length - 1])
+      }
+      const remaining = Array.from(this.activeTools.values())
+      this.currentTool = remaining.length > 0 ? remaining[remaining.length - 1] : null
+      this.toolCallsCompleted += 1
+      if (!this._hasExplicitTurnComplete) {
+        this.completedTurnCount += 1
+      }
+      const { effectiveName, effectiveArgs } = this._unwrapToolCall(toolName, payload)
+      this._recordTouchedFile(effectiveName, effectiveArgs)
+      const isObj = Boolean(payload && typeof payload === 'object')
+      const histErr = (isObj && payload.error)
+        ? String(payload.error).slice(0, 160)
+        : (type === 'tool_error'
+            ? 'tool_error'
+            : (isObj && payload.timedOut
+                ? 'timed_out'
+                : (isObj && payload.commandFailed
+                    ? (payload.exitCode != null ? `exit_${payload.exitCode}` : 'command_failed')
+                    : null)))
+      const latencyMs = (isObj && typeof payload.latencyMs === 'number')
+        ? payload.latencyMs
+        : null
+      if (this.toolHistory.length >= 30) this.toolHistory.shift()
+      this.toolHistory.push({
+        seq: this.seq + 1,
+        name: effectiveName,
+        target: this._extractToolTarget(effectiveArgs),
+        status: histErr ? 'error' : 'ok',
+        latencyMs,
+        error: histErr,
+      })
     }
 
     let content = ''
@@ -224,6 +326,7 @@ class SubagentLiveBuffer {
     const filtered = fromSeq > 0
       ? this.events.filter((e) => e.seq > fromSeq)
       : (tailCount <= 0 ? [] : this.events.slice(-tailCount))
+    const activeTools = Array.from(this.activeTools.values())
 
     return {
       latestSeq: this.seq,
@@ -234,7 +337,11 @@ class SubagentLiveBuffer {
       ttftMs: this.ttftMs,
       estimatedTokens: this.estimatedTokens,
       completedTurnCount: this.completedTurnCount,
-      currentTool: this.currentTool,
+      toolCallsCompleted: this.toolCallsCompleted,
+      currentTool: activeTools.length > 0 ? activeTools[activeTools.length - 1] : null,
+      activeTools,
+      touchedFiles: Array.from(this.touchedFiles),
+      toolHistory: this.toolHistory.slice(-20),
       recentThinkingTail: this.accumulatedThinking.slice(-1500),
       recentTextTail: this.accumulatedText.slice(-1500),
       thinkingTail: this.accumulatedThinking.slice(-1500),
@@ -249,6 +356,102 @@ class SubagentLiveBuffer {
 // In-memory active subagents registry
 const activeSubagents = new Map()
 
+const MAX_SUBAGENT_DEPTH = 2
+const MAX_ACTIVE_PER_ROOT = 8
+const SPAWN_TOOL_NAMES = new Set([
+  'spawn_subagent',
+  'dispatch_subagent',
+  'delegate_task',
+  'run_agent',
+  'run_workflow',
+  'run_arena',
+])
+const AGENT_MODE_RANK = {
+  plan: 0,
+  explore: 0,
+  read_only: 0,
+  readonly: 0,
+  review: 0,
+  off: 0,
+  ask: 1,
+  act: 2,
+  auto_confirm: 2,
+  auto: 3,
+  auto_review: 3,
+  tdd: 3,
+  yolo: 4,
+}
+
+function _narrowAgentMode(parentMode, requestedMode) {
+  if (!parentMode) return requestedMode || 'auto'
+  const pKey = String(parentMode).toLowerCase().trim()
+  const rKey = String(requestedMode || pKey).toLowerCase().trim()
+  const pRank = Object.prototype.hasOwnProperty.call(AGENT_MODE_RANK, pKey) ? AGENT_MODE_RANK[pKey] : 1
+  const rRank = Object.prototype.hasOwnProperty.call(AGENT_MODE_RANK, rKey) ? AGENT_MODE_RANK[rKey] : pRank
+  return rRank > pRank ? pKey : rKey
+}
+
+function _isAncestorOf(record, candidateSessionId) {
+  let curParentSubId = record?.parentSubagentId || null
+  const seen = new Set()
+  while (curParentSubId && !seen.has(curParentSubId)) {
+    seen.add(curParentSubId)
+    const parentRec = activeSubagents.get(curParentSubId)
+    if (!parentRec) break
+    if (parentRec.parentSessionId != null && Number(parentRec.parentSessionId) === Number(candidateSessionId)) return true
+    if (parentRec.childSessionId != null && Number(parentRec.childSessionId) === Number(candidateSessionId)) return true
+    curParentSubId = parentRec.parentSubagentId || null
+  }
+  return false
+}
+
+/**
+ * Checks whether a caller session may inspect or control a subagent record.
+ * Leaving `callerSessionId` strictly `undefined` preserves internal/direct unit callers.
+ */
+function canAccessSubagent(record, callerSessionId) {
+  if (callerSessionId === undefined) return true
+  if (callerSessionId === null || callerSessionId === '' || !record) return false
+  const callerNum = Number(callerSessionId)
+  if (!Number.isFinite(callerNum)) {
+    return String(record.rootSessionId ?? '') === String(callerSessionId) ||
+      String(record.parentSessionId ?? '') === String(callerSessionId)
+  }
+  if (record.rootSessionId != null && Number(record.rootSessionId) === callerNum) return true
+  if (record.parentSessionId != null && Number(record.parentSessionId) === callerNum) return true
+  return _isAncestorOf(record, callerNum)
+}
+
+function _countActiveForRoot(rootSessionId) {
+  let count = 0
+  for (const rec of activeSubagents.values()) {
+    if (!rec) continue
+    if (rec.status === 'completed' || rec.status === 'failed' || rec.status === 'cancelled') continue
+    if (rootSessionId == null) {
+      if (rec.rootSessionId == null) count += 1
+    } else if (rec.rootSessionId != null && String(rec.rootSessionId) === String(rootSessionId)) {
+      count += 1
+    }
+  }
+  return count
+}
+
+function _cascadeCancelDescendants(record) {
+  const kids = Array.isArray(record?.childSubagentIds) ? [...record.childSubagentIds] : []
+  for (const childId of kids) {
+    const child = activeSubagents.get(childId)
+    if (!child) continue
+    if (child.status !== 'completed' && child.status !== 'failed' && child.status !== 'cancelled') {
+      child._controlGeneration = (child._controlGeneration || 0) + 1
+      child._runGeneration = (child._runGeneration || 0) + 1
+      try { child.abortController.abort('USER_CANCELLED') } catch {}
+      child.status = 'cancelled'
+      child.completedAt = Date.now()
+    }
+    _cascadeCancelDescendants(child)
+  }
+}
+
 /**
  * Formats subagent execution record into a comprehensive report.
  */
@@ -256,6 +459,12 @@ function formatSubagentReport(record, systemNotice = '', snapshotOpts = {}) {
   const snap = record.liveBuffer.snapshot(snapshotOpts)
   return {
     subagentId: record.subagentId,
+    parentSessionId: record.parentSessionId ?? null,
+    parentSubagentId: record.parentSubagentId ?? null,
+    rootSessionId: record.rootSessionId ?? null,
+    depth: record.depth || 1,
+    childrenCount: Array.isArray(record.childSubagentIds) ? record.childSubagentIds.length : 0,
+    childSubagentIds: Array.isArray(record.childSubagentIds) ? [...record.childSubagentIds] : [],
     status: record.status,
     role: record.role,
     providerId: record.providerId,
@@ -266,7 +475,11 @@ function formatSubagentReport(record, systemNotice = '', snapshotOpts = {}) {
     ttftMs: snap.ttftMs,
     estimatedTokens: snap.estimatedTokens,
     completedTurnCount: snap.completedTurnCount,
+    toolCallsCompleted: snap.toolCallsCompleted,
     currentTool: snap.currentTool,
+    activeTools: snap.activeTools,
+    touchedFiles: snap.touchedFiles,
+    toolHistory: snap.toolHistory,
     recentThinkingTail: snap.recentThinkingTail,
     recentTextTail: snap.recentTextTail,
     liveThinkingTail: snap.recentThinkingTail,
@@ -291,11 +504,13 @@ const COMPLETED_RECORD_TTL_MS = 30 * 60 * 1000
 function pruneCompletedSubagents() {
   const now = Date.now()
   const terminal = []
+  const removedIds = new Set()
   for (const [id, rec] of activeSubagents.entries()) {
     if (rec.status === 'completed' || rec.status === 'failed' || rec.status === 'cancelled') {
       const doneAt = rec.completedAt || rec.startedAt || now
       if (now - doneAt > COMPLETED_RECORD_TTL_MS) {
         activeSubagents.delete(id)
+        removedIds.add(id)
       } else {
         terminal.push({ id, doneAt })
       }
@@ -306,6 +521,14 @@ function pruneCompletedSubagents() {
     const excess = terminal.length - MAX_COMPLETED_RECORDS
     for (let i = 0; i < excess; i++) {
       activeSubagents.delete(terminal[i].id)
+      removedIds.add(terminal[i].id)
+    }
+  }
+  if (removedIds.size > 0) {
+    for (const rec of activeSubagents.values()) {
+      if (rec && Array.isArray(rec.childSubagentIds) && rec.childSubagentIds.length > 0) {
+        rec.childSubagentIds = rec.childSubagentIds.filter((cid) => !removedIds.has(cid))
+      }
     }
   }
 }
@@ -327,6 +550,8 @@ function pruneCompletedSubagents() {
 async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   const {
     parentSessionId,
+    parentSubagentId: explicitParentSubId = null,
+    parentAgentMode = null,
     taskPrompt = 'delegated task',
     role = 'explore',
     providerId = 'default',
@@ -350,14 +575,56 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   })()
   const notifyRenderer = deps.notifyRenderer || deps.onSubagentEvent
 
+  pruneCompletedSubagents()
+
+  let parentSubRecord = explicitParentSubId ? (activeSubagents.get(explicitParentSubId) || null) : null
+  if (!parentSubRecord && parentSessionId != null) {
+    for (const rec of activeSubagents.values()) {
+      if (rec && rec.childSessionId != null && Number(rec.childSessionId) === Number(parentSessionId)) {
+        parentSubRecord = rec
+        break
+      }
+    }
+  }
+  const depth = parentSubRecord ? (parentSubRecord.depth || 1) + 1 : 1
+  const rootSessionId = parentSubRecord
+    ? (parentSubRecord.rootSessionId ?? parentSubRecord.parentSessionId ?? null)
+    : (parentSessionId ?? null)
+
+  if (depth > MAX_SUBAGENT_DEPTH) {
+    return {
+      subagentId: null,
+      status: 'failed',
+      depth,
+      parentSessionId: parentSessionId ?? null,
+      parentSubagentId: parentSubRecord?.subagentId ?? null,
+      rootSessionId,
+      error: `max_subagent_depth_exceeded (depth=${depth}, max=${MAX_SUBAGENT_DEPTH})`,
+    }
+  }
+
+  if (_countActiveForRoot(rootSessionId) >= MAX_ACTIVE_PER_ROOT) {
+    return {
+      subagentId: null,
+      status: 'failed',
+      depth,
+      parentSessionId: parentSessionId ?? null,
+      parentSubagentId: parentSubRecord?.subagentId ?? null,
+      rootSessionId,
+      error: `max_active_subagents_exceeded (max=${MAX_ACTIVE_PER_ROOT})`,
+    }
+  }
+
   const subagentId = `sub_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`
   const liveBuffer = new SubagentLiveBuffer(300)
 
   // Resolve Provider & Model
   const { provider, model } = resolveProviderAndModel(db, providerId, modelId, opts.provider, opts.model)
 
-  // Resolve effective agentMode, role prompt, and tools
-  const effectiveAgentMode = agentMode || getRoleDefaultMode(role, cwd) || 'auto'
+  // Resolve effective agentMode with monotonic narrowing (child can never exceed parent)
+  const requestedMode = agentMode || getRoleDefaultMode(role, cwd) || 'auto'
+  const effectiveParentMode = parentAgentMode || parentSubRecord?.agentMode || null
+  const effectiveAgentMode = _narrowAgentMode(effectiveParentMode, requestedMode)
   const roleSystemPrompt = buildRolePrompt(role, taskPrompt, cwd) ||
     `${SUBAGENT_SYSTEM_PROMPT}\n\n─── YOUR TASK ───\n${taskPrompt}`
 
@@ -371,6 +638,30 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
       resolvedTools = full.filter((t) => resolvedTools.includes(t?.function?.name))
     } catch {
       resolvedTools = true
+    }
+  }
+
+  // Strip spawn tools once at MAX_SUBAGENT_DEPTH so leaf agents cannot recurse
+  if (depth >= MAX_SUBAGENT_DEPTH) {
+    if (resolvedTools === true) {
+      let full = []
+      try {
+        const mcp = require('../mcp/manager')
+        if (typeof mcp.getMergedToolsPayload === 'function') {
+          full = mcp.getMergedToolsPayload(effectiveAgentMode, { cacheStable: true, db, includeExtendedLedger: true })
+        }
+      } catch {}
+      if (!Array.isArray(full) || full.length === 0) {
+        try {
+          const registry = require('../tools/registry')
+          full = registry.toolsPayload(effectiveAgentMode, { cacheStable: true, db, includeExtendedLedger: true })
+        } catch {
+          full = []
+        }
+      }
+      resolvedTools = Array.isArray(full) ? full.filter((t) => !SPAWN_TOOL_NAMES.has(t?.function?.name)) : []
+    } else if (Array.isArray(resolvedTools)) {
+      resolvedTools = resolvedTools.filter((t) => !SPAWN_TOOL_NAMES.has(t?.function?.name))
     }
   }
 
@@ -395,10 +686,18 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     } catch {}
   }
 
+  const parentSignal = opts.parentSignal || deps.signal
+  const rootSignal = parentSubRecord?._rootSignal || parentSignal || null
+
   const record = {
     subagentId,
     db: db || null,
     parentSessionId: parentSessionId || null,
+    parentSubagentId: parentSubRecord?.subagentId ?? null,
+    rootSessionId,
+    depth,
+    childSubagentIds: [],
+    agentMode: effectiveAgentMode,
     childSessionId,
     taskPrompt,
     role,
@@ -420,13 +719,16 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     findingsLedger: new (require('./findingsLedger').FindingsLedger)({ workspaceRoot: cwd || process.cwd() }),
     startedAt: Date.now(),
     completedAt: null,
+    _rootSignal: rootSignal,
     _runGeneration: 0,
     _controlGeneration: 0,
     _executeLoop: null,
     _restartLoop: null,
   }
 
-  pruneCompletedSubagents()
+  if (parentSubRecord && Array.isArray(parentSubRecord.childSubagentIds)) {
+    parentSubRecord.childSubagentIds.push(subagentId)
+  }
   activeSubagents.set(subagentId, record)
 
   const emitRenderer = (channel, payload) => {
@@ -440,7 +742,6 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     } catch {}
   }
 
-  const parentSignal = opts.parentSignal || deps.signal
   const requestPermission = opts.requestPermission || deps.requestPermission
 
   const startLoop = () => {
@@ -449,17 +750,25 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     record.abortController = currentController
     record.status = 'running'
     record.liveBuffer.lastActivityAt = Date.now()
+    if (record.liveBuffer.activeTools) record.liveBuffer.activeTools.clear()
+    record.liveBuffer.currentTool = null
 
-    let onParentAbort = null
-    if (parentSignal) {
-      if (parentSignal.aborted) {
+    const abortListeners = []
+    const bindAbortSignal = (sig) => {
+      if (!sig || abortListeners.some((x) => x.sig === sig)) return
+      if (sig.aborted) {
         currentController.abort('USER_CANCELLED')
-      } else {
-        onParentAbort = () => {
-          try { currentController.abort('USER_CANCELLED') } catch {}
-        }
-        parentSignal.addEventListener('abort', onParentAbort, { once: true })
+        return
       }
+      const fn = () => {
+        try { currentController.abort('USER_CANCELLED') } catch {}
+      }
+      sig.addEventListener('abort', fn, { once: true })
+      abortListeners.push({ sig, fn })
+    }
+    bindAbortSignal(parentSignal)
+    if (rootSignal && rootSignal !== parentSignal) {
+      bindAbortSignal(rootSignal)
     }
 
     record.completionPromise = (async () => {
@@ -481,6 +790,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
         }
         const result = await runToolLoop({
           sessionId: targetSessionId,
+          subagentId,
           role: record.role,
           providerId: record.providerId,
           modelId: record.modelId,
@@ -531,7 +841,8 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           },
           onToolCall: (entry) => {
             if (record._runGeneration !== runGen) return
-            if (entry && !entry.result && !entry.error) {
+            const isStartPlaceholder = Boolean(entry && entry.result == null && entry.error == null && entry.latencyMs == null)
+            if (isStartPlaceholder) {
               liveBuffer.appendToolEvent('tool_call_start', entry)
             } else {
               liveBuffer.appendToolEvent('tool_result', entry)
@@ -550,20 +861,24 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           },
           onSubagentEvent: (evt) => {
             if (record._runGeneration !== runGen || !evt) return
-            if (evt.type === 'thinking_delta' || evt.type === 'thinking') {
-              liveBuffer.appendStreamDelta('thinking', evt.delta || evt.content || '')
-            } else if (evt.type === 'text_delta' || evt.type === 'text') {
-              liveBuffer.appendStreamDelta('text', evt.delta || evt.content || '')
-            } else if (evt.type === 'tool_call' || evt.type === 'tool_start') {
-              liveBuffer.appendToolEvent('tool_call_start', evt)
-            } else if (evt.type === 'tool_result' || evt.type === 'tool_end') {
-              liveBuffer.appendToolEvent('tool_result', evt)
+            const evtId = evt.subagentId || evt.id
+            if (!evtId || evtId === subagentId) {
+              if (evt.type === 'thinking_delta' || evt.type === 'thinking') {
+                liveBuffer.appendStreamDelta('thinking', evt.delta || evt.content || '')
+              } else if (evt.type === 'text_delta' || evt.type === 'text') {
+                liveBuffer.appendStreamDelta('text', evt.delta || evt.content || '')
+              } else if (evt.type === 'tool_call' || evt.type === 'tool_start') {
+                liveBuffer.appendToolEvent('tool_call_start', evt)
+              } else if (evt.type === 'tool_result' || evt.type === 'tool_end') {
+                liveBuffer.appendToolEvent('tool_result', evt)
+              }
             }
             emitRenderer('agent:subagent-progress', {
-              subagentId,
+              id: evt.id || evt.subagentId || subagentId,
+              subagentId: evt.subagentId || evt.id || subagentId,
               ...evt,
-              parentSessionId: record.parentSessionId ?? null,
-              childSessionId: record.childSessionId ?? null,
+              parentSessionId: evt.parentSessionId ?? record.parentSessionId ?? null,
+              childSessionId: evt.childSessionId ?? record.childSessionId ?? null,
             })
           },
         })
@@ -615,8 +930,8 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
         record.completedAt = Date.now()
         record.error = String(err?.message || err)
       } finally {
-        if (parentSignal && onParentAbort) {
-          try { parentSignal.removeEventListener('abort', onParentAbort) } catch {}
+        for (const { sig, fn } of abortListeners) {
+          try { sig.removeEventListener('abort', fn) } catch {}
         }
       }
     })()
@@ -666,10 +981,12 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
  * @param {number} [opts.tailCount=40]
  * @returns {Array<object>}
  */
-function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 40 } = {}) {
+function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 40, callerSessionId } = {}) {
   let targetIds = []
   if (!subagentIds || subagentIds === '*') {
-    targetIds = Array.from(activeSubagents.keys())
+    targetIds = Array.from(activeSubagents.keys()).filter((id) =>
+      canAccessSubagent(activeSubagents.get(id), callerSessionId)
+    )
   } else if (Array.isArray(subagentIds)) {
     targetIds = subagentIds
   } else if (typeof subagentIds === 'string') {
@@ -678,16 +995,19 @@ function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 40 } = {}) {
 
   return targetIds.map((id) => {
     const record = activeSubagents.get(id)
-    if (!record) {
+    if (!record || !canAccessSubagent(record, callerSessionId)) {
       return {
         subagentId: id,
         status: 'not_found',
-        error: `No subagent found with id ${id}`,
+        error: `No accessible subagent found with id ${id}`,
       }
     }
 
     const idleMs = Date.now() - record.liveBuffer.lastActivityAt
-    if (record.status === 'running' && idleMs >= record.stallTimeoutMs && !record.liveBuffer.currentTool) {
+    const hasActiveTool = record.liveBuffer.activeTools
+      ? record.liveBuffer.activeTools.size > 0
+      : Boolean(record.liveBuffer.currentTool)
+    if (record.status === 'running' && idleMs >= record.stallTimeoutMs && !hasActiveTool) {
       record.status = 'stalled_suspected'
     }
 
@@ -704,6 +1024,7 @@ function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 40 } = {}) {
  * @param {string} [opts.newModelId]
  * @param {string} [opts.steeringMessage]
  * @param {boolean} [opts.preservePartialDraft=true]
+ * @param {number|string|null} [opts.callerSessionId]
  * @returns {Promise<object>}
  */
 async function controlSubagent(opts = {}) {
@@ -714,6 +1035,7 @@ async function controlSubagent(opts = {}) {
     newModelId,
     steeringMessage,
     preservePartialDraft = true,
+    callerSessionId,
   } = opts
 
   if (!subagentId) {
@@ -721,7 +1043,7 @@ async function controlSubagent(opts = {}) {
   }
 
   const record = activeSubagents.get(subagentId)
-  if (!record) {
+  if (!record || !canAccessSubagent(record, callerSessionId)) {
     return { ok: false, error: `Subagent ${subagentId} not found.` }
   }
 
@@ -730,6 +1052,8 @@ async function controlSubagent(opts = {}) {
     record._runGeneration = (record._runGeneration || 0) + 1
     record.abortController.abort('USER_CANCELLED')
     record.status = 'cancelled'
+    record.completedAt = Date.now()
+    _cascadeCancelDescendants(record)
     const report = formatSubagentReport(record, 'Subagent cancelled by parent agent.')
     return {
       ok: true,
@@ -873,14 +1197,55 @@ function listActiveSubagents() {
   return Array.from(activeSubagents.values())
 }
 
+/**
+ * Lists subagents accessible to a given caller session (strictly scoped subtree).
+ * @param {object} [opts]
+ * @param {number|string|null} [opts.callerSessionId]
+ * @param {boolean} [opts.includeCompleted=true]
+ * @returns {Array<object>}
+ */
+function listSubagentsForCaller({ callerSessionId, includeCompleted = true } = {}) {
+  pruneCompletedSubagents()
+  const out = []
+  for (const rec of activeSubagents.values()) {
+    if (!rec || !canAccessSubagent(rec, callerSessionId)) continue
+    if (!includeCompleted && (rec.status === 'completed' || rec.status === 'failed' || rec.status === 'cancelled')) continue
+    out.push(formatSubagentReport(rec, '', { tailCount: 5 }))
+  }
+  out.sort((a, b) => (a.depth || 1) - (b.depth || 1) || (b.elapsedMs || 0) - (a.elapsedMs || 0))
+  return out
+}
+
+/**
+ * Returns true if the calling subagent (by subagentId or childSessionId) is already at MAX_SUBAGENT_DEPTH.
+ */
+function isAtMaxSubagentDepth(subagentId, sessionId) {
+  let rec = subagentId ? (activeSubagents.get(subagentId) || null) : null
+  if (!rec && sessionId != null) {
+    for (const candidate of activeSubagents.values()) {
+      if (candidate && candidate.childSessionId != null && Number(candidate.childSessionId) === Number(sessionId)) {
+        rec = candidate
+        break
+      }
+    }
+  }
+  return Boolean(rec && (rec.depth || 1) >= MAX_SUBAGENT_DEPTH)
+}
+
 module.exports = {
   SubagentLiveBuffer,
   activeSubagents,
   listActiveSubagents,
+  listSubagentsForCaller,
+  canAccessSubagent,
+  isAtMaxSubagentDepth,
+  pruneCompletedSubagents,
   formatSubagentReport,
   spawnSupervisedSubagent,
   peekSubagentStream,
   controlSubagent,
   resolveProviderAndModel,
   resolveSubagentTools,
+  MAX_SUBAGENT_DEPTH,
+  MAX_ACTIVE_PER_ROOT,
 }

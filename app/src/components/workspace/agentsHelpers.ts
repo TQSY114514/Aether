@@ -58,7 +58,7 @@ export interface SubagentTranscriptResponse {
 }
 
 export interface SubagentInterveneParams {
-  subagentId: string; action: 'steer' | 'hot_swap_model' | 'cancel'
+  subagentId: string; action: 'steer' | 'hot_swap_model' | 'cancel'; parentSessionId?: number | string | null
   message?: string; steeringMessage?: string; providerId?: string | number; modelId?: string | number
   reason?: string; preservePartialDraft?: boolean
 }
@@ -69,10 +69,10 @@ export interface SubagentInterveneResult {
 
 export interface SubagentIpcApi {
   list: (opts?: { parentSessionId?: number | string | null; includeCompleted?: boolean }) => Promise<Array<Record<string, any>>>
-  peek: (opts?: { subagentIds?: string | string[]; fromSeq?: number; tailCount?: number }) => Promise<{
+  peek: (opts?: { parentSessionId?: number | string | null; subagentIds?: string | string[]; fromSeq?: number; tailCount?: number }) => Promise<{
     ok: boolean; reports?: Array<Partial<SubagentRecord> & { subagentId?: string; elapsedMs?: number }>; error?: string
   }>
-  transcript: (opts: { subagentId?: string; childSessionId?: number | string }) => Promise<SubagentTranscriptResponse>
+  transcript: (opts: { parentSessionId?: number | string | null; subagentId?: string; childSessionId?: number | string }) => Promise<SubagentTranscriptResponse>
   intervene: (params: SubagentInterveneParams) => Promise<SubagentInterveneResult>
   onStream?: (cb: (payload: SubagentStreamDelta) => void) => () => void
   onTool?: (cb: (payload: SubagentToolDelta) => void) => () => void

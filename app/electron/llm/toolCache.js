@@ -1,14 +1,18 @@
+'use strict'
+
 // ───────────────────────────────────────────────────────────────────────────
-// Tool-result cache — idempotent tool calls return cached results within
-// the same tool-loop turn, avoiding redundant LLM context bloat.
+// Tool-result cache — idempotent read-only tool calls return cached results
+// within a single tool-loop run, avoiding redundant I/O and LLM context bloat.
 //
-// Inspired by OpenClaw's caching layer: read-only tools (read_file, list_dir,
-// grep_search, git_status, git_log, web_fetch) are deterministic — same args
-// → same result. Caching them saves tokens and latency.
-//
-// Cache key: toolName + stable-serialized args (sorted keys, truncated values).
-// TTL: per-turn (cleared at the start of each runToolLoop invocation).
+// Security & concurrency invariant:
+//   - Use `createToolCache()` per `runToolLoop` invocation so concurrent
+//     sessions and subagents NEVER share, leak, or wipe each other's cache.
+//   - Hash full canonical args (SHA-256) scoped by workspace `cwd` so long
+//     paths/URLs sharing a prefix or identical relative paths in different
+//     repositories can never collide.
 // ───────────────────────────────────────────────────────────────────────────
+
+const crypto = require('crypto')
 
 const CACHEABLE_TOOLS = new Set([
   'read_file', 'list_dir', 'glob_find', 'glob_files', 'grep_search',
@@ -17,70 +21,81 @@ const CACHEABLE_TOOLS = new Set([
 ])
 
 const MAX_CACHE_ENTRIES = 50
-const MAX_ARG_VALUE_CHARS = 200 // truncate long args for cache key stability
 
-// Per-turn cache instance. Cleared between turns.
-let cache = new Map()
-let hits = 0
-let misses = 0
-
-function clear() {
-  cache.clear()
-  hits = 0
-  misses = 0
+function canonicalSerialize(value) {
+  if (value === null || value === undefined) return String(value)
+  if (typeof value !== 'object') return JSON.stringify(value)
+  if (Array.isArray(value)) return `[${value.map(canonicalSerialize).join(',')}]`
+  const keys = Object.keys(value).sort()
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${canonicalSerialize(value[k])}`).join(',')}}`
 }
 
-function isEnabled() {
-  return cache.size >= 0 // always enabled; individual tools opt in via CACHEABLE_TOOLS
-}
-
-// Build a stable cache key from tool name + args.
-function cacheKey(toolName, args) {
+function cacheKey(toolName, args, scope = '') {
   if (!CACHEABLE_TOOLS.has(toolName)) return null
-  if (!args || typeof args !== 'object') return toolName + ':' + JSON.stringify(args ?? '')
-  // Sort keys for stability, truncate long values.
-  const parts = []
-  for (const k of Object.keys(args).sort()) {
-    const v = args[k]
-    const s = typeof v === 'string' ? v.slice(0, MAX_ARG_VALUE_CHARS) : JSON.stringify(v)
-    parts.push(k + '=' + s)
-  }
-  return toolName + ':' + parts.join('&')
+  const scopeStr = scope ? String(scope) : ''
+  const rawArgs = canonicalSerialize(args)
+  const digest = crypto.createHash('sha256').update(scopeStr).update('\0').update(toolName).update('\0').update(rawArgs).digest('hex')
+  return `${toolName}:${digest}`
 }
 
-// Try to get a cached result. Returns { hit, result } or { hit: false }.
-function get(toolName, args) {
-  const key = cacheKey(toolName, args)
-  if (!key) return { hit: false }
-  const entry = cache.get(key)
-  if (entry) {
-    hits++
-    return { hit: true, result: entry.result }
+function createToolCache(maxEntries = MAX_CACHE_ENTRIES) {
+  const entries = new Map()
+  let hits = 0
+  let misses = 0
+
+  function clear() {
+    entries.clear()
+    hits = 0
+    misses = 0
   }
-  misses++
-  return { hit: false }
+
+  function isEnabled() {
+    return true
+  }
+
+  function get(toolName, args, scope = '') {
+    const key = cacheKey(toolName, args, scope)
+    if (!key) return { hit: false }
+    const entry = entries.get(key)
+    if (entry) {
+      hits++
+      return { hit: true, result: entry.result }
+    }
+    misses++
+    return { hit: false }
+  }
+
+  function set(toolName, args, result, scope = '') {
+    const key = cacheKey(toolName, args, scope)
+    if (!key) return
+    if (entries.size >= maxEntries && !entries.has(key)) {
+      const firstKey = entries.keys().next().value
+      if (firstKey !== undefined) entries.delete(firstKey)
+    }
+    entries.set(key, { result, ts: Date.now() })
+  }
+
+  function stats() {
+    return {
+      entries: entries.size,
+      hits,
+      misses,
+      hitRate: hits + misses > 0 ? `${((hits / (hits + misses)) * 100).toFixed(1)}%` : '0%',
+    }
+  }
+
+  return { clear, get, set, isEnabled, stats, CACHEABLE_TOOLS }
 }
 
-// Store a result in cache.
-function set(toolName, args, result) {
-  const key = cacheKey(toolName, args)
-  if (!key) return
-  if (cache.size >= MAX_CACHE_ENTRIES) {
-    // Evict oldest entry (first inserted).
-    const firstKey = cache.keys().next().value
-    cache.delete(firstKey)
-  }
-  cache.set(key, { result, ts: Date.now() })
-}
+// Legacy module-level default cache (kept for backwards compat with direct callers/tests)
+const defaultCache = createToolCache()
 
-// Stats for debugging / UI.
-function stats() {
-  return {
-    entries: cache.size,
-    hits,
-    misses,
-    hitRate: hits + misses > 0 ? (hits / (hits + misses) * 100).toFixed(1) + '%' : '0%',
-  }
+module.exports = {
+  createToolCache,
+  clear: defaultCache.clear,
+  get: defaultCache.get,
+  set: defaultCache.set,
+  isEnabled: defaultCache.isEnabled,
+  stats: defaultCache.stats,
+  CACHEABLE_TOOLS,
 }
-
-module.exports = { clear, get, set, isEnabled, stats, CACHEABLE_TOOLS }

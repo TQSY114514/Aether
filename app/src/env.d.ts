@@ -685,9 +685,9 @@ interface Window {
     }
     subagent: {
       list: (opts?: { parentSessionId?: number | string; includeCompleted?: boolean }) => Promise<SubagentSummary[]>
-      peek: (opts?: { subagentIds?: string | string[]; fromSeq?: number; tailCount?: number }) => Promise<{ ok: boolean; reports?: any[]; error?: string }>
-      transcript: (opts?: { subagentId?: string; childSessionId?: number | string }) => Promise<SubagentTranscriptResult>
-      intervene: (opts: { subagentId: string; action: 'steer' | 'hot_swap_model' | 'cancel'; message?: string; steeringMessage?: string; providerId?: number | string; modelId?: number | string; newProviderId?: number | string; newModelId?: number | string; reason?: string; preservePartialDraft?: boolean }) => Promise<{ ok: boolean; report?: any; error?: string }>
+      peek: (opts?: { parentSessionId?: number | string | null; subagentIds?: string | string[]; fromSeq?: number; tailCount?: number }) => Promise<{ ok: boolean; reports?: any[]; error?: string }>
+      transcript: (opts?: { parentSessionId?: number | string | null; subagentId?: string; childSessionId?: number | string }) => Promise<SubagentTranscriptResult>
+      intervene: (opts: { parentSessionId?: number | string | null; subagentId: string; action: 'steer' | 'hot_swap_model' | 'cancel'; message?: string; steeringMessage?: string; providerId?: number | string; modelId?: number | string; newProviderId?: number | string; newModelId?: number | string; reason?: string; preservePartialDraft?: boolean }) => Promise<{ ok: boolean; report?: any; error?: string }>
       onStream: (cb: (payload: { subagentId: string; parentSessionId?: number | null; childSessionId?: number | null; type: 'thinking' | 'text' | string; delta: string }) => void) => () => void
       onTool: (cb: (payload: { subagentId: string; parentSessionId?: number | null; childSessionId?: number | null; tool: any }) => void) => () => void
       onProgress: (cb: (payload: { subagentId: string; parentSessionId?: number | null; childSessionId?: number | null; [key: string]: any }) => void) => () => void
