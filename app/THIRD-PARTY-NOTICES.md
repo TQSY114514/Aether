@@ -21,7 +21,7 @@ Aether 自身的许可见 [`LICENSE`](./LICENSE)，版权归属声明见 [`NOTIC
 | `@codemirror/streamparser` | 6.0.0 | MIT |
 | `@codemirror/view` | 6.44.2 | MIT |
 | `@electron/asar` | 4.3.4 | MIT |
-| `@isaacs/nonrecursive-glob-match` | 1.1.0 | BlueOak-1.0.0 |
+| `@isaacs/nonrecursive-glob-match` | 1.1.14 | BlueOak-1.0.0 |
 | `@lezer/common` | 1.5.7 | MIT |
 | `@lezer/highlight` | 1.2.5 | MIT |
 | `@lezer/lr` | 1.4.13 | MIT |
@@ -30,28 +30,28 @@ Aether 自身的许可见 [`LICENSE`](./LICENSE)，版权归属声明见 [`NOTIC
 | `@tanstack/virtual-core` | 3.19.13 | MIT |
 | `@types/trusted-types` | 2.0.7 | MIT |
 | `argparse` | 2.0.1 | Python-2.0 |
-| `balanced-match` | 1.0.2 | MIT |
+| `balanced-match` | 4.0.4 | MIT |
 | `base64-js` | 1.5.1 | MIT |
 | `better-sqlite3` | 13.2.0 | MIT |
-| `brace-expansion` | 2.1.7 | MIT |
+| `brace-expansion` | 5.1.6 | MIT |
 | `builder-util-runtime` | 9.7.0 | MIT |
 | `crelt` | 1.0.7 | MIT |
 | `debug` | 4.4.3 | MIT |
 | `dompurify` | 3.5.0 | (MPL-2.0 OR Apache-2.0) |
 | `electron-updater` | 6.8.11 | MIT |
 | `fs-extra` | 10.1.0 | MIT |
-| `glob` | 14.0.6 | BlueOak-1.0.0 |
+| `glob` | 15.0.20 | BlueOak-1.0.0 |
 | `graceful-fs` | 4.2.11 | ISC |
 | `highlight.js` | 11.12.0 | BSD-3-Clause |
 | `js-tiktoken` | 1.0.21 | MIT |
-| `js-yaml` | 4.3.2 | MIT |
+| `js-yaml` | 4.3.3 | MIT |
 | `jsonfile` | 6.2.1 | MIT |
 | `lazy-val` | 1.0.5 | MIT |
 | `lodash.escaperegexp` | 4.1.2 | MIT |
 | `lodash.isequal` | 4.5.0 | MIT |
 | `lru-cache` | 11.5.3 | BlueOak-1.0.0 |
 | `lucide-react` | 1.81.0 | ISC |
-| `minimatch` | 11.0.8 | BlueOak-1.0.0 |
+| `minimatch` | 11.0.31 | BlueOak-1.0.0 |
 | `minipass` | 7.1.3 | BlueOak-1.0.0 |
 | `ms` | 2.1.3 | MIT |
 | `node-addon-api` | 8.9.0 | MIT |
@@ -104,17 +104,17 @@ SOFTWARE.
 - `@tanstack/react-virtual@3.14.28` — Copyright (c) 2021-present Tanner Linsley
 - `@tanstack/virtual-core@3.19.13` — Copyright (c) 2021-present Tanner Linsley
 - `@types/trusted-types@2.0.7` — Copyright (c) Microsoft Corporation.
-- `balanced-match@1.0.2` — Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
+- `balanced-match@4.0.4` — Copyright (c) 2013 Julian Gruber &lt;julian@juliangruber.com&gt;
 - `base64-js@1.5.1` — Copyright (c) 2014 Jameson Little
 - `better-sqlite3@13.2.0` — Copyright (c) 2017 Joshua Wise
-- `brace-expansion@2.1.7` — Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
+- `brace-expansion@5.1.6` — Copyright (c) 2013 Julian Gruber <julian@juliangruber.com>
 - `builder-util-runtime@9.7.0` — Copyright (c) 2015 Loopline Systems
 - `crelt@1.0.7` — Copyright (C) 2020 by Marijn Haverbeke <marijn@haverbeke.berlin>
 - `debug@4.4.3` — Copyright (c) 2014-2017 TJ Holowaychuk <tj@vision-media.ca>
 - `electron-updater@6.8.11` — Copyright (c) 2015 Loopline Systems
 - `fs-extra@10.1.0` — Copyright (c) 2011-2017 JP Richardson
 - `js-tiktoken@1.0.21` — 包内未附带独立版权行（许可声明见其 `package.json`）
-- `js-yaml@4.3.2` — Copyright (C) 2011-2015 by Vitaly Puzrin
+- `js-yaml@4.3.3` — Copyright (C) 2011-2015 by Vitaly Puzrin
 - `jsonfile@6.2.1` — Copyright (c) 2012-2015, JP Richardson <jprichardson@gmail.com>
 - `lazy-val@1.0.5` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `lodash.escaperegexp@4.1.2` — Copyright jQuery Foundation and other contributors <https://jquery.org/>
@@ -380,9 +380,9 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## BlueOak-1.0.0
 
-适用组件：`@isaacs/nonrecursive-glob-match@1.1.0`, `lru-cache@11.5.3`, `minipass@7.1.3`, `path-scurry@3.0.0`, `sax@1.6.0`
+适用组件：`@isaacs/nonrecursive-glob-match@1.1.14`, `lru-cache@11.5.3`, `minipass@7.1.3`, `path-scurry@3.0.0`, `sax@1.6.0`
 
-（本组正文，来自 `@isaacs/nonrecursive-glob-match@1.1.0`）
+（本组正文，来自 `@isaacs/nonrecursive-glob-match@1.1.14`）
 ```
 # Blue Oak Model License
 
@@ -441,15 +441,15 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-- `@isaacs/nonrecursive-glob-match@1.1.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `@isaacs/nonrecursive-glob-match@1.1.14` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `lru-cache@11.5.3` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `minipass@7.1.3` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `path-scurry@3.0.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
 - `sax@1.6.0` — 包内未附带独立版权行（许可声明见其 `package.json`）
 
-适用组件：`glob@14.0.6`
+适用组件：`glob@15.0.20`
 
-（本组正文，来自 `glob@14.0.6`）
+（本组正文，来自 `glob@15.0.20`）
 ```
 All packages under `src/` are licensed according to the terms in
 their respective `LICENSE` or `LICENSE.md` files.
@@ -516,11 +516,11 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim.***
 ```
 
-- `glob@14.0.6` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `glob@15.0.20` — 包内未附带独立版权行（许可声明见其 `package.json`）
 
-适用组件：`minimatch@11.0.8`
+适用组件：`minimatch@11.0.31`
 
-（本组正文，来自 `minimatch@11.0.8`）
+（本组正文，来自 `minimatch@11.0.31`）
 ```
 # Blue Oak Model License
 
@@ -579,7 +579,7 @@ will be liable to anyone for any damages related to this
 software or this license, under any kind of legal claim._**
 ```
 
-- `minimatch@11.0.8` — 包内未附带独立版权行（许可声明见其 `package.json`）
+- `minimatch@11.0.31` — 包内未附带独立版权行（许可声明见其 `package.json`）
 
 ## ISC
 
