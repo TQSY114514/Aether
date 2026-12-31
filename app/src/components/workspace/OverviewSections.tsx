@@ -5,7 +5,7 @@
 // to keep both modules compact and under the component line-count ratchet.
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useEffect } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   AlertCircle, AlertTriangle, Ban, CheckCircle2, ChevronRight, Code2, Copy,
@@ -288,12 +288,56 @@ export function OverviewNeedsYouInbox({
 
 export interface ExternalSessionSummary {
   id: string
+  token: string
   source: 'claude-code' | 'codex'
   title: string
   cwd: string | null
   updatedAt: number
   sizeBytes: number
-  path: string
+}
+
+export function useExternalSessions(railOpen: boolean, activeTab?: WorkspaceTab) {
+  const [extSessions, setExtSessions] = useState<ExternalSessionSummary[]>([])
+  const [extExpanded, setExtExpanded] = useState(false)
+  const [extPreview, setExtPreview] = useState<ExternalSessionSummary | null>(null)
+  const [extMessages, setExtMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string; timestamp: string | null }>>([])
+  const [extLoading, setExtLoading] = useState(false)
+  const [extError, setExtError] = useState<string | null>(null)
+  const readSeqRef = useRef(0)
+
+  useEffect(() => {
+    if (!railOpen || (activeTab && activeTab !== 'overview')) {
+      readSeqRef.current += 1
+      setExtPreview(null)
+    }
+  }, [railOpen, activeTab])
+
+  const loadExternalSessions = useCallback((isStale: () => boolean) => {
+    if (typeof window.electronAPI?.externalSessions?.list !== 'function') return
+    window.electronAPI.externalSessions.list({ limit: 8 })
+      .then((rows) => { if (!isStale() && Array.isArray(rows)) setExtSessions(rows) })
+      .catch(() => {})
+  }, [])
+
+  const openExternalSession = useCallback((ext: ExternalSessionSummary) => {
+    const seq = ++readSeqRef.current
+    const fallbackErr = tr('workspace.overview.external_read_error', 'Failed to read session', '读取会话失败')
+    setExtPreview(ext); setExtMessages([]); setExtError(null); setExtLoading(true)
+    window.electronAPI?.externalSessions?.read?.({ token: ext.token, tailCount: 30 })
+      .then((res) => {
+        if (readSeqRef.current !== seq) return
+        if (res?.ok) { setExtError(null); setExtMessages(res.messages || []) }
+        else setExtError(res?.error || fallbackErr)
+      })
+      .catch((err) => { if (readSeqRef.current === seq) setExtError(err instanceof Error ? err.message : fallbackErr) })
+      .finally(() => { if (readSeqRef.current === seq) setExtLoading(false) })
+  }, [])
+
+  return {
+    extSessions, extExpanded, setExtExpanded,
+    extPreview, setExtPreview, extMessages, extLoading, extError,
+    loadExternalSessions, openExternalSession,
+  }
 }
 
 export function OverviewExternalSessionsSection({
@@ -307,6 +351,14 @@ export function OverviewExternalSessionsSection({
   onToggle: () => void
   onOpen: (session: ExternalSessionSummary) => void
 }) {
+  const firstRevealedRef = useRef<HTMLButtonElement | null>(null)
+  const pendingFocusRef = useRef(false)
+  useEffect(() => {
+    if (expanded && pendingFocusRef.current) {
+      pendingFocusRef.current = false
+      firstRevealedRef.current?.focus()
+    }
+  }, [expanded])
   if (sessions.length === 0) return null
   const visible = expanded ? sessions : sessions.slice(0, 3)
   return (
@@ -319,13 +371,14 @@ export function OverviewExternalSessionsSection({
         </span>
       </div>
       <div className="space-y-0.5">
-        {visible.map((ext) => (
+        {visible.map((ext, idx) => (
           <button
             key={ext.id}
+            ref={idx === 3 ? firstRevealedRef : undefined}
             type="button"
             onClick={() => onOpen(ext)}
             className={LIST_ROW_BTN}
-            title={ext.cwd || ext.path}
+            title={ext.cwd || ext.title}
           >
             <span className="px-1 py-0.2 rounded-[4px] border border-[var(--border)] bg-[var(--bg-primary)] font-mono text-[9.5px] text-[var(--text-muted)] shrink-0">
               {ext.source === 'claude-code' ? 'CC' : 'CX'}
@@ -336,8 +389,12 @@ export function OverviewExternalSessionsSection({
         {sessions.length > 3 && (
           <button
             type="button"
-            onClick={onToggle}
-            className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] motion-reduce:scale-100 motion-reduce:transform-none cursor-pointer ${FOCUS_RING}`}
+            aria-expanded={expanded}
+            onClick={() => {
+              if (!expanded) pendingFocusRef.current = true
+              onToggle()
+            }}
+            className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
           >
             {expanded
               ? tr('sidebar.show_less', 'Show less', '收起')
@@ -362,10 +419,40 @@ export function ExternalSessionPreviewModal({
   error: string | null
   onClose: () => void
 }) {
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null)
+
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    closeBtnRef.current?.focus()
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onClose()
+        return
+      }
+      if (e.key === 'Tab' && dialogRef.current) {
+        const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        ))
+        if (focusables.length === 0) { e.preventDefault(); return }
+        const first = focusables[0]
+        const last = focusables[focusables.length - 1]
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      prev?.focus?.()
+    }
   }, [onClose])
   if (typeof document === 'undefined') return null
   return createPortal(
@@ -373,10 +460,11 @@ export function ExternalSessionPreviewModal({
       role="dialog"
       aria-modal="true"
       aria-label={session.title}
-      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/45"
+      className="fixed inset-0 z-[90] flex items-center justify-center p-4 bg-black/45"
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-[12px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))] overflow-hidden"
         style={{ boxShadow: 'var(--shadow-lg)' }}
         onClick={(e) => e.stopPropagation()}
@@ -389,10 +477,11 @@ export function ExternalSessionPreviewModal({
             <h3 className="text-[13px] font-semibold truncate text-[var(--text-primary)]">{session.title}</h3>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             onClick={onClose}
             aria-label={t('common.close')}
-            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] cursor-pointer ${FOCUS_RING}`}
+            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
           >
             <X size={14} />
           </button>
@@ -414,7 +503,9 @@ export function ExternalSessionPreviewModal({
                 className="p-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-primary)] space-y-1"
               >
                 <div className="text-[10px] font-mono uppercase text-[var(--text-muted)]">
-                  {m.role}
+                  {m.role === 'user'
+                    ? tr('workspace.overview.external_role_user', 'User', '用户')
+                    : tr('workspace.overview.external_role_assistant', 'Assistant', '助手')}
                 </div>
                 <pre className="text-[12px] whitespace-pre-wrap break-words font-sans text-[var(--text-primary)] leading-relaxed">{m.text}</pre>
               </div>

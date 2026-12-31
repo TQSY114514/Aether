@@ -448,6 +448,7 @@ export default function ChatPage() {
               totalAdded={effectiveReview.totalAdded}
               totalRemoved={effectiveReview.totalRemoved}
               activeTab={rail.activeTab}
+              railOpen={rail.open}
               wideMode={rail.wideMode}
               onSelectTab={openRailTab}
               onOpenAgents={() => { setSelectedSubagentId(null); setAgentsSection('subagents'); setAgentsSectionNonce((n) => n + 1); openRailTab('agents') }}

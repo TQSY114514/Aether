@@ -4,18 +4,52 @@
 //   - Claude Code: ~/.claude/projects/**/*.jsonl
 //   - Codex:       ~/.codex/sessions/**/*.jsonl
 // Strictly read-only, symlink-contained under the discovered root directories,
-// and byte-bounded so giant multi-MB session transcripts never stall the main thread.
+// async/entry-bounded so large history trees never stall the main thread, and
+// token-mapped at the IPC boundary so absolute home-dir paths are never exposed
+// to the renderer.
 
+const crypto = require('crypto')
 const fs = require('fs')
 const os = require('os')
 const path = require('path')
 
 const MAX_SCAN_DEPTH = 5
 const MAX_CANDIDATE_FILES = 200
+const MAX_VISITED_ENTRIES = 2000
+const MAX_TOKEN_CACHE = 512
 const HEAD_READ_BYTES = 16 * 1024
 const TAIL_READ_BYTES = 64 * 1024
 const MAX_TITLE_CHARS = 120
 const MAX_PREVIEW_TEXT = 1000
+const MAX_TOKEN_LENGTH = 128
+
+// Generated context wrappers emitted by Codex as role="user" response_items
+const CODEX_GENERATED_PREFIX_RE = /^(?:<environment_context>|<user_instructions>|<permissions instructions>|<collaboration_mode>|<turn_aborted>|# AGENTS\.md instructions)/i
+
+/** @type {Map<string, { source: string, realPath: string, homeDir?: string }>} */
+const _tokenToEntry = new Map()
+/** @type {Map<string, string>} */
+const _keyToToken = new Map()
+
+function _issueToken(source, realPath, homeDir) {
+  const key = `${source}:${realPath}`
+  const existing = _keyToToken.get(key)
+  if (existing && _tokenToEntry.has(existing)) {
+    return existing
+  }
+  if (_tokenToEntry.size >= MAX_TOKEN_CACHE) {
+    const oldest = _tokenToEntry.keys().next().value
+    if (oldest) {
+      const oldEntry = _tokenToEntry.get(oldest)
+      _tokenToEntry.delete(oldest)
+      if (oldEntry) _keyToToken.delete(`${oldEntry.source}:${oldEntry.realPath}`)
+    }
+  }
+  const token = crypto.randomBytes(12).toString('hex')
+  _tokenToEntry.set(token, { source, realPath, homeDir })
+  _keyToToken.set(key, token)
+  return token
+}
 
 function _isWithinRealDir(rootReal, targetReal) {
   const norm = (s) => (process.platform === 'win32' ? s.toLowerCase() : s)
@@ -32,31 +66,34 @@ function _getSourceRoots(homeDir) {
   ]
 }
 
-function _walkJsonl(rootReal, currentDir, depth, out) {
-  if (depth > MAX_SCAN_DEPTH || out.length >= MAX_CANDIDATE_FILES) return
+async function _walkJsonlAsync(rootReal, currentDir, depth, out, state) {
+  if (depth > MAX_SCAN_DEPTH || out.length >= MAX_CANDIDATE_FILES || state.visited >= MAX_VISITED_ENTRIES) return
   let entries
   try {
-    entries = fs.readdirSync(currentDir, { withFileTypes: true })
+    entries = await fs.promises.readdir(currentDir, { withFileTypes: true })
   } catch {
     return
   }
+  // Visit newest-named date directories/files first (e.g. Codex YYYY/MM/DD)
+  entries.sort((a, b) => b.name.localeCompare(a.name))
   for (const ent of entries) {
-    if (out.length >= MAX_CANDIDATE_FILES) break
+    if (out.length >= MAX_CANDIDATE_FILES || state.visited >= MAX_VISITED_ENTRIES) break
+    state.visited += 1
     const full = path.join(currentDir, ent.name)
     let lst
     try {
-      lst = fs.lstatSync(full)
+      lst = await fs.promises.lstat(full)
     } catch {
       continue
     }
     // Never follow symlinks outside or into loops
     if (lst.isSymbolicLink()) continue
     if (lst.isDirectory()) {
-      _walkJsonl(rootReal, full, depth + 1, out)
+      await _walkJsonlAsync(rootReal, full, depth + 1, out, state)
     } else if (lst.isFile() && ent.name.endsWith('.jsonl')) {
       let realPath
       try {
-        realPath = fs.realpathSync(full)
+        realPath = await fs.promises.realpath(full)
       } catch {
         continue
       }
@@ -67,11 +104,13 @@ function _walkJsonl(rootReal, currentDir, depth, out) {
 }
 
 function _readSlice(filePath, start, length) {
+  const safeStart = Math.max(0, start)
+  const safeLen = Math.max(0, length)
   const fd = fs.openSync(filePath, 'r')
   try {
-    const buf = Buffer.alloc(Math.max(0, length))
-    const bytesRead = fs.readSync(fd, buf, 0, length, Math.max(0, start))
-    return buf.subarray(0, bytesRead).toString('utf8')
+    const buf = Buffer.alloc(safeLen)
+    const bytesRead = fs.readSync(fd, buf, 0, safeLen, safeStart)
+    return buf.subarray(0, bytesRead)
   } finally {
     fs.closeSync(fd)
   }
@@ -88,6 +127,11 @@ function _extractText(content) {
     return parts.join('\n').trim()
   }
   return ''
+}
+
+function _isCodexGeneratedContext(text) {
+  const trimmed = String(text || '').trimStart()
+  return CODEX_GENERATED_PREFIX_RE.test(trimmed)
 }
 
 function _parseJsonlMessage(line) {
@@ -126,6 +170,7 @@ function _parseJsonlMessage(line) {
   if (obj.type === 'response_item' && obj.payload && typeof obj.payload === 'object') {
     const role = obj.payload.role
     const text = _extractText(obj.payload.content)
+    if (role === 'user' && _isCodexGeneratedContext(text)) return null
     if ((role === 'user' || role === 'assistant') && text) {
       return {
         role,
@@ -139,11 +184,11 @@ function _parseJsonlMessage(line) {
   return null
 }
 
-function _summarizeSession(source, entry) {
+function _summarizeSession(source, entry, homeDir) {
   let title = path.basename(entry.path, '.jsonl')
   let cwd = null
   try {
-    const head = _readSlice(entry.path, 0, Math.min(entry.size, HEAD_READ_BYTES))
+    const head = _readSlice(entry.path, 0, Math.min(entry.size, HEAD_READ_BYTES)).toString('utf8')
     const lines = head.split(/\r?\n/)
     for (const line of lines) {
       const parsed = _parseJsonlMessage(line)
@@ -158,52 +203,67 @@ function _summarizeSession(source, entry) {
       }
     }
   } catch {}
+  const token = _issueToken(source, entry.path, homeDir)
   return {
-    id: `${source}:${entry.path}`,
+    id: token,
+    token,
     source,
     title,
     cwd,
     updatedAt: Math.round(entry.mtimeMs),
     sizeBytes: entry.size,
-    path: entry.path,
   }
 }
 
-function listExternalSessions({ homeDir, limit = 16 } = {}) {
+async function listExternalSessions({ homeDir, limit = 16 } = {}) {
   const safeLimit = Math.max(1, Math.min(50, Number(limit) || 16))
   const found = []
   for (const { source, dir } of _getSourceRoots(homeDir)) {
     let rootReal
     try {
-      const lst = fs.lstatSync(dir)
+      const lst = await fs.promises.lstat(dir)
       if (lst.isSymbolicLink() || !lst.isDirectory()) continue
-      rootReal = fs.realpathSync(dir)
+      rootReal = await fs.promises.realpath(dir)
     } catch {
       continue
     }
     const candidates = []
-    _walkJsonl(rootReal, rootReal, 0, candidates)
+    const state = { visited: 0 }
+    await _walkJsonlAsync(rootReal, rootReal, 0, candidates, state)
     candidates.sort((a, b) => b.mtimeMs - a.mtimeMs)
     for (const c of candidates.slice(0, safeLimit)) {
-      found.push(_summarizeSession(source, c))
+      found.push(_summarizeSession(source, c, homeDir))
     }
   }
   found.sort((a, b) => b.updatedAt - a.updatedAt)
   return found.slice(0, safeLimit)
 }
 
-function readExternalSession({ filePath, homeDir, tailCount = 30 } = {}) {
-  if (typeof filePath !== 'string' || !filePath.trim() || !filePath.endsWith('.jsonl')) {
+function readExternalSession({ token, filePath, homeDir, tailCount = 30 } = {}) {
+  let resolvedPath = null
+  let effectiveHome = homeDir
+  if (typeof token === 'string' && token.length > 0 && token.length <= MAX_TOKEN_LENGTH) {
+    const mapped = _tokenToEntry.get(token)
+    if (!mapped) return { ok: false, error: 'unknown session token', messages: [] }
+    resolvedPath = mapped.realPath
+    if (!effectiveHome && mapped.homeDir) effectiveHome = mapped.homeDir
+  } else if (typeof filePath === 'string' && filePath.length > 0 && filePath.length <= 4096) {
+    resolvedPath = filePath
+  } else {
+    return { ok: false, error: 'invalid session reference', messages: [] }
+  }
+
+  if (!resolvedPath.trim() || !resolvedPath.endsWith('.jsonl')) {
     return { ok: false, error: 'invalid session path', messages: [] }
   }
   let targetReal
   try {
-    targetReal = fs.realpathSync(path.resolve(filePath))
+    targetReal = fs.realpathSync(path.resolve(resolvedPath))
   } catch {
     return { ok: false, error: 'session file not found', messages: [] }
   }
   let matchedSource = null
-  for (const { source, dir } of _getSourceRoots(homeDir)) {
+  for (const { source, dir } of _getSourceRoots(effectiveHome)) {
     let rootReal
     try {
       const lst = fs.lstatSync(dir)
@@ -230,9 +290,23 @@ function readExternalSession({ filePath, homeDir, tailCount = 30 } = {}) {
   }
 
   const start = Math.max(0, stat.size - TAIL_READ_BYTES)
-  const chunk = _readSlice(targetReal, start, Math.min(stat.size, TAIL_READ_BYTES))
-  const lines = chunk.split(/\r?\n/)
-  if (start > 0 && lines.length > 0) lines.shift() // drop partial first line
+  let rawBuf
+  let startsAtLineBoundary = start === 0
+  try {
+    if (start > 0) {
+      // Read 1 extra preceding byte to detect whether `start` landed on a line boundary
+      const buf = _readSlice(targetReal, start - 1, Math.min(stat.size - (start - 1), TAIL_READ_BYTES + 1))
+      startsAtLineBoundary = buf.length > 0 && buf[0] === 0x0a
+      rawBuf = buf.subarray(1)
+    } else {
+      rawBuf = _readSlice(targetReal, 0, Math.min(stat.size, TAIL_READ_BYTES))
+    }
+  } catch {
+    return { ok: false, error: 'failed to read session', messages: [] }
+  }
+
+  const lines = rawBuf.toString('utf8').split(/\r?\n/)
+  if (!startsAtLineBoundary && lines.length > 0) lines.shift() // drop partial first line only
 
   const messages = []
   for (const line of lines) {
@@ -248,7 +322,6 @@ function readExternalSession({ filePath, homeDir, tailCount = 30 } = {}) {
   return {
     ok: true,
     source: matchedSource,
-    path: targetReal,
     messages: messages.slice(-safeTail),
   }
 }

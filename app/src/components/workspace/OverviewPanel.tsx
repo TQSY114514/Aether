@@ -36,7 +36,7 @@ import {
   localizePrStateLabel, localizeSubagentStatusLabel, MENU_ITEM,
   OverviewExternalSessionsSection, OverviewNeedsYouInbox, OverviewQuickActions,
   OverviewSnapshotCard, PrStatusIcon, SECTION_HEADER, SubagentIcon, tr,
-  type ExternalSessionSummary, type NeedsYouItem,
+  useExternalSessions, type NeedsYouItem,
 } from './OverviewSections'
 
 export interface OverviewPanelProps {
@@ -48,6 +48,7 @@ export interface OverviewPanelProps {
   totalAdded?: number
   totalRemoved?: number
   activeTab?: WorkspaceTab
+  railOpen?: boolean
   wideMode?: boolean
   onSelectTab: (tab: WorkspaceTab) => void
   onOpenAgents: () => void
@@ -61,7 +62,7 @@ export interface OverviewPanelProps {
 
 export default function OverviewPanel({
   sessionId, cwd, branch, isClean = true, changesCount = 0, totalAdded = 0, totalRemoved = 0,
-  activeTab, wideMode, onSelectTab, onOpenAgents, onInspectSubagent, onOpenArtifact,
+  activeTab, railOpen = true, wideMode, onSelectTab, onOpenAgents, onInspectSubagent, onOpenArtifact,
   onOpenPlugins, onToggleWideMode, onClose, className = '',
 }: OverviewPanelProps) {
   const messages = useStore((s) => s.messages)
@@ -72,12 +73,10 @@ export default function OverviewPanel({
   const selectSession = useStore((s) => s.selectSession)
   const { toast } = useUI()
 
-  const [extSessions, setExtSessions] = useState<ExternalSessionSummary[]>([])
-  const [extExpanded, setExtExpanded] = useState(false)
-  const [extPreview, setExtPreview] = useState<ExternalSessionSummary | null>(null)
-  const [extMessages, setExtMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string; timestamp: string | null }>>([])
-  const [extLoading, setExtLoading] = useState(false)
-  const [extError, setExtError] = useState<string | null>(null)
+  const {
+    extSessions, extExpanded, setExtExpanded, extPreview, setExtPreview,
+    extMessages, extLoading, extError, loadExternalSessions, openExternalSession,
+  } = useExternalSessions(railOpen, activeTab)
 
   const [prs, setPrs] = useState<OverviewPullRequest[]>([])
   const [prsLoading, setPrsLoading] = useState(false)
@@ -98,23 +97,12 @@ export default function OverviewPanel({
   const needsYouItems = useMemo<NeedsYouItem[]>(() => {
     const titleById = new Map(sessions.map((s) => [s.id, s.title || `#${s.id}`]))
     const out: NeedsYouItem[] = []
-    for (const r of permissionRequests) {
-      out.push({ id: `perm:${r.reqId}`, kind: 'permission', sessionId: r.sessionId, sessionTitle: titleById.get(r.sessionId) || `#${r.sessionId}`, label: `${r.name}` })
-    }
+    for (const r of permissionRequests) out.push({ id: `perm:${r.reqId}`, kind: 'permission', sessionId: r.sessionId, sessionTitle: titleById.get(r.sessionId) || `#${r.sessionId}`, label: r.name })
     for (const q of pendingQuestions) {
-      if (q.sessionId == null) continue
-      out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || 'Question' })
+      if (q.sessionId != null) out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || 'Question' })
     }
     return out
   }, [permissionRequests, pendingQuestions, sessions])
-
-  const openExternalSession = useCallback((ext: ExternalSessionSummary) => {
-    setExtPreview(ext); setExtMessages([]); setExtError(null); setExtLoading(true)
-    window.electronAPI?.externalSessions?.read?.({ path: ext.path, tailCount: 30 })
-      .then((res) => { if (res?.ok) setExtMessages(res.messages || []); else setExtError(res?.error || 'Failed to read session') })
-      .catch((err) => setExtError(err instanceof Error ? err.message : 'Failed to read session'))
-      .finally(() => setExtLoading(false))
-  }, [])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -143,11 +131,7 @@ export default function OverviewPanel({
 
   const loadLiveData = useCallback(async (clearStale = false) => {
     const seq = ++refreshSeqRef.current
-    if (typeof window.electronAPI?.externalSessions?.list === 'function') {
-      window.electronAPI.externalSessions.list({ limit: 8 })
-        .then((rows) => { if (refreshSeqRef.current === seq && Array.isArray(rows)) setExtSessions(rows) })
-        .catch(() => {})
-    }
+    loadExternalSessions(() => refreshSeqRef.current !== seq)
     if (clearStale) {
       setPrs([])
       setPrsError(null)
@@ -216,7 +200,7 @@ export default function OverviewPanel({
       setIpcSubagents([])
       setSubsLoading(false)
     }
-  }, [sessionId, cwd])
+  }, [sessionId, cwd, loadExternalSessions])
 
   useEffect(() => {
     void loadLiveData(true)

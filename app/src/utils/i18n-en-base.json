@@ -1962,5 +1962,13 @@
   "composer.ghost.hint_accept": "Tab / Right Arrow accept · Esc dismiss",
   "composer.ghost.accept_btn": "Accept",
   "composer.ghost.next_btn": "Next ({0}/{1})",
-  "common.failed": "Operation failed"
+  "common.failed": "Operation failed",
+  "chat.files_more": "+{0} more files",
+  "workspace.overview.external_cli": "External CLI sessions",
+  "workspace.overview.external_empty": "No readable messages in tail.",
+  "workspace.overview.external_read_error": "Failed to read session",
+  "workspace.overview.external_role_assistant": "Assistant",
+  "workspace.overview.external_role_user": "User",
+  "workspace.overview.more_external": "+{0} more sessions",
+  "workspace.overview.needs_you": "Needs you"
 }
