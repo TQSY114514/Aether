@@ -68,6 +68,14 @@ export default function PermissionDialog() {
   }, [activeReq])
   const { mounted, state } = usePresence(Boolean(activeReq), 150)
   const req = activeReq || (mounted ? lastReqRef.current : null)
+  const dialogRef = useRef<HTMLDivElement | null>(null)
+  const activeReqId = activeReq?.reqId ?? null
+  useEffect(() => {
+    if (!activeReqId) return
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    dialogRef.current?.focus()
+    return () => { prev?.focus?.() }
+  }, [activeReqId])
   if (!mounted || !req) return null
   const meta = TOOL_META[req.name] || { icon: ShieldAlert, labelKey: 'tool.unknown' }
   const Icon = meta.icon
@@ -86,7 +94,7 @@ export default function PermissionDialog() {
   const handleAllowOnce = () => resolve(req.reqId, true, false)
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={t('agent.permission.title')} className="fixed inset-0 z-[101] flex items-center justify-center p-4" inert={state === 'exiting'}>
+    <div ref={dialogRef} tabIndex={-1} role="dialog" aria-modal="true" aria-label={t('agent.permission.title')} className="fixed inset-0 z-[101] flex items-center justify-center p-4 outline-none" inert={state === 'exiting'}>
       <div className="absolute inset-0 bg-black/40 presence-backdrop" data-state={state} onClick={() => resolve(req.reqId, false)} />
       <div className="relative w-full max-w-lg rounded-lg border shadow-xl p-5 presence-dialog" data-state={state}
         style={{ backgroundColor: 'var(--bg-primary)', borderColor: isTainted ? 'var(--error)' : 'var(--border)' }}>

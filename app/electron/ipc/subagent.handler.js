@@ -349,7 +349,11 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
       return { ok: false, reports: [], error: 'invalid options' }
     }
     try {
-      const reports = supervisor.peekSubagentStream(opts || {})
+      const o = opts || {}
+      const peekOpts = o.parentSessionId != null && o.parentSessionId !== ''
+        ? { ...o, callerSessionId: o.parentSessionId }
+        : o
+      const reports = supervisor.peekSubagentStream(peekOpts)
       return {
         ok: true,
         reports: Array.isArray(reports) ? reports.map(sanitizeReport) : [],
@@ -491,8 +495,12 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
       return { ok: false, error: `invalid intervention action: ${action}` }
     }
 
+    const callerSessionId = opts.parentSessionId != null && opts.parentSessionId !== ''
+      ? opts.parentSessionId
+      : undefined
+
     if (action === 'cancel') {
-      const res = await supervisor.controlSubagent({ subagentId, action: 'cancel' })
+      const res = await supervisor.controlSubagent({ subagentId, action: 'cancel', callerSessionId })
       return {
         ok: !!res.ok,
         report: sanitizeReport(res),
@@ -507,6 +515,7 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
         subagentId,
         action: 'steer',
         steeringMessage: msg,
+        callerSessionId,
       })
       return {
         ok: !!res.ok,
@@ -541,6 +550,7 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
         newModel: model || { id: rawModelId, model_name: effectiveModelId, display_name: effectiveModelId },
         steeringMessage: String(opts.message ?? opts.steeringMessage ?? opts.reason ?? '').trim() || undefined,
         preservePartialDraft: opts.preservePartialDraft !== false,
+        callerSessionId,
         db,
       })
       return {

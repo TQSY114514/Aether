@@ -100,7 +100,7 @@ function startStaticServer(rootDir) {
   })
 }
 
-function waitForDevToolsWs(chromeProc, timeoutMs = 15000) {
+function waitForDevToolsWs(chromeProc, timeoutMs = 45000) {
   return new Promise((resolve, reject) => {
     let stderr = ''
     const timer = setTimeout(() => {
