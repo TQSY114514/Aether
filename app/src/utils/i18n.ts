@@ -2085,8 +2085,8 @@ let currentLang: LangCode = 'en'
 let loadSeq = 0
 
 export function setLang(code: LangCode) {
-  loadSeq++
   if (translations[code]) {
+    loadSeq++
     currentLang = code
     return
   }

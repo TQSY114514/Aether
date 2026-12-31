@@ -85,6 +85,7 @@
     "electron/database.js",
     "electron/logger.js",
     "electron/featureFlags.js",
+    "electron/powerBlocker.js",
     "electron/worktreeManager.js",
     "electron/skills/",
     "skills/ui-design/",

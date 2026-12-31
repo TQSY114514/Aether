@@ -429,11 +429,16 @@ ipcMain.handle('chat:complete', handleChatComplete)
     const ctxBudget = (model.context_window && Number(model.context_window) > 0) ? Number(model.context_window) : DEFAULT_CTX_BUDGET
     const beforeCompact = apiMsgs.length
     let compacted
+    const releaseCompactPower = (() => {
+      try { return require('../powerBlocker').acquire(`compact:${sessionId}`) } catch { return () => {} }
+    })()
     try {
       const folded = foldStaleToolOutputs(apiMsgs)
       compacted = await maybeCompact({ provider, model, messages: folded, budget: ctxBudget, sessionId, db, wsRoot })
     } catch (e) {
       compacted = apiMsgs
+    } finally {
+      releaseCompactPower()
     }
     // If compaction actually shrank the message list, surface a one-line status
     // so the user understands why older context is now summarized.

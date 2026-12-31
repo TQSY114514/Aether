@@ -6,18 +6,22 @@
 // the display to turn off and a laptop lid close to sleep the machine.
 
 let _backend = null
+let _backendResolved = false
 let _blockerId = null
 let _activeReasons = new Map()
 let _nextToken = 1
 
 function _resolveBackend() {
-  if (_backend !== null) return _backend
+  if (_backendResolved) return _backend
+  _backendResolved = true
   try {
     const electron = require('electron')
     if (electron && electron.powerSaveBlocker && typeof electron.powerSaveBlocker.start === 'function') {
-      return electron.powerSaveBlocker
+      _backend = electron.powerSaveBlocker
+      return _backend
     }
   } catch {}
+  _backend = null
   return null
 }
 
@@ -78,6 +82,7 @@ function activeCount() {
 function _setBackendForTest(mock) {
   releaseAll()
   _backend = mock === undefined ? null : mock
+  _backendResolved = mock !== undefined
   _activeReasons = new Map()
   _blockerId = null
 }

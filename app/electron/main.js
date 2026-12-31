@@ -542,8 +542,11 @@ app.on('window-all-closed', () => {
 app.on('before-quit', async () => {
   try { cleanupAllTerminals() } catch {}
   try { require('./browser/agentBrowser').closeAllSessions() } catch {}
-  try { require('./powerBlocker').releaseAll() } catch {}
   if (typeof db.flushDatabase === 'function') {
     try { await db.flushDatabase() } catch {}
   }
+})
+
+app.on('will-quit', () => {
+  try { require('./powerBlocker').releaseAll() } catch {}
 })

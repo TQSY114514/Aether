@@ -417,9 +417,10 @@ async function runTask(record) {
   record.gate = gate
 
   let finalContent = ''
-  const releasePower = (() => {
+  const acquirePower = () => {
     try { return require('../powerBlocker').acquire(`bg-task:${id}`) } catch { return () => {} }
-  })()
+  }
+  let releasePower = acquirePower()
   try {
     const cb = buildToolLoopCallbacks({
       db,
@@ -453,7 +454,14 @@ async function runTask(record) {
       },
       waitIfPaused: async () => {
         if (record.status === 'paused') {
-          await gate.promise      // waits until resume (release) or abort (reject)
+          releasePower()
+          try {
+            await gate.promise      // waits until resume (release) or abort (reject)
+          } finally {
+            if (record.status !== 'cancelled') {
+              releasePower = acquirePower()
+            }
+          }
         }
       },
       ...cb,
