@@ -394,7 +394,7 @@ export function OverviewExternalSessionsSection({
               if (!expanded) pendingFocusRef.current = true
               onToggle()
             }}
-            className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
+            className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
           >
             {expanded
               ? tr('sidebar.show_less', 'Show less', '收起')
@@ -427,28 +427,35 @@ export function ExternalSessionPreviewModal({
   useEffect(() => {
     const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null
     closeBtnRef.current?.focus()
+    const isTopDialog = () => {
+      const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'))
+      const myOverlay = dialogRef.current?.parentElement
+      return dialogs.length === 0 || !myOverlay || dialogs[dialogs.length - 1] === myOverlay
+    }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        // Yield Escape to any higher dialog (e.g. CommandPalette, PermissionDialog)
-        const dialogs = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"]'))
-        const myOverlay = dialogRef.current?.parentElement
-        if (dialogs.length > 0 && myOverlay && dialogs[dialogs.length - 1] !== myOverlay) return
+        if (!isTopDialog()) return
         e.preventDefault()
         e.stopPropagation()
         onCloseRef.current()
         return
       }
       if (e.key === 'Tab' && dialogRef.current) {
+        if (!isTopDialog()) return
         const focusables = Array.from(dialogRef.current.querySelectorAll<HTMLElement>(
           'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
         ))
         if (focusables.length === 0) { e.preventDefault(); return }
         const first = focusables[0]
         const last = focusables[focusables.length - 1]
-        if (e.shiftKey && document.activeElement === first) {
+        const active = document.activeElement
+        if (!dialogRef.current.contains(active)) {
+          e.preventDefault()
+          ;(e.shiftKey ? last : first).focus()
+        } else if (e.shiftKey && active === first) {
           e.preventDefault()
           last.focus()
-        } else if (!e.shiftKey && document.activeElement === last) {
+        } else if (!e.shiftKey && active === last) {
           e.preventDefault()
           first.focus()
         }
@@ -487,7 +494,7 @@ export function ExternalSessionPreviewModal({
             type="button"
             onClick={onClose}
             aria-label={t('common.close')}
-            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
+            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] active:scale-[0.96] disabled:opacity-40 disabled:cursor-not-allowed motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none cursor-pointer ${FOCUS_RING}`}
           >
             <X size={14} />
           </button>

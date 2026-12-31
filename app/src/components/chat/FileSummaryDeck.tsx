@@ -559,7 +559,7 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
               if (!showAllFiles) pendingFocusRef.current = true
               setShowAllFiles((v) => !v)
             }}
-            className="w-full px-3 py-1.5 text-left text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer"
+            className="w-full px-3 py-1.5 text-left text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)] active:scale-[0.99] disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-[var(--accent)] transition-colors motion-reduce:transition-none motion-reduce:active:scale-100 cursor-pointer"
           >
             {showAllFiles
               ? t('sidebar.show_less')
