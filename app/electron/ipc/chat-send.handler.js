@@ -429,11 +429,16 @@ ipcMain.handle('chat:complete', handleChatComplete)
     const ctxBudget = (model.context_window && Number(model.context_window) > 0) ? Number(model.context_window) : DEFAULT_CTX_BUDGET
     const beforeCompact = apiMsgs.length
     let compacted
+    const releaseCompactPower = (() => {
+      try { return require('../powerBlocker').acquire(`compact:${sessionId}`) } catch { return () => {} }
+    })()
     try {
       const folded = foldStaleToolOutputs(apiMsgs)
       compacted = await maybeCompact({ provider, model, messages: folded, budget: ctxBudget, sessionId, db, wsRoot })
     } catch (e) {
       compacted = apiMsgs
+    } finally {
+      releaseCompactPower()
     }
     // If compaction actually shrank the message list, surface a one-line status
     // so the user understands why older context is now summarized.
@@ -648,6 +653,9 @@ ipcMain.handle('chat:complete', handleChatComplete)
         try { wc?.send('chat:memory-hits', { sessionId, messageId: msgId, hits: memHits }) } catch {}
       }
       activeToolLoops.add(sessionId)
+      const releasePower = (() => {
+        try { return require('../powerBlocker').acquire(`tool-loop:${sessionId}`) } catch { return () => {} }
+      })()
       try { wc?.send('chat:tool-loop-start', { sessionId }) } catch {}
       let finalContent = ''
       let streamedContent = ''
@@ -977,10 +985,15 @@ ipcMain.handle('chat:complete', handleChatComplete)
           ? { messageId: msgId, aborted: true, modelSuggestion }
           : { messageId: msgId, error: errMsg, modelSuggestion }
       } finally {
+        releasePower()
         activeToolLoops.delete(sessionId)
       }
     }
 
+    const releaseDirectPower = (() => {
+      try { return require('../powerBlocker').acquire(`direct-stream:${sessionId}`) } catch { return () => {} }
+    })()
+    try {
     for (let i = 0; i < fallbackModels.length; i++) {
       const { model: m, provider: p } = fallbackModels[i]
       const isFallback = i > 0
@@ -1206,6 +1219,9 @@ ipcMain.handle('chat:complete', handleChatComplete)
 
     if (lastError) getWebContents()?.send('chat:stream-chunk', { messageId: 0, delta: '', done: true, sessionId })
     return { messageId: 0, error: lastError || 'Send failed', modelSuggestion }
+    } finally {
+      releaseDirectPower()
+    }
   })
 
   // Generate a concise, summarized title for a session's first exchange.

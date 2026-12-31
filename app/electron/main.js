@@ -546,3 +546,7 @@ app.on('before-quit', async () => {
     try { await db.flushDatabase() } catch {}
   }
 })
+
+app.on('will-quit', () => {
+  try { require('./powerBlocker').releaseAll() } catch {}
+})
