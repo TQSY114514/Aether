@@ -1045,17 +1045,21 @@ Reply in this format:
         } catch {}
         throw e
       }
-      const _isPermanentRejection = Boolean(
-        _cls && (
-          _cls.kind === 'content_filter' ||
-          _cls.kind === 'auth' ||
-          (_cls.retryable === false && _cls.kind !== 'abort' && !signal?.aborted)
-        )
-      )
-      if (_pendingBgBatch.length > 0 && !_isPermanentRejection) {
+      if (_pendingBgBatch.length > 0) {
         try {
           const bgTasks = require('./backgroundTasks')
-          for (const item of _pendingBgBatch) bgTasks.enqueueTaskNotification(item)
+          const isContentFilter = Boolean(_cls && _cls.kind === 'content_filter')
+          for (const item of _pendingBgBatch) {
+            if (isContentFilter) {
+              bgTasks.enqueueTaskNotification({
+                ...item,
+                finalContent: '[output omitted after previous content_filter rejection]',
+                error: item.error ? '[error omitted after previous content_filter rejection]' : undefined,
+              })
+            } else {
+              bgTasks.enqueueTaskNotification(item)
+            }
+          }
         } catch {}
       }
       return `[agent error: ${e && e.message ? e.message : String(e)}]`
