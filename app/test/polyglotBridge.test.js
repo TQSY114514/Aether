@@ -1,9 +1,21 @@
-import { describe, expect, it } from 'vitest'
-import { createRequire } from 'module'
+import { describe, expect, it, afterAll } from 'vitest'
+import Module, { createRequire } from 'module'
+
+const origLoad = Module._load
+Module._load = function (request, parent, isMain) {
+  if (request === 'electron') {
+    return { ipcMain: { handle: () => {}, on: () => {} } }
+  }
+  return origLoad.call(this, request, parent, isMain)
+}
 
 const require = createRequire(import.meta.url)
 const rustEngine = require('../electron/native/rustEngine')
 const localGateway = require('../electron/llm/localGateway')
+
+afterAll(() => {
+  Module._load = origLoad
+})
 
 describe('polyglot bridge helpers (PR #197)', () => {
   it('reports Go gateway sidecar status gated by feature flag gateway.sidecar', () => {

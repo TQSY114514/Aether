@@ -653,29 +653,9 @@ The user is asking a quick side question about the ongoing conversation.
           }
         }
       }
-      const buildLocalSuggestions = async () => {
-        try {
-          const rustEngine = require('../native/rustEngine')
-          const history = recent
-            .filter((m) => m && m.role === 'user' && m.content)
-            .map((m) => String(m.content).slice(0, 300))
-          if (history.length === 0) return []
-          const res = await rustEngine.predictNext({ history, prefix: '', maxSuggestions: 3 })
-          return Array.isArray(res?.suggestions)
-            ? res.suggestions.map((s) => String(s || '').trim().slice(0, 160)).filter(Boolean)
-            : []
-        } catch {
-          return []
-        }
-      }
-
-      if (model && model.provider_id && !provider) {
-        provider = db?.getProvider?.(model.provider_id)
-      }
-      if (!model || !model.provider_id || !provider || !isProvEnabled(provider)) {
-        const localAlts = await buildLocalSuggestions()
-        return { suggestion: localAlts[0] || '', alternatives: localAlts }
-      }
+      if (!model || !model.provider_id) return empty
+      if (!provider) provider = db?.getProvider?.(model.provider_id)
+      if (!isProvEnabled(provider)) return empty
 
       // Avoid burning predict token budget on hidden chain-of-thought reasoning models
       // when a fast sibling chat model exists on the same enabled provider.
@@ -713,25 +693,19 @@ The user is asking a quick side question about the ongoing conversation.
           .map(m => `${m.role === 'user' ? 'User' : 'Assistant'}: ${String(m.content).slice(0, 500)}`)
           .join('\n')
         const { completeChat } = require('../llm/providerAdapter')
-        let raw = ''
-        try {
-          raw = await completeChat({
-            provider,
-            model,
-            signal: ctrl.signal,
-            messages: [
-              {
-                role: 'system',
-                content: 'Predict up to 3 concise single-line next prompts the user is most likely to send based on the conversation. Output one prompt per line in the user\'s language, with no bullets, numbering, quotes, markdown, or explanation. Output NONE if nothing clear follows.',
-              },
-              { role: 'user', content: transcript },
-            ],
-            options: { max_tokens: 180, temperature: 0.3 },
-          })
-        } catch {
-          if (ctrl.signal.aborted) return empty
-          raw = ''
-        }
+        const raw = await completeChat({
+          provider,
+          model,
+          signal: ctrl.signal,
+          messages: [
+            {
+              role: 'system',
+              content: 'Predict up to 3 concise single-line next prompts the user is most likely to send based on the conversation. Output one prompt per line in the user\'s language, with no bullets, numbering, quotes, markdown, or explanation. Output NONE if nothing clear follows.',
+            },
+            { role: 'user', content: transcript },
+          ],
+          options: { max_tokens: 180, temperature: 0.3 },
+        })
         if (ctrl.signal.aborted) return empty
         const seen = new Set()
         const alternatives = []
@@ -748,15 +722,6 @@ The user is asking a quick side question about the ongoing conversation.
           seen.add(key)
           alternatives.push(clipped)
           if (alternatives.length >= 3) break
-        }
-        if (alternatives.length < 3) {
-          for (const localLine of await buildLocalSuggestions()) {
-            const key = localLine.toLowerCase()
-            if (seen.has(key)) continue
-            seen.add(key)
-            alternatives.push(localLine)
-            if (alternatives.length >= 3) break
-          }
         }
         return { suggestion: alternatives[0] || '', alternatives }
       } finally {
