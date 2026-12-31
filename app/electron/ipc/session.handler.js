@@ -37,6 +37,8 @@ function registerSessionHandlers(ipcMain, db) {
     const allIds = [sid, ...(delRes?.childIds || [])]
     for (const targetId of allIds) {
       try { require('../llm/backgroundTasks').bumpBranchGeneration(targetId) } catch {}
+      try { require('../llm/compaction').clearCompactionState(targetId) } catch {}
+      try { require('../llm/toolResultMiddleware').cleanupSessionSpills(targetId) } catch {}
       try { clearAllowRules(targetId) } catch {}
       try { cleanupSessionControllers(targetId) } catch {}
       try { require('../browser/agentBrowser').closeBrowserSession(String(targetId), { clearStorage: true }) } catch {}

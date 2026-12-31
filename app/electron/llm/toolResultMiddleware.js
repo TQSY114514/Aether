@@ -22,6 +22,50 @@ const crypto = require('crypto')
 
 const MAX_TOOL_RESULT_CHARS = 120000 // cap a single tool result at 120k chars
 const SPILL_TAIL_CHARS = 40000
+const SPILL_ROOT_DIR = path.join(os.tmpdir(), 'aether-spills')
+const SPILL_TTL_MS = 24 * 60 * 60 * 1000
+let _lastPruneAt = 0
+
+function _safeSpillKey(sessionId) {
+  if (sessionId == null || sessionId === '') return 'default'
+  return String(sessionId).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'default'
+}
+
+function _pruneExpiredSpills(now = Date.now()) {
+  if (now - _lastPruneAt < 10 * 60 * 1000) return
+  _lastPruneAt = now
+  try {
+    if (!fs.existsSync(SPILL_ROOT_DIR)) return
+    for (const sub of fs.readdirSync(SPILL_ROOT_DIR)) {
+      const subDir = path.join(SPILL_ROOT_DIR, sub)
+      let subStat
+      try { subStat = fs.statSync(subDir) } catch { continue }
+      if (!subStat.isDirectory()) continue
+      const entries = fs.readdirSync(subDir)
+      for (const name of entries) {
+        const fp = path.join(subDir, name)
+        try {
+          if (now - fs.statSync(fp).mtimeMs > SPILL_TTL_MS) fs.unlinkSync(fp)
+        } catch {}
+      }
+      try {
+        if (fs.readdirSync(subDir).length === 0) fs.rmdirSync(subDir)
+      } catch {}
+    }
+  } catch {}
+}
+
+function cleanupSessionSpills(sessionId) {
+  if (sessionId == null || sessionId === '') return false
+  const dir = path.join(SPILL_ROOT_DIR, _safeSpillKey(sessionId))
+  try {
+    if (!fs.existsSync(dir)) return true
+    fs.rmSync(dir, { recursive: true, force: true })
+    return true
+  } catch {
+    return false
+  }
+}
 
 // Truncate a single tool result so one verbose tool (e.g. reading a huge file,
 // or a web_search that dumped a page) can't dominate the context window.
@@ -40,10 +84,13 @@ function truncateMiddleware(content, ctx) {
     return head + `\n\n[… truncated ${omittedChars > 0 ? omittedChars : 0} chars from middle …]\n` + tail
   }
 
-  // Feature 13: Spill full content to disk and return banner + trailing 40,000 chars
+  // Feature 13: Spill full content to disk (session-isolated + TTL pruned) and return banner + trailing 40,000 chars
   try {
+    _pruneExpiredSpills()
+    const sessionDir = path.join(SPILL_ROOT_DIR, _safeSpillKey(ctx && ctx.sessionId))
+    fs.mkdirSync(sessionDir, { recursive: true, mode: 0o700 })
     const id = `aether-output-${crypto.randomBytes(4).toString('hex')}.log`
-    const logPath = path.join(os.tmpdir(), id)
+    const logPath = path.join(sessionDir, id)
     fs.writeFileSync(logPath, content, { encoding: 'utf8', mode: 0o600 })
     const tail = content.slice(-SPILL_TAIL_CHARS)
     return `[Output spilled to ${logPath}]\n${tail}`
@@ -277,4 +324,4 @@ function enrichWithSummary(content, toolName) {
   return content
 }
 
-module.exports = { applyMiddleware, truncateMiddleware, redactMiddleware, enrichWithSummary, externalSourceTagMiddleware, isExternalBySource, MAX_TOOL_RESULT_CHARS }
+module.exports = { applyMiddleware, truncateMiddleware, redactMiddleware, enrichWithSummary, externalSourceTagMiddleware, isExternalBySource, cleanupSessionSpills, SPILL_ROOT_DIR, SPILL_TTL_MS, MAX_TOOL_RESULT_CHARS }

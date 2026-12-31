@@ -80,7 +80,7 @@ function installStubs() {
         '../llm/modelRouter': {},
         '../logger': { warn: () => {}, debug: () => {}, info: () => {}, error: () => {} },
         '../llm/steering': {},
-        '../llm/trajectory': { getStats: () => ({}) },
+        '../llm/trajectory': { getCompressionStats: () => ({ totalCompressed: 0, turnsSinceCompression: 0 }) },
         '../llm/providerHealth': { isHealthy: () => true, recordResult: () => {}, recordError: () => {}, setCooldown: () => {} },
         '../llm/checkpoints': { setDb: () => {} },
         '../tools/sandbox': { setWorkspaceRootForSession: () => {}, setWorkspaceRoot: () => {} },
