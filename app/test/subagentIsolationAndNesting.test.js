@@ -177,4 +177,31 @@ describe('subagent isolation, parallel tool tracking, and controlled nesting', (
     supervisor.pruneCompletedSubagents()
     expect(supervisor.activeSubagents.get(revParent.subagentId)?.childSubagentIds).not.toContain(revChild.subagentId)
   })
+
+  it('treats empty-string tool result as completion and clears stale activeTools on loop restart', async () => {
+    let cbTool = null
+    const runToolLoop = async ({ signal, onToolCall }) => {
+      cbTool = onToolCall
+      return new Promise((resolve) => {
+        signal.addEventListener('abort', () => resolve({ finalText: 'aborted' }), { once: true })
+      })
+    }
+    const rec = await supervisor.spawnSupervisedSubagent(
+      { parentSessionId: 888, role: 'explore', taskPrompt: 'empty result test', waitMode: 'async_immediate' },
+      { runToolLoop }
+    )
+    await waitLoop()
+    // Start + complete with empty string result ('') must clear activeTools
+    cbTool({ callId: 'c_empty', name: 'read_file', args: { path: 'empty.txt' }, result: null, error: null, latencyMs: null })
+    expect(supervisor.activeSubagents.get(rec.subagentId).liveBuffer.currentTool).toBe('read_file')
+    cbTool({ callId: 'c_empty', name: 'read_file', args: { path: 'empty.txt' }, result: '', error: null, latencyMs: 3 })
+    expect(supervisor.activeSubagents.get(rec.subagentId).liveBuffer.currentTool).toBeNull()
+
+    // In-flight tool before restart must be cleared when loop restarts
+    cbTool({ callId: 'c_stale', name: 'grep_search', args: { query: 'x' }, result: null, error: null, latencyMs: null })
+    expect(supervisor.activeSubagents.get(rec.subagentId).liveBuffer.currentTool).toBe('grep_search')
+    supervisor.activeSubagents.get(rec.subagentId)._restartLoop()
+    await waitLoop()
+    expect(supervisor.activeSubagents.get(rec.subagentId).liveBuffer.currentTool).toBeNull()
+  })
 })

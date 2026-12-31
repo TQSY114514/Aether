@@ -358,7 +358,14 @@ const activeSubagents = new Map()
 
 const MAX_SUBAGENT_DEPTH = 2
 const MAX_ACTIVE_PER_ROOT = 8
-const SPAWN_TOOL_NAMES = new Set(['spawn_subagent', 'dispatch_subagent'])
+const SPAWN_TOOL_NAMES = new Set([
+  'spawn_subagent',
+  'dispatch_subagent',
+  'delegate_task',
+  'run_agent',
+  'run_workflow',
+  'run_arena',
+])
 const AGENT_MODE_RANK = {
   plan: 0,
   explore: 0,
@@ -743,6 +750,8 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     record.abortController = currentController
     record.status = 'running'
     record.liveBuffer.lastActivityAt = Date.now()
+    if (record.liveBuffer.activeTools) record.liveBuffer.activeTools.clear()
+    record.liveBuffer.currentTool = null
 
     const abortListeners = []
     const bindAbortSignal = (sig) => {
@@ -832,7 +841,8 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           },
           onToolCall: (entry) => {
             if (record._runGeneration !== runGen) return
-            if (entry && !entry.result && !entry.error) {
+            const isStartPlaceholder = Boolean(entry && entry.result == null && entry.error == null && entry.latencyMs == null)
+            if (isStartPlaceholder) {
               liveBuffer.appendToolEvent('tool_call_start', entry)
             } else {
               liveBuffer.appendToolEvent('tool_result', entry)

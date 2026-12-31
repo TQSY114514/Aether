@@ -1394,7 +1394,8 @@ const TOOLS = [
     if (!toolName) return 'Error: tool_name is required.'
     if (toolName === 'call_extended_tool') return 'Error: recursive call_extended_tool is not allowed.'
 
-    if (toolName === 'spawn_subagent' || toolName === 'dispatch_subagent') {
+    const spawnToolNames = new Set(['spawn_subagent', 'dispatch_subagent', 'delegate_task', 'run_agent', 'run_workflow', 'run_arena'])
+    if (spawnToolNames.has(toolName)) {
       try {
         const supervisor = require('../llm/subagentSupervisor')
         if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx?.subagentId, ctx?.sessionId)) {
@@ -1528,6 +1529,10 @@ const TOOLS = [
     }
   }},
   { name: 'delegate_task', description: 'Delegate parallel sub-tasks to sub-agents. Parallel writers MUST declare non-overlapping write_paths (omitting write_paths claims the entire workspace and blocks other parallel writers; pass write_paths: [] or read_only: true for read-only tasks; max 3 parallel writers).', risk: 'dangerous', parameters: { type: 'object', properties: { tasks: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { task: { type: 'string', description: 'Sub-task instruction' }, prompt: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' }, description: 'Disjoint relative file/directory paths this writer touches (omit = whole workspace, [] = read-only)' }, read_only: { type: 'boolean' } }, required: ['task'] }] }, minItems: 1, maxItems: 5 } }, required: ['tasks'] }, run: async (args, ctx) => {
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx?.subagentId, ctx?.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const tasks = Array.isArray(args.tasks) ? args.tasks.filter(Boolean) : []
     if (!tasks.length) throw new Error('tasks must be non-empty')
     const SA = require('../llm/subAgent')
@@ -1569,6 +1574,10 @@ const TOOLS = [
   }},
   { name: 'run_agent', description: 'Spawn a specialized sub-agent (explore/build/review/research/debug/oracle/librarian).', risk: 'dangerous', parameters: { type: 'object', properties: { role: { type: 'string', enum: ['explore', 'build', 'review', 'research', 'debug', 'oracle', 'librarian'] }, task: { type: 'string' }, maxIterations: { type: 'number' } }, required: ['role', 'task'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const roles = require('../llm/agentRoles'); const SA = require('../llm/subAgent')
     if (!roles.getRole(args.role)) return `unknown role: ${args.role}`
     const td = String(args.task || '').trim(); if (!td) return 'task is required'
@@ -1594,6 +1603,10 @@ const TOOLS = [
   }},
   { name: 'run_workflow', description: 'Execute a typed multi-step workflow (feature/bugfix/refactor/explore). Optional: maxSubagentCalls budget, stepModels role→model mapping, checkpointKey for resume.', risk: 'dangerous', parameters: { type: 'object', properties: { template: { type: 'string', enum: ['feature', 'bugfix', 'refactor', 'explore'] }, request: { type: 'string' }, maxSubagentCalls: { type: 'number', minimum: 1 }, stepModels: { type: 'object' }, checkpointKey: { type: 'string' } }, required: ['template', 'request'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const wf = require('../llm/workflow'); const tn = String(args.template || 'feature'); const req = String(args.request || '').trim(); if (!req) return 'request required'
     try {
       const r = await wf.runWorkflow({ db: ctx.db, provider: ctx.provider, model: ctx.model, templateName: tn, userRequest: req, signal: ctx.signal, parentSessionId: ctx.sessionId, maxSubagentCalls: args.maxSubagentCalls != null ? Number(args.maxSubagentCalls) : null, stepModels: args.stepModels || null, checkpointKey: args.checkpointKey ? String(args.checkpointKey) : null })
@@ -1607,6 +1620,10 @@ const TOOLS = [
   }},
   { name: 'run_arena', description: 'Multi-agent arena: plan ->cross-review ->judge ->execute. Modes: plan_only, full. Optional: maxRounds>1 enables Evaluator-Optimizer refine loop with judgeThreshold; roles can be [{role, model}] for role-model mapping; executeModel overrides executor model; supervise=true lets an LLM supervisor pick roles dynamically; checkpointKey persists phase state for resume.', risk: 'dangerous', parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['plan_only', 'full'] }, request: { type: 'string' }, roles: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, model: { type: 'object' } } }] } }, maxRounds: { type: 'number', minimum: 1 }, judgeThreshold: { type: 'number', minimum: 0 }, maxSubagentCalls: { type: 'number', minimum: 1 }, executeModel: { type: 'object' }, supervise: { type: 'boolean' }, checkpointKey: { type: 'string' } }, required: ['request'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const ar = require('../llm/agentArena'); const mode = String(args.mode || 'plan_only'); const req = String(args.request || '').trim(); if (!req) return 'request required'
     try {
       const r = await ar.runArena({ db: ctx.db, provider: ctx.provider, model: ctx.model, userRequest: req, signal: ctx.signal, parentSessionId: ctx.sessionId, mode, roles: Array.isArray(args.roles) && args.roles.length ? args.roles : ['explore', 'build', 'review'], maxRounds: Number(args.maxRounds) || 1, judgeThreshold: Number(args.judgeThreshold) || 0, maxSubagentCalls: Number(args.maxSubagentCalls) || 20, executeModel: args.executeModel || null, supervise: args.supervise === true, checkpointKey: args.checkpointKey ? String(args.checkpointKey) : null })
