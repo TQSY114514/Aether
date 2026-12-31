@@ -1053,6 +1053,8 @@ Reply in this format:
             if (isContentFilter) {
               bgTasks.enqueueTaskNotification({
                 ...item,
+                title: item.title ? '[omitted]' : item.title,
+                content: undefined,
                 finalContent: '[output omitted after previous content_filter rejection]',
                 error: item.error ? '[error omitted after previous content_filter rejection]' : undefined,
               })
