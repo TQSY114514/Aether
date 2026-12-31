@@ -231,7 +231,7 @@ IterationBudget.prototype._checkThreshold = function (dimension, current, max) {
     max >= 10 &&
     !this._wrapUpEmitted &&
     current < max &&
-    current >= Math.floor(max * 0.95)
+    current >= Math.ceil(max * 0.95)
   ) {
     this._wrapUpEmitted = true;
     this.emit('budget:wrap_up', {

@@ -93,4 +93,47 @@ describe('context, horizon, and spill isolation wiring (PR #196)', () => {
     expect(batchB).toHaveLength(1)
     expect(backgroundTasks.formatNotificationBatch(batchB)).toContain('ok B')
   })
+
+  it('fires 95% wrap-up at round 24 (not 23) for 25-round budgets and preserves [error:] in microcompact', () => {
+    const b25 = new IterationBudget(25)
+    const wrapUps = []
+    b25.on('budget:wrap_up', (e) => wrapUps.push(e))
+    b25.track('iteration', 23)
+    expect(wrapUps).toHaveLength(0)
+    b25.track('iteration', 1) // 24 / 25 = 96%
+    expect(wrapUps).toHaveLength(1)
+
+    const { maybeLocalMicrocompactMessages } = require('../electron/llm/microcompact')
+    const msgs = [
+      { role: 'assistant', tool_calls: [{ id: 'e1', function: { name: 'run_command', arguments: '{}' } }] },
+      { role: 'tool', tool_call_id: 'e1', name: 'run_command', content: '[error: build failed]\n' + 'x'.repeat(2000) },
+      ...Array.from({ length: 6 }, (_, i) => ([
+        { role: 'assistant', tool_calls: [{ id: `ok${i}`, function: { name: 'read_file', arguments: '{}' } }] },
+        { role: 'tool', tool_call_id: `ok${i}`, name: 'read_file', content: 'y'.repeat(1200) },
+      ])).flat(),
+    ]
+    const mc = maybeLocalMicrocompactMessages({
+      messages: msgs,
+      estimatedTokenCount: 50000,
+      config: { enabled: true, thresholdTokens: 1000, keepRecentToolResults: 2 },
+    })
+    expect(mc.decision.reason).toBe('applied')
+    expect(mc.messages[1].content).toContain('[error: build failed]')
+  })
+
+  it('leaves unrelated files untouched when cleaning up a session spill directory', () => {
+    const sessionDir = path.join(middleware.SPILL_ROOT_DIR, 'test_spill_safe')
+    fs.mkdirSync(sessionDir, { recursive: true })
+    const keepFile = path.join(sessionDir, 'keep-me.txt')
+    fs.writeFileSync(keepFile, 'do not delete')
+    const huge = 'Z'.repeat(middleware.MAX_TOOL_RESULT_CHARS + 100)
+    const out = middleware.truncateMiddleware(huge, { sessionId: 'test_spill_safe' })
+    const spilled = out.match(/\[Output spilled to ([^\]]+)\]/)?.[1]
+    expect(spilled && fs.existsSync(spilled)).toBe(true)
+
+    middleware.cleanupSessionSpills('test_spill_safe')
+    expect(fs.existsSync(spilled)).toBe(false)
+    expect(fs.existsSync(keepFile)).toBe(true)
+    fs.rmSync(sessionDir, { recursive: true, force: true })
+  })
 })

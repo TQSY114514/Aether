@@ -31,21 +31,29 @@ function _safeSpillKey(sessionId) {
   return String(sessionId).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64) || 'default'
 }
 
+const SPILL_FILE_RE = /^aether-output-[0-9a-f]{8}\.log$/
+
 function _pruneExpiredSpills(now = Date.now()) {
   if (now - _lastPruneAt < 10 * 60 * 1000) return
   _lastPruneAt = now
   try {
-    if (!fs.existsSync(SPILL_ROOT_DIR)) return
+    let rootStat
+    try { rootStat = fs.lstatSync(SPILL_ROOT_DIR) } catch { return }
+    if (!rootStat.isDirectory() || rootStat.isSymbolicLink()) return
     for (const sub of fs.readdirSync(SPILL_ROOT_DIR)) {
       const subDir = path.join(SPILL_ROOT_DIR, sub)
       let subStat
-      try { subStat = fs.statSync(subDir) } catch { continue }
-      if (!subStat.isDirectory()) continue
+      try { subStat = fs.lstatSync(subDir) } catch { continue }
+      if (!subStat.isDirectory() || subStat.isSymbolicLink()) continue
       const entries = fs.readdirSync(subDir)
       for (const name of entries) {
+        if (!SPILL_FILE_RE.test(name)) continue
         const fp = path.join(subDir, name)
         try {
-          if (now - fs.statSync(fp).mtimeMs > SPILL_TTL_MS) fs.unlinkSync(fp)
+          const st = fs.lstatSync(fp)
+          if (st.isFile() && !st.isSymbolicLink() && now - st.mtimeMs > SPILL_TTL_MS) {
+            fs.unlinkSync(fp)
+          }
         } catch {}
       }
       try {
@@ -59,8 +67,20 @@ function cleanupSessionSpills(sessionId) {
   if (sessionId == null || sessionId === '') return false
   const dir = path.join(SPILL_ROOT_DIR, _safeSpillKey(sessionId))
   try {
-    if (!fs.existsSync(dir)) return true
-    fs.rmSync(dir, { recursive: true, force: true })
+    let st
+    try { st = fs.lstatSync(dir) } catch { return true }
+    if (st.isSymbolicLink() || !st.isDirectory()) return false
+    for (const name of fs.readdirSync(dir)) {
+      if (!SPILL_FILE_RE.test(name)) continue
+      const fp = path.join(dir, name)
+      try {
+        const fst = fs.lstatSync(fp)
+        if (fst.isFile() && !fst.isSymbolicLink()) fs.unlinkSync(fp)
+      } catch {}
+    }
+    try {
+      if (fs.readdirSync(dir).length === 0) fs.rmdirSync(dir)
+    } catch {}
     return true
   } catch {
     return false
