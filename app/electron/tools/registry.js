@@ -1215,6 +1215,10 @@ const TOOLS = [
   }},
   { name: 'dispatch_subagent', description: 'Dispatch a specialized sub-agent by role (explore, explorer, build, implementer, review, research, debug, oracle, librarian, hunter, verifier) with role-scoped tools, or run parallel sub-tasks. Live progress renders inline in SubagentDeck.', risk: 'dangerous', parameters: { type: 'object', properties: { role: { type: 'string', description: 'Sub-agent role (explore, explorer, build, implementer, review, research, debug, oracle, librarian, hunter, verifier)' }, task: { type: 'string', description: 'Clear, self-contained task instruction for the sub-agent' }, tasks: { type: 'array', description: 'Optional list of parallel sub-tasks (each a string or { role, task, write_paths, read_only })', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, task: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' } }, read_only: { type: 'boolean' } }, required: ['task'] }] } }, maxIterations: { type: 'number', description: 'Optional iteration cap (default 40)' } }, required: ['role', 'task'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
+    const supervisor = require('../llm/subagentSupervisor')
+    if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
+      return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+    }
     const roles = require('../llm/agentRoles')
     const SA = require('../llm/subAgent')
     const roleName = String(args.role || 'explore').trim().toLowerCase()
@@ -1389,6 +1393,15 @@ const TOOLS = [
     const toolName = String(args.tool_name || args.name || '').trim()
     if (!toolName) return 'Error: tool_name is required.'
     if (toolName === 'call_extended_tool') return 'Error: recursive call_extended_tool is not allowed.'
+
+    if (toolName === 'spawn_subagent' || toolName === 'dispatch_subagent') {
+      try {
+        const supervisor = require('../llm/subagentSupervisor')
+        if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx?.subagentId, ctx?.sessionId)) {
+          return `[BLOCKED] max_subagent_depth_exceeded (max=${supervisor.MAX_SUBAGENT_DEPTH})`
+        }
+      } catch {}
+    }
 
     let targetTool = null
     try {
@@ -1732,7 +1745,7 @@ const TOOLS = [
       const report = await supervisor.spawnSupervisedSubagent({
         parentSessionId: ctx?.sessionId,
         parentSubagentId: ctx?.subagentId || null,
-        parentAgentMode: ctx?.agentMode || null,
+        parentAgentMode: ctx?.rawAgentMode || ctx?.agentMode || null,
         taskPrompt: args.taskPrompt,
         role: args.role || 'explore',
         providerId: args.providerId,
@@ -1777,8 +1790,9 @@ const TOOLS = [
     },
     run: async (args, ctx) => {
       const supervisor = require('../llm/subagentSupervisor')
+      const callerSessionId = (ctx?.sessionId != null && ctx.sessionId !== '') ? ctx.sessionId : null
       const rows = supervisor.listSubagentsForCaller({
-        callerSessionId: ctx?.sessionId,
+        callerSessionId,
         includeCompleted: args?.includeCompleted !== false,
       })
       if (!rows || rows.length === 0) return 'No subagents found for this session.'
@@ -1813,11 +1827,12 @@ const TOOLS = [
     },
     run: async (args, ctx) => {
       const supervisor = require('../llm/subagentSupervisor')
+      const callerSessionId = (ctx?.sessionId != null && ctx.sessionId !== '') ? ctx.sessionId : null
       const reports = supervisor.peekSubagentStream({
         subagentIds: args?.subagentIds || [],
         fromSeq: args?.fromSeq || 0,
         tailCount: args?.tailCount != null ? Number(args.tailCount) : 40,
-        callerSessionId: ctx?.sessionId,
+        callerSessionId,
       })
 
       if (!reports || reports.length === 0) return 'No matching subagents found.'
@@ -1869,7 +1884,8 @@ const TOOLS = [
     },
     run: async (args, ctx) => {
       const supervisor = require('../llm/subagentSupervisor')
-      const result = await supervisor.controlSubagent({ ...args, callerSessionId: ctx?.sessionId })
+      const callerSessionId = (ctx?.sessionId != null && ctx.sessionId !== '') ? ctx.sessionId : null
+      const result = await supervisor.controlSubagent({ ...args, callerSessionId })
       if (!result.ok) {
         return `❌ Control action "${args.action}" failed for subagent [${args.subagentId}]: ${result.error || result.message}`
       }

@@ -50,7 +50,7 @@ function createToolCache(maxEntries = MAX_CACHE_ENTRIES) {
   }
 
   function isEnabled() {
-    return entries.size >= 0
+    return true
   }
 
   function get(toolName, args, scope = '') {

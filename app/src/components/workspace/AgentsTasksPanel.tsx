@@ -267,7 +267,11 @@ export default function AgentsTasksPanel({
     if (cancellingIds[item.id]) return
     setCancellingIds((p) => ({ ...p, [item.id]: true }))
     try {
-      const res = await getSubagentApi()?.intervene?.({ subagentId: item.id, action: 'cancel' })
+      const res = await getSubagentApi()?.intervene?.({
+        parentSessionId: item.parentSessionId ?? undefined,
+        subagentId: item.id,
+        action: 'cancel',
+      })
       let ok = Boolean(res?.ok)
       if (!ok && item.taskId != null && taskApi()) ok = Boolean((await taskApi()!.cancel(item.taskId))?.ok)
       if (ok) {

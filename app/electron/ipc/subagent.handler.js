@@ -350,10 +350,10 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
     }
     try {
       const o = opts || {}
-      const peekOpts = o.parentSessionId != null && o.parentSessionId !== ''
-        ? { ...o, callerSessionId: o.parentSessionId }
-        : o
-      const reports = supervisor.peekSubagentStream(peekOpts)
+      const callerSessionId = o.parentSessionId != null && o.parentSessionId !== ''
+        ? o.parentSessionId
+        : null
+      const reports = supervisor.peekSubagentStream({ ...o, callerSessionId })
       return {
         ok: true,
         reports: Array.isArray(reports) ? reports.map(sanitizeReport) : [],
@@ -376,6 +376,9 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
       }
     }
     const o = opts || {}
+    const callerSessionId = o.parentSessionId != null && o.parentSessionId !== ''
+      ? o.parentSessionId
+      : null
     const subagentId = o.subagentId ? String(o.subagentId) : null
     let childSessionId = o.childSessionId != null && o.childSessionId !== ''
       ? Number(o.childSessionId)
@@ -404,15 +407,37 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
       }
     }
 
+    const denyTranscript = () => ({
+      ok: false,
+      messages: [],
+      toolCalls: [],
+      liveThinkingTail: '',
+      liveOutputTail: '',
+      streamEvents: [],
+      error: 'subagent not found',
+    })
+
     if (!liveRecord && childSessionId == null) {
-      return {
-        ok: false,
-        messages: [],
-        toolCalls: [],
-        liveThinkingTail: '',
-        liveOutputTail: '',
-        streamEvents: [],
-        error: 'subagent not found',
+      return denyTranscript()
+    }
+
+    // Fail-closed session ownership verification for both live records and persisted child sessions
+    if (liveRecord) {
+      if (typeof supervisor.canAccessSubagent === 'function' && !supervisor.canAccessSubagent(liveRecord, callerSessionId)) {
+        return denyTranscript()
+      }
+    } else if (childSessionId != null) {
+      if (callerSessionId == null || !db) return denyTranscript()
+      let ownerParentId = null
+      try {
+        if (typeof db.getSession === 'function') {
+          ownerParentId = db.getSession(childSessionId)?.parent_session_id ?? null
+        } else if (typeof db.prepare === 'function') {
+          ownerParentId = db.prepare('SELECT parent_session_id FROM session WHERE id = ?').get(childSessionId)?.parent_session_id ?? null
+        }
+      } catch {}
+      if (ownerParentId == null || Number(ownerParentId) !== Number(callerSessionId)) {
+        return denyTranscript()
       }
     }
 
@@ -497,7 +522,7 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
 
     const callerSessionId = opts.parentSessionId != null && opts.parentSessionId !== ''
       ? opts.parentSessionId
-      : undefined
+      : null
 
     if (action === 'cancel') {
       const res = await supervisor.controlSubagent({ subagentId, action: 'cancel', callerSessionId })

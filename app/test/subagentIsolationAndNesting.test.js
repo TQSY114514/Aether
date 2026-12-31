@@ -117,4 +117,64 @@ describe('subagent isolation, parallel tool tracking, and controlled nesting', (
     expect(cancelRes.ok).toBe(true)
     expect(supervisor.activeSubagents.get(child.subagentId)?.status).toBe('cancelled')
   })
+
+  it('keeps completedTurnCount monotonic, unwraps call_extended_tool, and flags commandFailed/timedOut', () => {
+    const buf = new supervisor.SubagentLiveBuffer(50)
+    buf.appendToolEvent('tool_result', {
+      name: 'call_extended_tool',
+      args: { tool_name: 'apply_patch', arguments: JSON.stringify({ path: 'src/patched.ts' }) },
+      latencyMs: 9,
+    })
+    buf.appendToolEvent('tool_result', { name: 'run_command', args: { command: 'npm test' }, commandFailed: true, exitCode: 1 })
+    buf.appendToolEvent('tool_result', { name: 'run_command', args: { command: 'sleep 99' }, timedOut: true })
+
+    expect(buf.snapshot().completedTurnCount).toBe(3)
+    buf.recordTurnComplete()
+    // Must never jump backwards to 1
+    expect(buf.snapshot().completedTurnCount).toBe(3)
+    expect(buf.snapshot().touchedFiles).toContain('src/patched.ts')
+    expect(buf.snapshot().toolHistory[0]).toMatchObject({ name: 'apply_patch', target: 'src/patched.ts', status: 'ok' })
+    expect(buf.snapshot().toolHistory[1]).toMatchObject({ name: 'run_command', status: 'error', error: 'exit_1' })
+    expect(buf.snapshot().toolHistory[2]).toMatchObject({ name: 'run_command', status: 'error', error: 'timed_out' })
+  })
+
+  it('enforces null-root active cap, normalizes review/yolo mode narrowing, and prunes dead childSubagentIds', async () => {
+    const runToolLoop = async ({ signal }) => new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve({ finalText: 'aborted' }), { once: true })
+    })
+
+    // Null-root sessionless runs still obey MAX_ACTIVE_PER_ROOT
+    for (let i = 0; i < supervisor.MAX_ACTIVE_PER_ROOT; i++) {
+      const ok = await supervisor.spawnSupervisedSubagent(
+        { role: 'explore', taskPrompt: `sessless-${i}`, waitMode: 'async_immediate' },
+        { runToolLoop }
+      )
+      expect(ok.status).toBe('running')
+    }
+    const overflow = await supervisor.spawnSupervisedSubagent(
+      { role: 'explore', taskPrompt: 'overflow', waitMode: 'async_immediate' },
+      { runToolLoop }
+    )
+    expect(overflow.status).toBe('failed')
+    expect(overflow.error).toMatch(/max_active_subagents_exceeded/)
+
+    // Mode narrowing: review -> plan blocks yolo escalation
+    const revParent = await supervisor.spawnSupervisedSubagent(
+      { parentSessionId: 777, role: 'review', agentMode: 'review', taskPrompt: 'rev', waitMode: 'async_immediate' },
+      { runToolLoop }
+    )
+    const revChild = await supervisor.spawnSupervisedSubagent(
+      { parentSessionId: 777, parentSubagentId: revParent.subagentId, role: 'build', agentMode: 'yolo', taskPrompt: 'child', waitMode: 'async_immediate' },
+      { runToolLoop }
+    )
+    expect(supervisor.activeSubagents.get(revChild.subagentId)?.agentMode).toBe('review')
+    expect(supervisor.isAtMaxSubagentDepth(revChild.subagentId, null)).toBe(true)
+
+    // Pruning an expired child removes its ID from surviving parent's childSubagentIds
+    const childRec = supervisor.activeSubagents.get(revChild.subagentId)
+    childRec.status = 'completed'
+    childRec.completedAt = Date.now() - 60 * 60 * 1000
+    supervisor.pruneCompletedSubagents()
+    expect(supervisor.activeSubagents.get(revParent.subagentId)?.childSubagentIds).not.toContain(revChild.subagentId)
+  })
 })

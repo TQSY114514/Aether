@@ -71,11 +71,11 @@ export default function PermissionDialog() {
   const dialogRef = useRef<HTMLDivElement | null>(null)
   const activeReqId = activeReq?.reqId ?? null
   useEffect(() => {
-    if (!activeReqId) return
+    if (!activeReqId || !mounted || state === 'exiting') return
     const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null
     dialogRef.current?.focus()
     return () => { prev?.focus?.() }
-  }, [activeReqId])
+  }, [activeReqId, mounted, state])
   if (!mounted || !req) return null
   const meta = TOOL_META[req.name] || { icon: ShieldAlert, labelKey: 'tool.unknown' }
   const Icon = meta.icon

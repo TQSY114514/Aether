@@ -34,6 +34,7 @@ describe('toolCache per-loop & workspace isolation', () => {
     const url2 = `${prefix}/two`
 
     cache.set('web_fetch', { url: url1 }, 'BODY_1', '/ws')
+    expect(cache.isEnabled()).toBe(true)
     expect(cache.get('web_fetch', { url: url1 }, '/ws')).toEqual({ hit: true, result: 'BODY_1' })
     expect(cache.get('web_fetch', { url: url2 }, '/ws')).toEqual({ hit: false })
   })
