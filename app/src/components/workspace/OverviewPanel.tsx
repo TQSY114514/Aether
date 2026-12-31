@@ -32,9 +32,11 @@ import {
   type OverviewPullRequest,
 } from './overviewHelpers'
 import {
-  ArtifactIcon, COUNT_BADGE, FOCUS_RING, LIST_ROW_BTN, localizePrStateLabel,
-  localizeSubagentStatusLabel, MENU_ITEM, OverviewQuickActions, OverviewSnapshotCard,
-  PrStatusIcon, SECTION_HEADER, SubagentIcon, tr,
+  ArtifactIcon, COUNT_BADGE, ExternalSessionPreviewModal, FOCUS_RING, LIST_ROW_BTN,
+  localizePrStateLabel, localizeSubagentStatusLabel, MENU_ITEM,
+  OverviewExternalSessionsSection, OverviewNeedsYouInbox, OverviewQuickActions,
+  OverviewSnapshotCard, PrStatusIcon, SECTION_HEADER, SubagentIcon, tr,
+  type ExternalSessionSummary, type NeedsYouItem,
 } from './OverviewSections'
 
 export interface OverviewPanelProps {
@@ -64,7 +66,18 @@ export default function OverviewPanel({
 }: OverviewPanelProps) {
   const messages = useStore((s) => s.messages)
   const subagentsByMessage = useStore((s) => s.subagentsByMessage)
+  const permissionRequests = useStore((s) => s.permissionRequests)
+  const pendingQuestions = useStore((s) => s.pendingQuestions)
+  const sessions = useStore((s) => s.sessions)
+  const selectSession = useStore((s) => s.selectSession)
   const { toast } = useUI()
+
+  const [extSessions, setExtSessions] = useState<ExternalSessionSummary[]>([])
+  const [extExpanded, setExtExpanded] = useState(false)
+  const [extPreview, setExtPreview] = useState<ExternalSessionSummary | null>(null)
+  const [extMessages, setExtMessages] = useState<Array<{ role: 'user' | 'assistant'; text: string; timestamp: string | null }>>([])
+  const [extLoading, setExtLoading] = useState(false)
+  const [extError, setExtError] = useState<string | null>(null)
 
   const [prs, setPrs] = useState<OverviewPullRequest[]>([])
   const [prsLoading, setPrsLoading] = useState(false)
@@ -81,6 +94,27 @@ export default function OverviewPanel({
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const refreshSeqRef = useRef(0)
+
+  const needsYouItems = useMemo<NeedsYouItem[]>(() => {
+    const titleById = new Map(sessions.map((s) => [s.id, s.title || `#${s.id}`]))
+    const out: NeedsYouItem[] = []
+    for (const r of permissionRequests) {
+      out.push({ id: `perm:${r.reqId}`, kind: 'permission', sessionId: r.sessionId, sessionTitle: titleById.get(r.sessionId) || `#${r.sessionId}`, label: `${r.name}` })
+    }
+    for (const q of pendingQuestions) {
+      if (q.sessionId == null) continue
+      out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || 'Question' })
+    }
+    return out
+  }, [permissionRequests, pendingQuestions, sessions])
+
+  const openExternalSession = useCallback((ext: ExternalSessionSummary) => {
+    setExtPreview(ext); setExtMessages([]); setExtError(null); setExtLoading(true)
+    window.electronAPI?.externalSessions?.read?.({ path: ext.path, tailCount: 30 })
+      .then((res) => { if (res?.ok) setExtMessages(res.messages || []); else setExtError(res?.error || 'Failed to read session') })
+      .catch((err) => setExtError(err instanceof Error ? err.message : 'Failed to read session'))
+      .finally(() => setExtLoading(false))
+  }, [])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -109,6 +143,11 @@ export default function OverviewPanel({
 
   const loadLiveData = useCallback(async (clearStale = false) => {
     const seq = ++refreshSeqRef.current
+    if (typeof window.electronAPI?.externalSessions?.list === 'function') {
+      window.electronAPI.externalSessions.list({ limit: 8 })
+        .then((rows) => { if (refreshSeqRef.current === seq && Array.isArray(rows)) setExtSessions(rows) })
+        .catch(() => {})
+    }
     if (clearStale) {
       setPrs([])
       setPrsError(null)
@@ -382,6 +421,7 @@ export default function OverviewPanel({
 
       {/* Scrollable Overview content */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-3">
+        <OverviewNeedsYouInbox items={needsYouItems} onSelectSession={(sid) => void selectSession(sid)} />
         {/* Primary AGY-style action list */}
         <OverviewQuickActions
           activeTab={activeTab}
@@ -585,7 +625,22 @@ export default function OverviewPanel({
           messageCount={messages.length}
           onCopyPath={() => void handleCopyPath()}
         />
+        <OverviewExternalSessionsSection
+          sessions={extSessions}
+          expanded={extExpanded}
+          onToggle={() => setExtExpanded((v) => !v)}
+          onOpen={openExternalSession}
+        />
       </div>
+      {extPreview && (
+        <ExternalSessionPreviewModal
+          session={extPreview}
+          messages={extMessages}
+          loading={extLoading}
+          error={extError}
+          onClose={() => setExtPreview(null)}
+        />
+      )}
     </div>
   )
 }

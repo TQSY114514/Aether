@@ -105,6 +105,7 @@ const { registerWorktreeHandlers } = require('./ipc/worktree.handler')
 const { registerReviewHandlers } = require('./ipc/review.handler')
 const { registerSubagentHandlers } = require('./ipc/subagent.handler')
 const { registerTerminalHandlers, cleanupAllTerminals } = require('./ipc/terminal.handler')
+const { registerExternalSessionsHandlers } = require('./ipc/external-sessions.handler')
 const { initScheduler } = require('./cron/scheduler')
 
 const mcpManager = require('./mcp/manager')
@@ -379,6 +380,7 @@ function setupIpcHandlers() {
   registerReviewHandlers(ipcMain, db)
   registerSubagentHandlers(ipcMain, db)
   registerTerminalHandlers(ipcMain, db, () => mainWindow?.webContents)
+  registerExternalSessionsHandlers(ipcMain)
 
   // ── Phase 0: apply feature-flag-driven runtime config (never throws) ──
   try {

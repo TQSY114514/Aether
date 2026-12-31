@@ -24,6 +24,7 @@ function formatPath(fullPath: string) {
 export default function FileSummaryDeck({ summary, sessionId, messageId }: FileSummaryDeckProps) {
   const { confirm } = useUI()
   const [deckOpen, setDeckOpen] = useState(() => (summary?.files?.length ?? 0) > 1)
+  const [showAllFiles, setShowAllFiles] = useState(false)
   const [expandedFiles, setExpandedFiles] = useState<Record<string, boolean>>({})
   const [modalDiffFile, setModalDiffFile] = useState<FileChangeEntry | null>(null)
   const [rollingBack, setRollingBack] = useState(false)
@@ -408,7 +409,7 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
       {/* Files list */}
       {deckOpen && (
       <div className="max-h-52 overflow-y-auto divide-y overscroll-y-contain" style={{ borderColor: 'var(--border)' }}>
-        {files.map((file: FileChangeEntry) => {
+        {(showAllFiles ? files : files.slice(0, 3)).map((file: FileChangeEntry) => {
           const isExpanded = !!expandedFiles[file.path]
           const { dir, fileName } = formatPath(file.path)
           const hasDiff = !!file.diff
@@ -541,6 +542,17 @@ export default function FileSummaryDeck({ summary, sessionId, messageId }: FileS
             </div>
           )
         })}
+        {files.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setShowAllFiles((v) => !v)}
+            className="w-full px-3 py-1.5 text-left text-[11px] font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-primary)] transition-colors cursor-pointer"
+          >
+            {showAllFiles
+              ? t('sidebar.show_less')
+              : `+${files.length - 3} more files`}
+          </button>
+        )}
       </div>
       )}
 

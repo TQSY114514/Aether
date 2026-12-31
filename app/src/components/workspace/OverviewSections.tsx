@@ -5,11 +5,13 @@
 // to keep both modules compact and under the component line-count ratchet.
 // ─────────────────────────────────────────────────────────────────────────────
 
+import { useEffect } from 'react'
+import { createPortal } from 'react-dom'
 import {
   AlertCircle, AlertTriangle, Ban, CheckCircle2, ChevronRight, Code2, Copy,
   FileDiff, FileText, FolderOpen, GitBranch, GitMerge, GitPullRequest,
   GitPullRequestClosed, GitPullRequestDraft, Image as ImageIcon, Loader2,
-  Puzzle, Table2, Terminal, Workflow,
+  Puzzle, Table2, Terminal, Workflow, X,
 } from 'lucide-react'
 import { getLang, t } from '@/utils/i18n'
 import { classifySubagentStatus, getSubagentStatusTone } from './agentsHelpers'
@@ -231,3 +233,198 @@ export function OverviewSnapshotCard({
     </section>
   )
 }
+
+export interface NeedsYouItem {
+  id: string
+  kind: 'permission' | 'question'
+  sessionId: number
+  sessionTitle: string
+  label: string
+}
+
+export function OverviewNeedsYouInbox({
+  items,
+  onSelectSession,
+}: {
+  items: NeedsYouItem[]
+  onSelectSession: (sessionId: number) => void
+}) {
+  if (items.length === 0) return null
+  return (
+    <section
+      aria-label={tr('workspace.overview.needs_you', 'Needs you', '待你处理')}
+      className="p-2 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--elevated-bg,var(--bg-primary))] space-y-1"
+    >
+      <div className={SECTION_HEADER}>
+        <span className="flex items-center gap-1.5 text-[var(--text-primary)]">
+          <AlertCircle size={12} className="shrink-0" style={{ color: 'var(--warning)' }} />
+          <span>{tr('workspace.overview.needs_you', 'Needs you', '待你处理')}</span>
+          <span className={COUNT_BADGE}>{items.length}</span>
+        </span>
+      </div>
+      <div className="space-y-0.5">
+        {items.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => onSelectSession(item.sessionId)}
+            className={LIST_ROW_BTN}
+          >
+            <span
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: item.kind === 'permission' ? 'var(--error)' : 'var(--warning)' }}
+            />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate font-medium text-[11.5px]">{item.label}</span>
+              <span className="block truncate text-[10px] text-[var(--text-muted)]">{item.sessionTitle}</span>
+            </span>
+            <ChevronRight size={11} className="shrink-0 text-[var(--text-muted)]" />
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+export interface ExternalSessionSummary {
+  id: string
+  source: 'claude-code' | 'codex'
+  title: string
+  cwd: string | null
+  updatedAt: number
+  sizeBytes: number
+  path: string
+}
+
+export function OverviewExternalSessionsSection({
+  sessions,
+  expanded,
+  onToggle,
+  onOpen,
+}: {
+  sessions: ExternalSessionSummary[]
+  expanded: boolean
+  onToggle: () => void
+  onOpen: (session: ExternalSessionSummary) => void
+}) {
+  if (sessions.length === 0) return null
+  const visible = expanded ? sessions : sessions.slice(0, 3)
+  return (
+    <section className="pt-2 border-t border-[var(--border)] space-y-1">
+      <div className={SECTION_HEADER}>
+        <span className="flex items-center gap-1.5">
+          <Terminal size={12} className="shrink-0" />
+          <span>{tr('workspace.overview.external_cli', 'External CLI sessions', '外部 CLI 会话')}</span>
+          <span className={COUNT_BADGE}>{sessions.length}</span>
+        </span>
+      </div>
+      <div className="space-y-0.5">
+        {visible.map((ext) => (
+          <button
+            key={ext.id}
+            type="button"
+            onClick={() => onOpen(ext)}
+            className={LIST_ROW_BTN}
+            title={ext.cwd || ext.path}
+          >
+            <span className="px-1 py-0.2 rounded-[4px] border border-[var(--border)] bg-[var(--bg-primary)] font-mono text-[9.5px] text-[var(--text-muted)] shrink-0">
+              {ext.source === 'claude-code' ? 'CC' : 'CX'}
+            </span>
+            <span className="truncate flex-1 min-w-0 font-medium text-[11.5px]">{ext.title}</span>
+          </button>
+        ))}
+        {sessions.length > 3 && (
+          <button
+            type="button"
+            onClick={onToggle}
+            className={`px-2 py-1 rounded-[6px] text-[11px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--elevated-bg,var(--bg-primary))] active:scale-[0.99] motion-reduce:scale-100 motion-reduce:transform-none cursor-pointer ${FOCUS_RING}`}
+          >
+            {expanded
+              ? tr('sidebar.show_less', 'Show less', '收起')
+              : tr('workspace.overview.more_external', '+{0} more sessions', '展开其余 {0} 个会话', sessions.length - 3)}
+          </button>
+        )}
+      </div>
+    </section>
+  )
+}
+
+export function ExternalSessionPreviewModal({
+  session,
+  messages,
+  loading,
+  error,
+  onClose,
+}: {
+  session: ExternalSessionSummary
+  messages: Array<{ role: 'user' | 'assistant'; text: string; timestamp: string | null }>
+  loading: boolean
+  error: string | null
+  onClose: () => void
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [onClose])
+  if (typeof document === 'undefined') return null
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={session.title}
+      className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-black/45"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[80vh] flex flex-col rounded-[12px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))] overflow-hidden"
+        style={{ boxShadow: 'var(--shadow-lg)' }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between gap-2 px-4 py-2.5 border-b border-[var(--border)]">
+          <div className="min-w-0 flex items-center gap-2">
+            <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg-secondary)] font-mono text-[10px] text-[var(--text-secondary)] shrink-0">
+              {session.source === 'claude-code' ? 'Claude Code' : 'Codex'}
+            </span>
+            <h3 className="text-[13px] font-semibold truncate text-[var(--text-primary)]">{session.title}</h3>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label={t('common.close')}
+            className={`h-6 w-6 inline-flex items-center justify-center rounded-[6px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-secondary)] cursor-pointer ${FOCUS_RING}`}
+          >
+            <X size={14} />
+          </button>
+        </div>
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-2.5">
+          {loading ? (
+            <div className="flex items-center gap-2 text-[12px] text-[var(--text-muted)]">
+              <Loader2 size={13} className="animate-spin motion-reduce:animate-none" />
+              <span>{t('common.loading')}</span>
+            </div>
+          ) : error ? (
+            <div className="text-[12px]" style={{ color: 'var(--error)' }}>{error}</div>
+          ) : messages.length === 0 ? (
+            <div className="text-[12px] text-[var(--text-muted)]">{tr('workspace.overview.external_empty', 'No readable messages in tail.', '末尾暂无可读消息。')}</div>
+          ) : (
+            messages.map((m, idx) => (
+              <div
+                key={idx}
+                className="p-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-primary)] space-y-1"
+              >
+                <div className="text-[10px] font-mono uppercase text-[var(--text-muted)]">
+                  {m.role}
+                </div>
+                <pre className="text-[12px] whitespace-pre-wrap break-words font-sans text-[var(--text-primary)] leading-relaxed">{m.text}</pre>
+              </div>
+            ))
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body
+  )
+}
+
+
