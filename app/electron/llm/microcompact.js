@@ -254,6 +254,7 @@ function isErrorToolResult(msg) {
     lower.startsWith('[error:') ||
     lower.startsWith('[failed') ||
     lower.startsWith('[blocked]') ||
+    lower.startsWith('[blocked:') ||
     lower.startsWith('[timed out]') ||
     lower.startsWith('<tool_use_error>') ||
     lower.startsWith('error:')

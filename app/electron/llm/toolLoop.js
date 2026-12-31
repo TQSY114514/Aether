@@ -1045,7 +1045,14 @@ Reply in this format:
         } catch {}
         throw e
       }
-      if (_pendingBgBatch.length > 0) {
+      const _isPermanentRejection = Boolean(
+        _cls && (
+          _cls.kind === 'content_filter' ||
+          _cls.kind === 'auth' ||
+          (_cls.retryable === false && _cls.kind !== 'abort' && !signal?.aborted)
+        )
+      )
+      if (_pendingBgBatch.length > 0 && !_isPermanentRejection) {
         try {
           const bgTasks = require('./backgroundTasks')
           for (const item of _pendingBgBatch) bgTasks.enqueueTaskNotification(item)
