@@ -417,6 +417,9 @@ async function runTask(record) {
   record.gate = gate
 
   let finalContent = ''
+  const releasePower = (() => {
+    try { return require('../powerBlocker').acquire(`bg-task:${id}`) } catch { return () => {} }
+  })()
   try {
     const cb = buildToolLoopCallbacks({
       db,
@@ -533,6 +536,8 @@ async function runTask(record) {
         emit(id, { type: 'error', payload: { taskId: id, sessionId, error: errMsg } })
       }
     }
+  } finally {
+    releasePower()
   }
 
   notifySlotFree()
