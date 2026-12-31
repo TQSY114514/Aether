@@ -16,6 +16,10 @@
   },
   "include": [
     "shared/**/*.d.ts",
-    "electron/native/**/*.js"
+    "electron/native/**/*.js",
+    "electron/llm/toolCache.js",
+    "electron/llm/findingsLedger.js",
+    "electron/llm/microcompact.js",
+    "electron/llm/toolResultMiddleware.js"
   ]
 }

@@ -148,7 +148,7 @@ function verifyCitation(rawCite, workspaceRoot) {
 
 class FindingsLedger {
   /**
-   * @param {{ workspaceRoot: string, maxFindings?: number }} opts
+   * @param {{ workspaceRoot?: string, maxFindings?: number }} [opts]
    */
   constructor(opts = {}) {
     this.workspaceRoot = opts.workspaceRoot || ''
@@ -159,7 +159,7 @@ class FindingsLedger {
   }
 
   /**
-   * @param {{ claim: string, cites: string[] }} input
+   * @param {{ claim?: string, cites?: string[] }} [input]
    * @returns {{ ok: boolean, index?: number, finding?: { index: number, claim: string, cites: string[] }, reason?: string }}
    */
   add(input = {}) {
