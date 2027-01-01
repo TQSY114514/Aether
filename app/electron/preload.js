@@ -30,6 +30,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     testLatency: (id, modelName) => ipcRenderer.invoke('provider:test-latency', id, modelName),
     fetchModels: (id) => ipcRenderer.invoke('provider:fetch-models', id),
     detectOllama: () => ipcRenderer.invoke('provider:detect-ollama'),
+    quota: (id) => ipcRenderer.invoke('provider:quota', id),
   },
   fs: {
     listDir: (dir, sessionId) => ipcRenderer.invoke('fs:list-dir', dir, sessionId),
@@ -60,6 +61,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     unstage: (opts) => ipcRenderer.invoke('git:unstage', opts),
     revert: (opts) => ipcRenderer.invoke('git:revert', opts),
     prs: (opts) => ipcRenderer.invoke('git:prs', opts),
+    autoDeliveryGet: (sessionId) => ipcRenderer.invoke('git:auto-delivery-get', { sessionId }),
+    autoDeliverySet: (payload) => ipcRenderer.invoke('git:auto-delivery-set', payload),
+    autoDeliveryEvaluate: (payload) => ipcRenderer.invoke('git:auto-delivery-evaluate', payload),
   },
   model: {
     list: (providerId) => ipcRenderer.invoke('model:list', providerId),

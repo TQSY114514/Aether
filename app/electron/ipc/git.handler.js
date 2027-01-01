@@ -258,6 +258,72 @@ function registerGitHandlers(ipcMain, db) {
       )
     })
   })
+
+  // Per-session opt-in PR Auto Delivery state machine (gated on git.autoDelivery).
+  const autoDelivery = require('../llm/autoDelivery')
+  const featureFlags = require('../featureFlags')
+
+  ipcMain.handle('git:auto-delivery-get', (_e, { sessionId } = {}) => {
+    return { ok: true, config: autoDelivery.getSessionAutoDeliveryConfig(db, sessionId) }
+  })
+
+  ipcMain.handle('git:auto-delivery-set', async (_e, { sessionId, enabled, allowAutoMerge, prNumber } = {}) => {
+    if (!featureFlags.isEnabled(db, 'git.autoDelivery')) {
+      return { ok: false, disabled: true, error: 'git.autoDelivery is disabled' }
+    }
+    return await autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { enabled, allowAutoMerge, prNumber })
+  })
+
+  ipcMain.handle('git:auto-delivery-evaluate', async (_e, { sessionId, sessionBusy = false, pr = null } = {}) => {
+    const cfg = autoDelivery.getSessionAutoDeliveryConfig(db, sessionId)
+    if (!featureFlags.isEnabled(db, 'git.autoDelivery')) {
+      if (cfg.pendingAction != null) {
+        await autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { pendingAction: null })
+      }
+      return { ok: false, disabled: true, action: 'none', dropStale: true, reason: 'flag_disabled', prompt: null, pendingAction: null }
+    }
+    if (cfg.prNumber != null && pr && typeof pr === 'object' && pr.number != null && Number(pr.number) !== Number(cfg.prNumber)) {
+      return { ok: false, action: 'none', dropStale: false, reason: 'pr_mismatch', prompt: null, pendingAction: cfg.pendingAction }
+    }
+    let pending = autoDelivery.reconcilePendingDelivery(cfg.pendingAction, pr)
+    const step = autoDelivery.evaluateAutoDeliveryStep({
+      enabled: cfg.enabled,
+      allowAutoMerge: cfg.allowAutoMerge,
+      sessionBusy: Boolean(sessionBusy),
+      pr,
+    })
+    if (step.dropStale) {
+      pending = null
+      if (cfg.pendingAction != null) {
+        await autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { pendingAction: null })
+      }
+      return { ok: true, ...step, pendingAction: null }
+    }
+    if (step.action !== 'none') {
+      const prNum = pr?.number != null ? Number(pr.number) : cfg.prNumber
+      const alreadyPending = pending
+        && pending.action === step.action
+        && (pending.prNumber == null || prNum == null || Number(pending.prNumber) === Number(prNum))
+      if (alreadyPending) {
+        if (pending !== cfg.pendingAction) {
+          await autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { pendingAction: pending })
+        }
+        return { ok: true, action: 'none', dropStale: false, reason: 'pending_exists', prompt: null, pendingAction: pending }
+      }
+      pending = {
+        action: step.action,
+        prNumber: prNum ?? null,
+        prompt: step.prompt,
+        updatedAt: new Date().toISOString(),
+      }
+      await autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { pendingAction: pending })
+      return { ok: true, ...step, pendingAction: pending }
+    }
+    if (pending !== cfg.pendingAction) {
+      await autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { pendingAction: pending })
+    }
+    return { ok: true, ...step, pendingAction: pending }
+  })
 }
 
 module.exports = { registerGitHandlers }

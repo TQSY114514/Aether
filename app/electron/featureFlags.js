@@ -91,6 +91,7 @@ const FLAG_DEFS = [
   { key: 'ux.sessionInsights',           default: false, category: 'ux',    description: 'Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions' },
   { key: 'task.autoContinueOnce',        default: false, category: 'agent', description: 'Interrupted-turn auto-continuation: retire crashed running tasks without replaying them and enqueue at most one visible continue task' },
   { key: 'agent.goalControl',            default: false, category: 'agent', description: 'Session-scoped persistent Goal Control with out-of-band pause/clear abort and premature-stop watchdog integration' },
+  { key: 'git.autoDelivery',             default: false, category: 'git',   description: 'Per-session opt-in PR Auto Delivery state machine (CI fail, conflict, draft green, ready/merge hints)' },
 ]
 
 const DEFS = Object.freeze(FLAG_DEFS.map(d => Object.freeze({ ...d })))

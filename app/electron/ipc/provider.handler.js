@@ -11,8 +11,16 @@ function registerProviderHandlers(ipcMain, db) {
     return p ? { ...p, api_key: db.maskKey(p.api_key) } : null
   })
   ipcMain.handle('provider:create', (_e, data) => db.addProvider(data))
-  ipcMain.handle('provider:update', (_e, id, data) => db.updateProvider(id, data))
-  ipcMain.handle('provider:delete', (_e, id) => db.deleteProvider(id))
+  ipcMain.handle('provider:update', (_e, id, data) => {
+    const res = db.updateProvider(id, data)
+    try { require('../llm/providerQuota').clearProviderQuotaCache(id) } catch {}
+    return res
+  })
+  ipcMain.handle('provider:delete', (_e, id) => {
+    const res = db.deleteProvider(id)
+    try { require('../llm/providerQuota').clearProviderQuotaCache(id) } catch {}
+    return res
+  })
 
   // Connectivity probe — delegated to the provider adapter (which owns the
   // /models-then-ping fallback and auth-error mapping).
@@ -118,6 +126,11 @@ function registerProviderHandlers(ipcMain, db) {
     } finally {
       clearTimeout(timeout)
     }
+  })
+
+  // Read-only snapshot of real upstream rate-limit headers (never fabricated/estimated).
+  ipcMain.handle('provider:quota', (_e, id) => {
+    return require('../llm/providerQuota').getProviderQuota(id)
   })
 }
 

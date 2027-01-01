@@ -262,6 +262,7 @@ interface Window {
       testLatency: (id: number, modelName?: string) => Promise<{ success: boolean; latencyMs: number; errorMessage?: string }>
       fetchModels: (id: number) => Promise<{ names: string[]; added: string[]; removed: string[] }>
       detectOllama: () => Promise<{ ok: boolean; providerId?: number; models?: string[]; recommended?: string | null; error?: string }>
+      quota: (id: number) => Promise<ProviderQuota | null>
     }
     model: {
       list: (providerId: number) => Promise<Model[]>
@@ -577,6 +578,9 @@ interface Window {
         }>
         error?: string
       }>
+      autoDeliveryGet: (sessionId: number) => Promise<{ ok: boolean; config: AutoDeliveryConfig }>
+      autoDeliverySet: (payload: { sessionId: number; enabled?: boolean; allowAutoMerge?: boolean; prNumber?: number | null }) => Promise<{ ok: boolean; disabled?: boolean; config?: AutoDeliveryConfig; error?: string }>
+      autoDeliveryEvaluate: (payload: { sessionId: number; sessionBusy?: boolean; pr?: { number?: number; state?: string; isDraft?: boolean; ciStatus?: string; mergeable?: string } | null }) => Promise<{ ok: boolean; disabled?: boolean; action: string; dropStale: boolean; reason: string; prompt: string | null; pendingAction?: any }>
     }
     model: {
       routeTier: (params: { taskType: string; userMessage: string }) => Promise<{ tier: string; modelName: string | null; modelId: number | null; rationale: string; eloScore: number | null; autoMode: boolean }>
@@ -749,4 +753,22 @@ interface SessionGoal {
   retryCount: number
   maxRetries: number
   updatedAt: string
+}
+
+interface ProviderQuota {
+  providerId: number
+  updatedAt: string
+  windows: Array<{
+    name: string
+    remaining: number | null
+    limit: number | null
+    resetAt: string | null
+  }>
+}
+
+interface AutoDeliveryConfig {
+  enabled: boolean
+  allowAutoMerge: boolean
+  prNumber: number | null
+  pendingAction: { action?: string; prNumber?: number; prompt?: string } | null
 }

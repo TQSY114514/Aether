@@ -2049,6 +2049,15 @@ const strings: Record<string, string> = {
   "slash.goal_set": "已設定目標：{0}",
   "slash.goal_paused": "目標已暫停並中止目前輪次。",
   "slash.goal_resumed": "目標已恢復。",
-  "slash.goal_cleared": "目標已清除並中止目前輪次。"
+  "slash.goal_cleared": "目標已清除並中止目前輪次。",
+  "settings.flags.desc.git.autoDelivery": "按工作階段顯式開啟的 PR 自動交付狀態機（CI 失敗、衝突、Draft 轉 Ready 與合併提示）",
+  "models.quota.label": "配額",
+  "models.quota.req": "請求 {0}/{1}",
+  "models.quota.tok": "Token {0}/{1}",
+  "models.quota.reset": "重設 {0}",
+  "settings.flags.category.git": "Git",
+  "models.quota.in_tok": "輸入 {0}/{1}",
+  "models.quota.out_tok": "輸出 {0}/{1}",
+  "models.quota.updated": "更新於 {0}"
 }
 export default strings

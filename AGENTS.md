@@ -177,6 +177,7 @@ disk. It is a chat client, an agent workbench, and an extensibility platform
 - Before changing subagents / nesting / supervision → read `docs/subagents.md`.
 - Before changing compaction / spills / FindingsLedger → read `docs/context-management.md`.
 - Full doc index → `docs/README.md`; release & tagging gate → `docs/releasing.md`.
+- **Read-time Maintenance**: if you spot a stale comment or doc while working on a change, fix it in the same PR rather than deferring it. Keep docs lightly layered: Spec (intent/invariants), Doc (current implementation), Note (trade-off rationale).
 
 ## Verification
 
