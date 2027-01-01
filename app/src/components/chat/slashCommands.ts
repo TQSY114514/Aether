@@ -11,6 +11,7 @@ import { showConfirm, showPrompt, showToast } from '@/components/ui/feedback'
 import { getFeatureFlagFresh, setFeatureFlag } from '@/utils/featureFlags'
 import { formatSessionAsMarkdown, downloadMarkdownFile } from '@/utils/exportMarkdown'
 import type { AgentMode, EffortLevel } from '@/store/types'
+import { runGoalSlashCommand } from './goalSlashAction'
 
 export type { AgentMode }
 
@@ -153,6 +154,16 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         useStore.getState().triggerToast(t('slash.poor_failed', '切换穷鬼省流模式失败，请重试'), 'error')
       }
     },
+  },
+  {
+    id: 'goal',
+    name: t('slash.goal', '会话目标'),
+    description: t('slash.goal_desc', '设置或控制当前会话持久目标（/goal <文本> | pause | resume | clear）'),
+    category: 'agent',
+    paramHint: '[<objective>|pause|resume|clear]',
+    argOptions: ['pause', 'resume', 'clear'],
+    requiresArg: true,
+    action: runGoalSlashCommand,
   },
 
   // ── Dev & Verification ─────────────────────────────────────────────────────

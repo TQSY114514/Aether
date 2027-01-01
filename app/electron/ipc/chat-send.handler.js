@@ -259,6 +259,20 @@ ipcMain.handle('chat:complete', handleChatComplete)
       } catch {}
     }
 
+    // Include authoritative session goal snapshot on turn start when agent.goalControl is enabled.
+    if (sessionId != null && typeof content === 'string') {
+      try {
+        const featureFlags = require('../featureFlags')
+        if (featureFlags.isEnabled(db, 'agent.goalControl')) {
+          const g = require('../llm/sessionGoal').getSessionGoal(db, sessionId)
+          if (g && g.status === 'active' && g.objective) {
+            const safeObj = g.objective.replace(/<\/?session_goal[^>]*>/gi, '')
+            content = `${content}\n\n<session_goal status="active" retries="${g.retryCount}/${g.maxRetries}">\n${safeObj}\n</session_goal>`
+          }
+        }
+      } catch {}
+    }
+
     // Get model & provider
     let model = db.getModel(modelId)
     if (!model) {

@@ -732,5 +732,21 @@ interface Window {
       list: (opts?: { limit?: number }) => Promise<Array<{ id: string; token: string; source: 'claude-code' | 'codex'; title: string; cwd: string | null; updatedAt: number; sizeBytes: number }>>
       read: (opts: { token: string; tailCount?: number }) => Promise<{ ok: boolean; source?: 'claude-code' | 'codex'; messages: Array<{ role: 'user' | 'assistant'; text: string; timestamp: string | null }>; error?: string }>
     }
+    goal: {
+      get: (sessionId: number) => Promise<{ ok: boolean; goal: SessionGoal | null }>
+      set: (payload: { sessionId: number; objective: string; maxRetries?: number }) => Promise<{ ok: boolean; disabled?: boolean; goal?: SessionGoal; error?: string }>
+      pause: (sessionId: number) => Promise<{ ok: boolean; goal: SessionGoal | null }>
+      resume: (sessionId: number) => Promise<{ ok: boolean; disabled?: boolean; goal?: SessionGoal; error?: string }>
+      clear: (sessionId: number) => Promise<{ ok: boolean; goal: SessionGoal | null }>
+      onUpdated: (cb: (payload: { sessionId: number; goal: SessionGoal | null }) => void) => () => void
+    }
   }
+}
+
+interface SessionGoal {
+  objective: string
+  status: 'active' | 'paused' | 'cleared'
+  retryCount: number
+  maxRetries: number
+  updatedAt: string
 }
