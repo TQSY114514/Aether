@@ -213,6 +213,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
       db.deleteAssistantAfterLastUser(sessionId)
     }
     db.touchSession(sessionId)
+    if (!regenerate && sessionId != null) {
+      try {
+        require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db)
+      } catch {}
+    }
 
     // Expand up to 2 @session:<id> digest mentions as explicitly untrusted data (never elevated into systemPrefix)
     if (typeof content === 'string' && /@session:\d+/.test(content)) {

@@ -2023,6 +2023,7 @@ const strings: Record<string, string> = {
   "evolve.flag_disabled": "請在 設定 > 功能開關 中啟用「Evolution Loop」。",
   "evolve.failed": "進化循環執行失敗。",
   "evolve.running": "執行中...",
-  "evolve.launch": "啟動"
+  "evolve.launch": "啟動",
+  "settings.flags.desc.task.autoContinueOnce": "中斷輪次自動續跑：重啟時將崩潰前執行中的任務標記為中斷（不重放），並最多自動入隊 1 條可見的 continue 續跑任務"
 }
 export default strings

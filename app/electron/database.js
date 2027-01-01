@@ -534,6 +534,8 @@ function initDatabase() {
   addCol("memory", "last_echoed_at", "DATETIME");
   addCol("agent_task", "tool_journal", "TEXT");
   addCol("agent_task", "kind", "TEXT NOT NULL DEFAULT 'task'");
+  addCol("agent_task", "continuation_of", "INTEGER");
+  addCol("agent_task", "continuation_count", "INTEGER NOT NULL DEFAULT 0");
 
   // agent_task status CHECK 迁移：旧库 CHECK 只允许 5 态 (pending/running/
   // done/cancelled/error)，Phase 0 状态机扩为 7 态 (queued/plan/paused)。
@@ -551,6 +553,8 @@ function initDatabase() {
     ) {
       const hasJournal = /tool_journal/.test(agentTaskSql.sql);
       const hasOwnerId = /owner_id/.test(agentTaskSql.sql);
+      const hasContOf = /continuation_of/.test(agentTaskSql.sql);
+      const hasContCount = /continuation_count/.test(agentTaskSql.sql);
       db.exec(`
         CREATE TABLE agent_task_new (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -567,16 +571,20 @@ function initDatabase() {
           result TEXT,
           tool_journal TEXT,
           owner_id TEXT,
+          continuation_of INTEGER,
+          continuation_count INTEGER NOT NULL DEFAULT 0,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME
         );
-        INSERT INTO agent_task_new (id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, tool_journal, owner_id, created_at, updated_at)
-          SELECT id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, ${hasJournal ? 'tool_journal' : 'NULL'}, ${hasOwnerId ? 'owner_id' : 'NULL'}, created_at, updated_at FROM agent_task;
+        INSERT INTO agent_task_new (id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, tool_journal, owner_id, continuation_of, continuation_count, created_at, updated_at)
+          SELECT id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, ${hasJournal ? 'tool_journal' : 'NULL'}, ${hasOwnerId ? 'owner_id' : 'NULL'}, ${hasContOf ? 'continuation_of' : 'NULL'}, ${hasContCount ? 'continuation_count' : '0'}, created_at, updated_at FROM agent_task;
         DROP TABLE agent_task;
         ALTER TABLE agent_task_new RENAME TO agent_task;
       `);
       addCol("agent_task", "tool_journal", "TEXT");
       addCol("agent_task", "owner_id", "TEXT");
+      addCol("agent_task", "continuation_of", "INTEGER");
+      addCol("agent_task", "continuation_count", "INTEGER NOT NULL DEFAULT 0");
     }
   } catch {}
 
@@ -1538,12 +1546,14 @@ function createAgentTask({
   max_retry = 2,
   kind = "task",
   status = "pending",
+  continuation_of = null,
+  continuation_count = 0,
 }) {
   const info = db
     .prepare(
-      "INSERT INTO agent_task (session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      "INSERT INTO agent_task (session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, continuation_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
-    .run(session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status);
+    .run(session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, Number(continuation_count) || 0);
   return Number(info.lastInsertRowid);
 }
 function getAgentTask(id) {
@@ -1557,6 +1567,8 @@ function getAgentTask(id) {
     priority: Number(row.priority),
     attempts: Number(row.attempts),
     max_retry: Number(row.max_retry),
+    continuation_of: row.continuation_of != null ? Number(row.continuation_of) : null,
+    continuation_count: Number(row.continuation_count) || 0,
   };
 }
 // Whitelisted patch columns only — prevents arbitrary SQL injection via caller.
@@ -1568,6 +1580,8 @@ const AGENT_TASK_PATCH_COLS = new Set([
   "priority",
   "max_retry",
   "tool_journal",
+  "continuation_of",
+  "continuation_count",
 ]);
 function updateAgentTask(id, patch) {
   const cols = Object.keys(patch || {}).filter((k) =>

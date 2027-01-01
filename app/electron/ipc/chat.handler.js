@@ -89,6 +89,9 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
     // signal to the renderer. DO NOT clear the map here — the abort handlers in
     // chat:send will delete their own entry after saving content.
     if (sessionId) {
+      try {
+        require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db)
+      } catch {}
       const msgIds = sessionMessagesMap.get(sessionId)
       if (msgIds) {
         for (const mid of msgIds) {

@@ -1035,6 +1035,8 @@ function rowToRecord(r) {
     priority: r.priority,
     maxRetry: Math.max(r.max_retry, 1),
     attempts: r.attempts,
+    continuationOf: r.continuation_of != null ? Number(r.continuation_of) : null,
+    continuationCount: Number(r.continuation_count) || 0,
     createdAt: new Date(r.created_at).getTime(),
     finalContent: r.result,
     error: r.error,
@@ -1046,14 +1048,48 @@ function rowToRecord(r) {
 }
 
 /**
+ * Cancel any queued auto-continuation tasks belonging to a session (user input wins).
+ */
+function cancelPendingContinuationsForSession(sessionId, db = _db) {
+  const targetSid = sessionId != null ? Number(sessionId) : null
+  if (targetSid == null || !Number.isFinite(targetSid)) return 0
+  let cancelled = 0
+  for (const t of tasks.values()) {
+    const owns = Number(t.sessionId) === targetSid || Number(t.parentSessionId) === targetSid
+    if (owns && (t.continuationCount || 0) > 0 && t.status === 'queued') {
+      t.status = 'cancelled'
+      t.error = 'cancelled_by_user_input'
+      persist(t)
+      cancelled++
+    }
+  }
+  if (db && typeof db.prepare === 'function') {
+    try {
+      const info = db.prepare(
+        "UPDATE agent_task SET status = 'cancelled', error = 'cancelled_by_user_input', updated_at = datetime('now','localtime') WHERE (session_id = ? OR parent_session_id = ?) AND continuation_count > 0 AND status IN ('pending', 'queued')"
+      ).run(targetSid, targetSid)
+      if (info && Number(info.changes) > cancelled) cancelled = Number(info.changes)
+    } catch {}
+  }
+  return cancelled
+}
+
+/**
  * Rehydrate queued/running/plan/paused tasks from the agent_task table
  * (crash-safe): unfinished tasks are re-loaded; queued ones are re-scheduled
  * if the queue flag is on; paused stays paused; plan stays plan (waits for
- * approval). Call after the DB is open, before the first list.
+ * approval). When `task.autoContinueOnce` is enabled, interrupted `running`
+ * tasks are retired without replay and at most one visible `continue` task is
+ * enqueued (Lody interrupted-turn-continuation invariant).
  */
 function restorePendingTasks(db) {
   if (!db || typeof db.listAgentTasks !== 'function') return
   setDatabase(db)
+  let autoContinueOnce = false
+  try {
+    autoContinueOnce = require('../featureFlags').isEnabled(db, 'task.autoContinueOnce')
+  } catch { autoContinueOnce = false }
+
   let resumed = 0
   for (const r of (db.listAgentTasks(200) || [])) {
     if (r.kind === 'subagent') continue
@@ -1061,6 +1097,53 @@ function restorePendingTasks(db) {
     if (st !== 'queued' && st !== 'running' && st !== 'plan' && st !== 'paused') continue
     if (tasks.has(r.id)) continue
     const record = rowToRecord(r)
+
+    if (st === 'running' && autoContinueOnce) {
+      // Non-replay invariant: retire interrupted execution so partial side effects are never re-dispatched.
+      record.status = 'cancelled'
+      record.error = 'interrupted_by_restart'
+      persist(record)
+      // At most once: if a continuation itself was interrupted, stop instead of crash-looping.
+      if ((Number(r.continuation_count) || 0) === 0 && typeof db.createAgentTask === 'function') {
+        try {
+          const contTitle = `Continue: ${String(r.title || 'task').slice(0, 80)}`
+          const contId = db.createAgentTask({
+            session_id: r.session_id ?? null,
+            parent_session_id: r.parent_session_id ?? null,
+            title: contTitle,
+            content: 'continue',
+            model_id: r.model_id ?? null,
+            agent_mode: r.agent_mode || 'ask',
+            priority: Number(r.priority) || 0,
+            max_retry: 1,
+            kind: 'task',
+            status: 'queued',
+            continuation_of: r.id,
+            continuation_count: 1,
+          })
+          if (contId != null) {
+            const contRec = rowToRecord({
+              ...r,
+              id: Number(contId),
+              title: contTitle,
+              content: 'continue',
+              status: 'queued',
+              attempts: 0,
+              max_retry: 1,
+              error: null,
+              result: null,
+              tool_journal: null,
+              continuation_of: r.id,
+              continuation_count: 1,
+            })
+            tasks.set(contRec.id, contRec)
+            resumed++
+          }
+        } catch {}
+      }
+      continue
+    }
+
     // running 恢复成 queued（进程已死，原运行中断——按队列重排重跑）
     if (st === 'running') {
       record.status = 'queued'
@@ -1083,6 +1166,7 @@ module.exports = {
   listTasks,
   getTask,
   restorePendingTasks,
+  cancelPendingContinuationsForSession,
   // 兼容别名：旧代码引用 MAX_CONCURRENT_TASKS 仍可用（默认值）。
   MAX_CONCURRENT_TASKS: DEFAULT_CONCURRENT_TASKS,
   getConcurrencyLimit,
