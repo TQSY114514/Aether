@@ -1657,6 +1657,7 @@
   "settings.flags.desc.agent.runtimeGuardrails": "Runtime hard guardrails: vertical subagent reporting, compact reads (12 tail), hard spend cap, allowed models, atomic claims, and premature-stop watchdog",
   "settings.flags.desc.agent.oracleAndBlindReview": "Cross-family Oracle second opinion and blind independent diff verification with persistent irrelevant suppression",
   "settings.flags.desc.arena.evolutionLoop": "Evolution Loop: infer verify commands, run parallel shadow candidates with dual-judge blind review + simplicity ranking, and archive refs",
+  "settings.flags.desc.ux.sessionInsights": "Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions",
   "settings.flags.collapse": "Collapse",
   "settings.flags.expand": "Show all flags",
   "settings.providers.defaults_tab": "Defaults, Personas & Reasoning",

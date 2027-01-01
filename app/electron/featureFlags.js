@@ -88,6 +88,7 @@ const FLAG_DEFS = [
   { key: 'agent.runtimeGuardrails',      default: false, category: 'agent', description: 'Runtime hard guardrails: vertical subagent reporting, compact reads (12 tail), hard spend cap, allowed models, atomic claims, and premature-stop watchdog' },
   { key: 'agent.oracleAndBlindReview',   default: false, category: 'agent', description: 'Cross-family Oracle second opinion and blind independent diff verification with persistent irrelevant suppression' },
   { key: 'arena.evolutionLoop',          default: false, category: 'agent', description: 'Evolution Loop: infer verify commands, run parallel shadow candidates with dual-judge blind review + simplicity ranking, and archive refs' },
+  { key: 'ux.sessionInsights',           default: false, category: 'ux',    description: 'Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions' },
 ]
 
 const DEFS = Object.freeze(FLAG_DEFS.map(d => Object.freeze({ ...d })))

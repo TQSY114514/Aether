@@ -613,9 +613,40 @@ function commitHandoff({ db, parentSessionId, prompt, title = null, modelId = nu
   return runTx()
 }
 
+/**
+ * Build a compact, bounded digest of another session suitable for `@session`
+ * mentions (total length strictly bounded by `maxChars`, derived from the
+ * handoff draft summarizer).
+ */
+async function buildCompactSessionDigest(db, sessionId, opts = {}) {
+  const sId = Number(sessionId)
+  if (!db || !Number.isInteger(sId) || sId <= 0) return ''
+  const maxChars = Math.max(200, Math.min(Number(opts.maxChars) || 1200, 4000))
+  let draftRes
+  try {
+    draftRes = await generateHandoffDraft({ db, sessionId: sId, goal: opts.goal || '' })
+  } catch {
+    return ''
+  }
+  const raw = typeof draftRes === 'string'
+    ? draftRes
+    : (draftRes?.draftPrompt || draftRes?.draft || draftRes?.prompt || '')
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return ''
+  const header = `[Referenced Session #${sId} Digest]\n`
+  const marker = '\n...(truncated)'
+  const bodyBudget = Math.max(0, maxChars - header.length)
+  if (trimmed.length <= bodyBudget) {
+    return `${header}${trimmed}`
+  }
+  const sliceLen = Math.max(0, bodyBudget - marker.length)
+  return `${header}${trimmed.slice(0, sliceLen)}${marker}`.slice(0, maxChars)
+}
+
 module.exports = {
   generateHandoffDraft,
   commitHandoff,
   deriveHandoffTitle,
   buildFallbackDraft,
+  buildCompactSessionDigest,
 }

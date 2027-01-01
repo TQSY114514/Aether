@@ -1669,6 +1669,7 @@ const strings: Record<string, string> = {
   "settings.flags.desc.agent.runtimeGuardrails": "執行期硬護欄：子代理垂直回報、精簡讀取（預設末 12 條）、硬費用上限、模型白名單、原子任務認領與防早停看門狗",
   "settings.flags.desc.agent.oracleAndBlindReview": "跨模型家族 Oracle 第二意見與無筆記盲審覆核，支援誤報持久抑制",
   "settings.flags.desc.arena.evolutionLoop": "演化循環：自動推導驗證指令、影子倉庫並行試錯、盲審與簡潔度雙裁判排序並歸檔引用",
+  "settings.flags.desc.ux.sessionInsights": "會話復盤洞察：規模分級（XS/S/M/L）、低效模式診斷、改進開場提示草稿與 AGENTS.md 坑點建議",
   "settings.flags.collapse": "收起明細",
   "settings.flags.expand": "展開逐項開關",
   "settings.providers.defaults_tab": "預設設定、人設與推理",
