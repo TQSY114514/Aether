@@ -30,11 +30,14 @@ describe('runtime guardrails (PR #201)', () => {
     expect(planBlocked.decision).toBe('block')
   })
 
-  it('parseRoleMarkdown rejects tools: all and privileged meta-tools', () => {
+  it('parseRoleMarkdown rejects tools: all on read-only roles and privileged meta-tools', () => {
     const { parseRoleMarkdown } = require('../electron/llm/agentRoles')
-    expect(parseRoleMarkdown('---\nname: bad1\ntools: all\n---\nhi', 'bad1')).toBeNull()
+    expect(parseRoleMarkdown('---\nname: bad1\nread-only: true\ntools: all\n---\nhi', 'bad1')).toBeNull()
     expect(parseRoleMarkdown('---\nname: bad2\ntools: [read_file, ExitSpecMode]\n---\nhi', 'bad2')).toBeNull()
     expect(parseRoleMarkdown('---\nname: bad3\ntools: GenerateDroid\n---\nhi', 'bad3')).toBeNull()
+    const rw = parseRoleMarkdown('---\nname: rw_build\nread-only: false\ntools: all\n---\nhi', 'rw_build')
+    expect(rw).toBeTruthy()
+    expect(rw.allowTools).toBeNull()
     const ok = parseRoleMarkdown('---\nname: good\nread-only: true\ntools: [read_file, grep_search]\n---\nhi', 'good')
     expect(ok).toBeTruthy()
     expect(ok.allowTools).toEqual(['read_file', 'grep_search'])
