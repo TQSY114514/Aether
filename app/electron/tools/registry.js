@@ -2,7 +2,7 @@
 const fs = require('fs')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
-const { runCommand, runShellCommand, runCommandSync, killTree } = require('./exec')
+const { runCommand, runShellCommand, runCommandSync, isShellBinary, killTree } = require('./exec')
 const {
   checkWritePath,
   checkCommand,
@@ -369,22 +369,31 @@ function rgAvailable() {
   return _rgAvailableCache
 }
 
-function grepWithRipgrep({ cwd, glob: globPattern, pattern }) {
+function grepWithRipgrep({ cwd, glob: globPattern, pattern, filePath = null }) {
   const pat = String(pattern || '')
   if (!pat) return Promise.resolve('')
   return new Promise((resolve) => {
     const args = ['--line-number', '--no-heading', '--max-count=50']
-    if (globPattern) args.push('--glob', globPattern)
-    args.push('--', pat, '.')
+    if (filePath) args.push('--with-filename')
+    if (globPattern && !filePath) args.push('--glob', globPattern)
+    args.push('--', pat, filePath ? path.basename(filePath) : '.')
     let child
-    try { child = spawn('rg', args, { cwd: cwd || process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch { resolve(null); return }
+    const spawnCwd = filePath ? path.dirname(filePath) : (cwd || process.cwd())
+    try { child = spawn('rg', args, { cwd: spawnCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch { resolve(null); return }
     let stdout = ''; let stderr = ''; let done = false
-    const finish = (val = stdout) => { if (!done) { done = true; resolve(val) } }
+    let killTimer = null
+    const finish = (val = stdout) => {
+      if (done) return
+      done = true
+      if (killTimer) { clearTimeout(killTimer); killTimer = null }
+      resolve(val)
+    }
     child.stdout.on('data', (d) => { stdout += d.toString(); if (stdout.length > MAX_GREP_BYTES) { try { child.kill() } catch {}; finish() } })
     child.stderr.on('data', (d) => { stderr += d.toString() })
     child.on('error', () => finish(null))
-    child.on('close', (code) => { if (code === 2 && !stdout) resolve(null); else finish() })
-    setTimeout(() => { if (!done) { try { child.kill() } catch {}; finish() } }, 15000)
+    child.on('close', (code) => { if (code === 2 && !stdout) finish(null); else finish() })
+    killTimer = setTimeout(() => { if (!done) { try { child.kill() } catch {}; finish() } }, 15000)
+    if (typeof killTimer.unref === 'function') killTimer.unref()
   })
 }
 
@@ -439,6 +448,40 @@ function formatShellResult(stdout, stderr, exitCode, timedOut) {
 // Code-style). Resolves with the same shape as runCommand so the existing
 // formatShellResult path is unchanged. Used by run_command when ctx.onStream
 // is available; falls back to the buffered runCommand otherwise.
+// Split a simple command string into [exe, ...args] without invoking a shell.
+// Returns null if shell metacharacters, unmatched quotes, env assignments, or a
+// shell binary are present, so callers route those through cmd.exe / sh -c.
+function parseSimpleArgv(cmd) {
+  const raw = String(cmd ?? '').trim()
+  if (!raw) return null
+  const shellMeta = process.platform === 'win32'
+    ? /[|&;`$(){}!<>~\n\r*?\[\]^%]/
+    : /[|&;`$(){}!\\<>~\n\r*?\[\]]/
+  if (shellMeta.test(raw)) return null
+  const tokens = []
+  let cur = '', quote = ''
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i]
+    if (quote) {
+      if (ch === quote) quote = ''
+      else cur += ch
+    } else if (ch === '"' || ch === "'") {
+      quote = ch
+    } else if (/\s/.test(ch)) {
+      if (cur) { tokens.push(cur); cur = '' }
+    } else {
+      cur += ch
+    }
+  }
+  if (quote) return null
+  if (cur) tokens.push(cur)
+  if (tokens.length === 0) return null
+  if (isShellBinary(tokens[0])) return null
+  // Leading KEY=VAL assignment needs a shell
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0])) return null
+  return tokens
+}
+
 function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
   if (signal?.aborted) {
     return Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
@@ -446,8 +489,12 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
   const { spawn } = require('child_process')
   const isWin = process.platform === 'win32'
   const rawCmd = String(cmd ?? '')
-  const command = isWin ? 'cmd.exe' : '/bin/sh'
-  const args = isWin ? ['/d', '/s', '/c', `"${rawCmd}"`] : ['-c', rawCmd]
+  const simpleArgv = parseSimpleArgv(rawCmd)
+  const useShell = !simpleArgv
+  const command = useShell ? (isWin ? 'cmd.exe' : '/bin/sh') : simpleArgv[0]
+  const args = useShell
+    ? (isWin ? ['/d', '/s', '/c', `"${rawCmd}"`] : ['-c', rawCmd])
+    : simpleArgv.slice(1)
   return new Promise((resolve, reject) => {
     let stdout = '', stderr = '', timedOut = false, settled = false
     let killGraceTimer = null
@@ -455,7 +502,7 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
     const child = spawn(command, args, {
       cwd,
       shell: false,
-      windowsVerbatimArguments: isWin,
+      windowsVerbatimArguments: useShell && isWin,
       detached: !isWin,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
@@ -774,9 +821,67 @@ function resolveWorkspacePath(rawPath, ctx) {
   if (!p || path.isAbsolute(p)) return p
   try {
     const root = getWorkspaceRoot(ctx?.sessionId)
-    if (root) return path.resolve(root, p)
+    if (root) return path.join(root, p)
   } catch {}
   return p
+}
+
+function resolveWorkspaceDir(rawDir, ctx) {
+  const resolved = resolveWorkspacePath(rawDir, ctx)
+  if (resolved) return resolved
+  try {
+    const root = getWorkspaceRoot(ctx?.sessionId)
+    if (root) return root
+  } catch {}
+  return process.cwd()
+}
+
+function grepSingleFileStream(filePath, re, { maxHits = 200, maxBytes = MAX_GREP_BYTES } = {}) {
+  return new Promise((resolve, reject) => {
+    const hits = []
+    const label = path.basename(filePath)
+    let lineNo = 0
+    let carry = ''
+    let bytesOut = 0
+    let finished = false
+    const stream = fs.createReadStream(filePath, { encoding: 'utf8' })
+    const done = (err) => {
+      if (finished) return
+      finished = true
+      try { stream.destroy() } catch {}
+      if (err) reject(err)
+      else resolve(hits.join('\n').slice(0, maxBytes) || '(no matches)')
+    }
+    const checkLine = (line) => {
+      lineNo += 1
+      const cleaned = line.endsWith('\r') ? line.slice(0, -1) : line
+      if (re.test(cleaned)) {
+        const entry = `${label}:${lineNo}: ${cleaned.trim().slice(0, 200)}`
+        hits.push(entry)
+        bytesOut += entry.length + 1
+        if (hits.length >= maxHits || bytesOut >= maxBytes) {
+          done()
+          return false
+        }
+      }
+      return true
+    }
+    stream.on('data', (chunk) => {
+      if (finished) return
+      const parts = (carry + chunk).split('\n')
+      carry = parts.pop() ?? ''
+      for (const line of parts) {
+        if (!checkLine(line)) return
+      }
+    })
+    stream.on('end', () => {
+      if (finished) return
+      // Avoid emitting a synthetic blank line for 0-byte files or trailing newlines.
+      if (carry.length > 0) checkLine(carry)
+      done()
+    })
+    stream.on('error', (err) => done(err))
+  })
 }
 
 // ──  ─────────────────────────────────────────────────────────
@@ -801,30 +906,36 @@ const TOOLS = [
     return fs.readdirSync(p, { withFileTypes: true }).map(e => e.isDirectory() ? e.name + '/' : e.name).join('\n') || '(empty)'
   }},
   { name: 'glob_find', description: 'Find files by glob (up to 100).', risk: 'safe', parameters: { type: 'object', properties: { pattern: { type: 'string' }, cwd: { type: 'string' } }, required: ['pattern', 'cwd'] }, run: async (args, ctx) => {
-    const pattern = String(args.pattern || ''); const cwd = resolveWorkspacePath(args.cwd, ctx)
+    const pattern = String(args.pattern || ''); const cwd = resolveWorkspaceDir(args.cwd, ctx)
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
-    const m = await globFiles(pattern, { cwd: cwd || undefined, absolute: true, nodir: true })
+    const m = await globFiles(pattern, { cwd, absolute: true, nodir: true })
     return m.slice(0, 100).join('\n') || '(no matches)'
   }},
   { name: 'grep_search', description: 'Search file contents by regex (up to 50 hits).', risk: 'safe', parameters: { type: 'object', properties: { pattern: { type: 'string' }, cwd: { type: 'string' }, glob: { type: 'string' } }, required: ['pattern', 'cwd'] }, run: async (args, ctx) => {
-    const pattern = String(args.pattern || ''); const cwd = resolveWorkspacePath(args.cwd, ctx)
-    if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
+    const pattern = String(args.pattern || ''); const targetCwd = resolveWorkspaceDir(args.cwd, ctx)
+    if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(targetCwd, ctx, 'cwd')
     let re; try { re = new RegExp(pattern) } catch (e) { return `invalid regex: ${e.message}` }
-    const targetCwd = cwd || process.cwd()
     let cwdStat = null
     try { cwdStat = fs.statSync(targetCwd) } catch (e) { if (e && e.code === 'ENOENT') throw e }
     if (cwdStat && cwdStat.isFile()) {
-      const text = fs.readFileSync(targetCwd, 'utf-8')
-      const lines = text.split('\n')
-      const hits = []
-      const label = path.basename(targetCwd)
-      for (let i = 0; i < lines.length; i++) {
-        if (re.test(lines[i])) {
-          hits.push(`${label}:${i + 1}: ${lines[i].trim().slice(0, 200)}`)
-          if (hits.length >= 200) break
-        }
+      if (args.glob) {
+        const globRe = simpleGlobToRegExp(String(args.glob))
+        const base = path.basename(targetCwd)
+        let relPosix = base
+        try {
+          const root = getWorkspaceRoot(ctx?.sessionId)
+          if (root) {
+            const rel = path.relative(root, targetCwd)
+            if (rel && !rel.startsWith('..')) relPosix = process.platform === 'win32' ? rel.replace(/\\/g, '/') : rel
+          }
+        } catch {}
+        if (globRe && !globRe.test(base) && !globRe.test(relPosix)) return '(no matches)'
       }
-      return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
+      if (rgAvailable()) {
+        const o = await grepWithRipgrep({ cwd: path.dirname(targetCwd), pattern, filePath: targetCwd })
+        if (o !== null) return formatRipgrepLines(o, path.dirname(targetCwd))
+      }
+      return grepSingleFileStream(targetCwd, re, { maxHits: 200, maxBytes: MAX_GREP_BYTES })
     }
     if (rgAvailable()) { const o = await grepWithRipgrep({ cwd: targetCwd, glob: args.glob, pattern }); if (o !== null) return formatRipgrepLines(o, targetCwd) }
     if (!/[.*+?^${}()|[\]\\]/.test(pattern)) {
@@ -836,7 +947,7 @@ const TOOLS = [
           const globRe = simpleGlobToRegExp(globPattern)
           if (globRe) {
             const gRes = await rustEngine.grep({
-              root: cwd,
+              root: targetCwd,
               query: pattern,
               caseSensitive: true,
               extensions: exts,
@@ -862,10 +973,10 @@ const TOOLS = [
         }
       } catch {}
     }
-    const files = await globFiles(args.glob || '**/*', { cwd: cwd || undefined, absolute: true, nodir: true })
+    const files = await globFiles(args.glob || '**/*', { cwd: targetCwd, absolute: true, nodir: true })
     const hits = []; outer: for (const f of files.slice(0, 2000)) {
       try { const text = fs.readFileSync(f, 'utf-8'); const lines = text.split('\n')
-        for (let i = 0; i < lines.length; i++) { if (re.test(lines[i])) { hits.push(`${path.relative(cwd || path.dirname(f), f)}:${i + 1}: ${lines[i].trim().slice(0, 200)}`); if (hits.length >= 200) break outer } }
+        for (let i = 0; i < lines.length; i++) { if (re.test(lines[i])) { hits.push(`${path.relative(targetCwd || path.dirname(f), f)}:${i + 1}: ${lines[i].trim().slice(0, 200)}`); if (hits.length >= 200) break outer } }
       } catch {}
     } return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
   }},
@@ -993,7 +1104,7 @@ const TOOLS = [
 
   // ── Write tools ─────────────────────────────────────────────────────
   { name: 'write_file', description: 'Write text to a file. DANGEROUS.', risk: 'dangerous', parameters: { type: 'object', properties: { path: { type: 'string' }, content: { type: 'string' } }, required: ['path', 'content'] }, run: async (args, ctx) => {
-    const p = String(args.path || ''); const c = String(args.content ?? ''); if (!p) throw new Error('path is required')
+    const p = resolveWorkspacePath(args.path, ctx); const c = String(args.content ?? ''); if (!p) throw new Error('path is required')
     assertWritePathAllowed(p, ctx)
     try {
       if (fs.existsSync(p)) {
@@ -1020,7 +1131,7 @@ const TOOLS = [
     return `wrote ${c.length} chars to ${p}${diagSuffix}`
   }},
   { name: 'edit_file', description: 'Replace text in a file. DANGEROUS.', risk: 'dangerous', parameters: { type: 'object', properties: { path: { type: 'string' }, old_string: { type: 'string' }, new_string: { type: 'string' }, replace_all: { type: 'boolean' } }, required: ['path', 'old_string', 'new_string'] }, run: async (args, ctx) => {
-    const p = String(args.path || ''); const o = String(args.old_string ?? ''); const n = String(args.new_string ?? '')
+    const p = resolveWorkspacePath(args.path, ctx); const o = String(args.old_string ?? ''); const n = String(args.new_string ?? '')
     const replaceAll = Boolean(args.replace_all)
     if (!p || !o) throw new Error('path and old_string are required')
     assertWritePathAllowed(p, ctx)
@@ -1091,7 +1202,7 @@ const TOOLS = [
     return `edited ${p}${diagSuffix}`
   }},
   { name: 'apply_patch', description: 'Apply a unified diff patch or Aider-style SEARCH/REPLACE blocks. DANGEROUS.', risk: 'dangerous', parameters: { type: 'object', properties: { path: { type: 'string' }, patch: { type: 'string' } }, required: ['path', 'patch'] }, run: async (args, ctx) => {
-    const p = String(args.path || ''); const pt = String(args.patch || ''); if (!p || !pt) throw new Error('path and patch required')
+    const p = resolveWorkspacePath(args.path, ctx); const pt = String(args.patch || ''); if (!p || !pt) throw new Error('path and patch required')
     assertWritePathAllowed(p, ctx)
     const orig = await fs.promises.readFile(p, 'utf-8')
     let cleanedPatch = pt
@@ -1170,8 +1281,8 @@ const TOOLS = [
       }
       if (backendId !== 'docker') {
         // Stream live stdout/stderr to the renderer when ctx.onStream is wired
-        // up (chat/agent turns). Falls back to buffered runCommand for callers
-        // without a streaming sink (e.g. headless SDK without onStream).
+        // up (chat/agent turns). Falls back to buffered runCommand (direct argv)
+        // or runShellCommand (shell metacharacters/binaries) otherwise.
         const onStream = ctx?.onStream
         if (onStream) {
           return runCommandStreaming(cmd, {
@@ -1184,7 +1295,10 @@ const TOOLS = [
             return tapWrap(stdout, stderr, exitCode, timedOut)
           })
         }
-        return runShellCommand(cmd, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal })
+        const simpleArgv = parseSimpleArgv(cmd)
+        return (simpleArgv
+          ? runCommand(simpleArgv[0], simpleArgv.slice(1), { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal })
+          : runShellCommand(cmd, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal }))
           .then(({ stdout, stderr, exitCode, timedOut, aborted }) => {
             if (aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
             return tapWrap(stdout, stderr, exitCode, timedOut)

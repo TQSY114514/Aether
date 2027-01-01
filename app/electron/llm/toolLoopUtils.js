@@ -101,7 +101,7 @@ function classifyToolError(errMsg) {
   const m = String(errMsg || '')
   if (/timed?\s*out|timeout/i.test(m)) return { kind: 'timeout', recover: { action: 'retry', hint: '工具执行超时，可重试或增大超时时间' } }
   if (/permission|denied|forbidden|EACCES/i.test(m)) return { kind: 'permission_denied', recover: { action: 'ask', hint: '权限不足，请在设置中检查 workspace 权限' } }
-  if (/not\s*found|ENOENT|no\s*such/i.test(m)) return { kind: 'env_missing_dependency', recover: { action: 'none', hint: '文件或命令不存在，请检查路径或安装依赖' } }
+  if (/\bnot\s+found\b|ENOENT|no\s+such/i.test(m) && !/\bENOTFOUND\b/i.test(m)) return { kind: 'env_missing_dependency', recover: { action: 'none', hint: '文件或命令不存在，请检查路径或安装依赖' } }
   if (/MODULE_NOT_FOUND|Cannot find module/i.test(m)) return { kind: 'env_missing_dependency', recover: { action: 'none', hint: '缺少依赖模块，请运行 npm install' } }
   if (/test\s*(fail|error)|assert/i.test(m)) return { kind: 'test_failure', recover: { action: 'none', hint: '测试失败，请查看错误详情' } }
   if (/invalid\s*arg|TypeError|required\s*param|missing\s*field/i.test(m)) return { kind: 'model_invalid_args', recover: { action: 'retry', hint: '参数无效，模型可能误解了指令' } }
@@ -354,7 +354,7 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
     const verdict = classifyError(new Error(result.error))
     if (!verdict.retryable || verdict.kind === 'abort' || verdict.kind === 'auth') return result
     const toolVerdict = classifyToolError(result.error)
-    if (toolVerdict.recover?.action === 'none' || toolVerdict.kind === 'permission_denied') return result
+    if (toolVerdict.kind === 'permission_denied' || toolVerdict.kind === 'env_missing_dependency' || toolVerdict.kind === 'test_failure') return result
     if (attempt < TOOL_RETRY_MAX) {
       const backoff = TOOL_RETRY_BASE_MS * Math.pow(2, attempt)
       await sleep(backoff)

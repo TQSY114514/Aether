@@ -87,6 +87,37 @@ describe('tool call bug fixes', () => {
     const outNoRg = await grepSearch.run({ pattern: 'module\\.exports', cwd: filePath }, { agentMode: 'act' })
     expect(outNoRg).toContain('sample.js:2:')
     expect(outNoRg).toContain('module.exports')
+
+    // Single-file glob exclusion
+    const excluded = await grepSearch.run({ pattern: 'alpha', cwd: filePath, glob: '**/*.ts' }, { agentMode: 'act' })
+    expect(excluded).toBe('(no matches)')
+
+    // Empty file and trailing newline must not synthesize blank-line matches for ^$
+    const emptyFile = path.join(tmpDir, 'sub', 'empty.txt')
+    fs.writeFileSync(emptyFile, '', 'utf8')
+    expect(await grepSearch.run({ pattern: '^$', cwd: emptyFile }, { agentMode: 'act' })).toBe('(no matches)')
+
+    const trailingNl = path.join(tmpDir, 'sub', 'trailing.txt')
+    fs.writeFileSync(trailingNl, 'hello\n', 'utf8')
+    expect(await grepSearch.run({ pattern: '^$', cwd: trailingNl }, { agentMode: 'act' })).toBe('(no matches)')
+  })
+
+  it('grep_search resolves empty cwd to session workspace root and write_file/edit_file follow it', async () => {
+    const sessionId = 999901
+    sandbox.setWorkspaceRootForSession(sessionId, tmpDir)
+    const writeFile = getTool('write_file')
+    const editFile = getTool('edit_file')
+    const grepSearch = getTool('grep_search')
+
+    await writeFile.run({ path: 'sub/created.txt', content: 'needle_one\n' }, { sessionId, agentMode: 'act' })
+    expect(fs.readFileSync(path.join(tmpDir, 'sub', 'created.txt'), 'utf8')).toBe('needle_one\n')
+
+    await editFile.run({ path: 'sub/created.txt', old_string: 'needle_one', new_string: 'needle_two' }, { sessionId, agentMode: 'act' })
+    expect(fs.readFileSync(path.join(tmpDir, 'sub', 'created.txt'), 'utf8')).toBe('needle_two\n')
+
+    process.env.AETHER_DISABLE_RG = '1'
+    const hits = await grepSearch.run({ pattern: 'needle_two', cwd: '' }, { sessionId, agentMode: 'act' })
+    expect(hits).toContain('created.txt')
   })
 
   it('grep_search rejects non-existent cwd with ENOENT instead of (no matches)', async () => {
@@ -97,7 +128,11 @@ describe('tool call bug fixes', () => {
     ).rejects.toThrow(/ENOENT/i)
   })
 
-  it('runToolWithTimeout does not retry ENOENT or permission errors', async () => {
+  it('runToolWithTimeout does not retry ENOENT or permission errors, while classifyToolError preserves ENOTFOUND', async () => {
+    const { classifyToolError } = require('../electron/llm/toolLoopUtils')
+    expect(classifyToolError('getaddrinfo ENOTFOUND api.example.com').kind).not.toBe('env_missing_dependency')
+    expect(classifyToolError('ENOENT: no such file or directory').kind).toBe('env_missing_dependency')
+
     let enoentCalls = 0
     const t0 = Date.now()
     const res1 = await runToolWithTimeout(
