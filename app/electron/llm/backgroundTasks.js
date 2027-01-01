@@ -251,8 +251,8 @@ function queueModeEnabled() {
 }
 
 function stripRecord(record) {
-  // Remove internal-only fields before sending to renderer.
-  const { controller, emit, ...rest } = record
+  // Remove internal-only / non-structured-cloneable fields before sending to renderer.
+  const { controller, emit, db: _recDb, ...rest } = record
   return rest
 }
 
@@ -1047,29 +1047,89 @@ function rowToRecord(r) {
   }
 }
 
+function _isOtherProcessAlive(ownerId) {
+  if (!ownerId || typeof ownerId !== 'string') return false
+  const m = ownerId.match(/^pid:(\d+)$/)
+  if (!m) return false
+  const pid = Number(m[1])
+  if (!Number.isInteger(pid) || pid <= 0 || pid === process.pid) return false
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (e) {
+    // EPERM means the process exists under another user; ESRCH means it is gone.
+    return !!(e && e.code === 'EPERM')
+  }
+}
+
+function _isSessionEligibleForContinuation(db, row) {
+  if (!db || typeof db.getSession !== 'function') return true
+  const checkIds = []
+  if (row.parent_session_id != null) checkIds.push(Number(row.parent_session_id))
+  if (row.session_id != null && Number(row.session_id) !== Number(row.parent_session_id)) {
+    checkIds.push(Number(row.session_id))
+  }
+  for (const sid of checkIds) {
+    if (!Number.isFinite(sid) || sid <= 0) continue
+    try {
+      const s = db.getSession(sid)
+      if (!s) return false
+      if (Number(s.archived) === 1 || s.status === 'archived' || s.status === 'deleted') return false
+    } catch {
+      return true
+    }
+  }
+  return true
+}
+
+function _buildContinuationContent(row) {
+  const origTitle = String(row.title || '').trim().slice(0, 120)
+  const origContent = String(row.content || '').trim().slice(0, 800)
+  if (!origContent) return 'continue'
+  return [
+    `Continue the interrupted task${origTitle ? ` "${origTitle}"` : ''}.`,
+    'Original instructions:',
+    origContent,
+    '',
+    'Note: the previous run was interrupted before completion. Inspect current state first and avoid repeating completed side effects.',
+  ].join('\n')
+}
+
 /**
- * Cancel any queued auto-continuation tasks belonging to a session (user input wins).
+ * Cancel any queued, paused, or running auto-continuation tasks belonging to a session (user input wins).
  */
 function cancelPendingContinuationsForSession(sessionId, db = _db) {
   const targetSid = sessionId != null ? Number(sessionId) : null
   if (targetSid == null || !Number.isFinite(targetSid)) return 0
   let cancelled = 0
+  let freedSlot = false
+  const fallbackEmit = createTaskEmitter()
   for (const t of tasks.values()) {
     const owns = Number(t.sessionId) === targetSid || Number(t.parentSessionId) === targetSid
-    if (owns && (t.continuationCount || 0) > 0 && t.status === 'queued') {
+    if (!owns || (t.continuationCount || 0) <= 0) continue
+    if (t.status === 'queued' || t.status === 'pending' || t.status === 'running' || t.status === 'paused') {
+      const wasActive = t.status === 'running' || t.status === 'paused'
+      if (t.controller) { try { t.controller.abort() } catch {} t.controller = null }
+      if (t.gate) { try { t.gate.abort() } catch {} t.gate = null }
       t.status = 'cancelled'
       t.error = 'cancelled_by_user_input'
       persist(t)
+      const emitFn = (typeof t.emit === 'function' && t.emit !== noopEmit) ? t.emit : fallbackEmit
+      try { emitFn(t.id, { type: 'cancelled', payload: { taskId: t.id, sessionId: t.sessionId, error: 'cancelled_by_user_input' } }) } catch {}
+      if (wasActive || !queueModeEnabled()) freedSlot = true
       cancelled++
     }
   }
   if (db && typeof db.prepare === 'function') {
     try {
       const info = db.prepare(
-        "UPDATE agent_task SET status = 'cancelled', error = 'cancelled_by_user_input', updated_at = datetime('now','localtime') WHERE (session_id = ? OR parent_session_id = ?) AND continuation_count > 0 AND status IN ('pending', 'queued')"
+        "UPDATE agent_task SET status = 'cancelled', error = 'cancelled_by_user_input', updated_at = datetime('now') WHERE (session_id = ? OR parent_session_id = ?) AND continuation_count > 0 AND status IN ('pending', 'queued', 'running', 'paused')"
       ).run(targetSid, targetSid)
       if (info && Number(info.changes) > cancelled) cancelled = Number(info.changes)
     } catch {}
+  }
+  if (freedSlot && queueModeEnabled()) {
+    try { maybeDispatch() } catch {}
   }
   return cancelled
 }
@@ -1079,67 +1139,121 @@ function cancelPendingContinuationsForSession(sessionId, db = _db) {
  * (crash-safe): unfinished tasks are re-loaded; queued ones are re-scheduled
  * if the queue flag is on; paused stays paused; plan stays plan (waits for
  * approval). When `task.autoContinueOnce` is enabled, interrupted `running`
- * tasks are retired without replay and at most one visible `continue` task is
- * enqueued (Lody interrupted-turn-continuation invariant).
+ * tasks are retired without replay and at most one visible continuation task
+ * is enqueued (Lody interrupted-turn-continuation invariant).
  */
 function restorePendingTasks(db) {
-  if (!db || typeof db.listAgentTasks !== 'function') return
+  if (!db || (typeof db.listAgentTasks !== 'function' && typeof db.prepare !== 'function')) return
   setDatabase(db)
   let autoContinueOnce = false
   try {
     autoContinueOnce = require('../featureFlags').isEnabled(db, 'task.autoContinueOnce')
   } catch { autoContinueOnce = false }
 
+  let rows = []
+  if (typeof db.prepare === 'function') {
+    try {
+      rows = db.prepare(
+        "SELECT * FROM agent_task WHERE status IN ('pending','queued','running','plan','paused') ORDER BY priority DESC, id DESC LIMIT 500"
+      ).all() || []
+    } catch {
+      rows = typeof db.listAgentTasks === 'function' ? (db.listAgentTasks(500) || []) : []
+    }
+  } else {
+    rows = db.listAgentTasks(500) || []
+  }
+
+  const emitter = createTaskEmitter()
+  const continuationsToRun = []
   let resumed = 0
-  for (const r of (db.listAgentTasks(200) || [])) {
+  for (const r of rows) {
     if (r.kind === 'subagent') continue
     const st = normalizeTaskStatus(r.status)
     if (st !== 'queued' && st !== 'running' && st !== 'plan' && st !== 'paused') continue
     if (tasks.has(r.id)) continue
+    if (st === 'running' && _isOtherProcessAlive(r.owner_id)) continue
     const record = rowToRecord(r)
+    record.emit = emitter
 
-    if (st === 'running' && autoContinueOnce) {
-      // Non-replay invariant: retire interrupted execution so partial side effects are never re-dispatched.
+    const contCount = Number(r.continuation_count) || 0
+
+    // Never replay a crashed continuation even if `task.autoContinueOnce` was later toggled off.
+    if (st === 'running' && contCount > 0) {
       record.status = 'cancelled'
       record.error = 'interrupted_by_restart'
       persist(record)
-      // At most once: if a continuation itself was interrupted, stop instead of crash-looping.
-      if ((Number(r.continuation_count) || 0) === 0 && typeof db.createAgentTask === 'function') {
-        try {
-          const contTitle = `Continue: ${String(r.title || 'task').slice(0, 80)}`
-          const contId = db.createAgentTask({
-            session_id: r.session_id ?? null,
-            parent_session_id: r.parent_session_id ?? null,
-            title: contTitle,
-            content: 'continue',
-            model_id: r.model_id ?? null,
-            agent_mode: r.agent_mode || 'ask',
-            priority: Number(r.priority) || 0,
-            max_retry: 1,
-            kind: 'task',
-            status: 'queued',
-            continuation_of: r.id,
-            continuation_count: 1,
+      continue
+    }
+
+    if (st === 'running' && autoContinueOnce) {
+      const canContinue = _isSessionEligibleForContinuation(db, r) && typeof db.createAgentTask === 'function'
+      const contTitle = `Continue: ${String(r.title || 'task').slice(0, 80)}`
+      const contContent = _buildContinuationContent(r)
+      const nowIso = new Date().toISOString()
+
+      const createSuccessor = () => db.createAgentTask({
+        session_id: r.session_id ?? null,
+        parent_session_id: r.parent_session_id ?? null,
+        title: contTitle,
+        content: contContent,
+        model_id: r.model_id ?? null,
+        agent_mode: r.agent_mode || 'ask',
+        priority: Number(r.priority) || 0,
+        max_retry: 1,
+        kind: 'task',
+        status: 'queued',
+        continuation_of: r.id,
+        continuation_count: 1,
+      })
+
+      let contId = null
+      try {
+        if (canContinue && typeof db.transaction === 'function') {
+          const tx = db.transaction(() => {
+            const newId = createSuccessor()
+            record.status = 'cancelled'
+            record.error = 'interrupted_by_restart'
+            persist(record)
+            return newId
           })
-          if (contId != null) {
-            const contRec = rowToRecord({
-              ...r,
-              id: Number(contId),
-              title: contTitle,
-              content: 'continue',
-              status: 'queued',
-              attempts: 0,
-              max_retry: 1,
-              error: null,
-              result: null,
-              tool_journal: null,
-              continuation_of: r.id,
-              continuation_count: 1,
-            })
-            tasks.set(contRec.id, contRec)
-            resumed++
-          }
-        } catch {}
+          contId = tx()
+        } else if (canContinue) {
+          // Without transaction support, create the successor first so an insert
+          // error never leaves the original task cancelled with no continuation.
+          contId = createSuccessor()
+          record.status = 'cancelled'
+          record.error = 'interrupted_by_restart'
+          persist(record)
+        } else {
+          record.status = 'cancelled'
+          record.error = 'interrupted_by_restart'
+          persist(record)
+        }
+      } catch (err) {
+        log.warn(`backgroundTasks: auto-continue failed for task ${r.id}: ${err?.message || err}`)
+        continue
+      }
+
+      if (contId != null) {
+        const contRec = rowToRecord({
+          ...r,
+          id: Number(contId),
+          title: contTitle,
+          content: contContent,
+          status: 'queued',
+          attempts: 0,
+          max_retry: 1,
+          error: null,
+          result: null,
+          tool_journal: null,
+          continuation_of: r.id,
+          continuation_count: 1,
+          created_at: nowIso,
+        })
+        contRec.emit = emitter
+        tasks.set(contRec.id, contRec)
+        continuationsToRun.push(contRec)
+        resumed++
       }
       continue
     }
@@ -1153,7 +1267,17 @@ function restorePendingTasks(db) {
     resumed++
   }
   if (resumed) log.info(`backgroundTasks: resumed ${resumed} task(s) from persistence`)
-  if (queueModeEnabled()) maybeDispatch()
+  if (queueModeEnabled()) {
+    maybeDispatch()
+  } else if (continuationsToRun.length > 0) {
+    // In legacy (non-queue) mode, dispatch newly created auto-continuations directly
+    // instead of leaving them stranded in 'queued'.
+    for (const contRec of continuationsToRun) {
+      contRec.status = 'running'
+      persist(contRec)
+      runTask(contRec)
+    }
+  }
 }
 
 module.exports = {

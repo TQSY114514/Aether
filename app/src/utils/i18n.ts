@@ -2115,7 +2115,10 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "evolve.failed": "Evolution loop failed.",
   "evolve.running": "Running...",
   "evolve.launch": "Launch",
-  "settings.flags.desc.task.autoContinueOnce": "Interrupted-turn auto-continuation: retire crashed running tasks without replaying them and enqueue at most one visible continue task"
+  "settings.flags.desc.task.autoContinueOnce": "Interrupted-turn auto-continuation: retire crashed running tasks without replaying them and enqueue at most one visible continue task",
+  "task.continue_title": "Continue: {0}",
+  "task.error.interrupted_by_restart": "Interrupted by restart",
+  "task.error.cancelled_by_user_input": "Cancelled by new user input"
 },
 }
 

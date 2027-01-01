@@ -553,12 +553,15 @@ function initDatabase() {
     ) {
       const hasJournal = /tool_journal/.test(agentTaskSql.sql);
       const hasOwnerId = /owner_id/.test(agentTaskSql.sql);
+      const hasParentSid = /parent_session_id/.test(agentTaskSql.sql);
+      const hasKind = /\bkind\b/.test(agentTaskSql.sql);
       const hasContOf = /continuation_of/.test(agentTaskSql.sql);
       const hasContCount = /continuation_count/.test(agentTaskSql.sql);
       db.exec(`
         CREATE TABLE agent_task_new (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           session_id INTEGER,
+          parent_session_id INTEGER,
           title TEXT NOT NULL,
           content TEXT NOT NULL,
           model_id INTEGER,
@@ -571,16 +574,19 @@ function initDatabase() {
           result TEXT,
           tool_journal TEXT,
           owner_id TEXT,
+          kind TEXT NOT NULL DEFAULT 'task',
           continuation_of INTEGER,
           continuation_count INTEGER NOT NULL DEFAULT 0,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME
         );
-        INSERT INTO agent_task_new (id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, tool_journal, owner_id, continuation_of, continuation_count, created_at, updated_at)
-          SELECT id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, ${hasJournal ? 'tool_journal' : 'NULL'}, ${hasOwnerId ? 'owner_id' : 'NULL'}, ${hasContOf ? 'continuation_of' : 'NULL'}, ${hasContCount ? 'continuation_count' : '0'}, created_at, updated_at FROM agent_task;
+        INSERT INTO agent_task_new (id, session_id, parent_session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, tool_journal, owner_id, kind, continuation_of, continuation_count, created_at, updated_at)
+          SELECT id, session_id, ${hasParentSid ? 'parent_session_id' : 'NULL'}, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, ${hasJournal ? 'tool_journal' : 'NULL'}, ${hasOwnerId ? 'owner_id' : 'NULL'}, ${hasKind ? 'kind' : "'task'"}, ${hasContOf ? 'continuation_of' : 'NULL'}, ${hasContCount ? 'continuation_count' : '0'}, created_at, updated_at FROM agent_task;
         DROP TABLE agent_task;
         ALTER TABLE agent_task_new RENAME TO agent_task;
       `);
+      addCol("agent_task", "parent_session_id", "INTEGER");
+      addCol("agent_task", "kind", "TEXT NOT NULL DEFAULT 'task'");
       addCol("agent_task", "tool_journal", "TEXT");
       addCol("agent_task", "owner_id", "TEXT");
       addCol("agent_task", "continuation_of", "INTEGER");
@@ -1606,6 +1612,8 @@ function listAgentTasks(limit = 100) {
       priority: Number(r.priority),
       attempts: Number(r.attempts),
       max_retry: Number(r.max_retry),
+      continuation_of: r.continuation_of != null ? Number(r.continuation_of) : null,
+      continuation_count: Number(r.continuation_count) || 0,
     }));
 }
 
