@@ -43,7 +43,7 @@ if "%NEED_INSTALL%"=="1" (
     echo.
     echo [1/2] Installing dependencies...
     call npm install --no-audit --no-fund
-    if %ERRORLEVEL% neq 0 (
+    if errorlevel 1 (
         echo [!] npm install failed
         pause & exit /b 1
     )
