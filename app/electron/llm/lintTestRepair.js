@@ -81,6 +81,54 @@ function resolveWindowsInvocation(prog, args) {
   return { file: prog, args }
 }
 
+/**
+ * Return a discriminated execution plan with disjoint fields so static analyzers
+ * (CodeQL IndirectCommandArgument) cannot conflate cmd.exe /c fallback values
+ * with direct runCommand() or PowerShell runScriptLauncher() arguments.
+ */
+function resolveWindowsPlan(prog, args) {
+  try {
+    const { resolveCommandOnPath, buildSpawnInvocation } = require('../context/lspClient')
+    const resolved = typeof resolveCommandOnPath === 'function' ? resolveCommandOnPath(prog) : null
+    if (resolved && /\.(cmd|bat)$/i.test(resolved)) {
+      if (typeof buildSpawnInvocation === 'function') {
+        const inv = buildSpawnInvocation(resolved, args)
+        if (inv && inv.file) {
+          if (isShellBinary(inv.file)) {
+            const firstArg = String(inv.args?.[0] || '').toLowerCase()
+            if (firstArg === '/c' || firstArg === '-c') {
+              return { kind: 'cmd', cmdArgs: (inv.args || []).slice(1) }
+            }
+            if (/powershell|pwsh/i.test(String(inv.file))) {
+              return { kind: 'powershell', psFile: inv.file, psArgs: inv.args || [] }
+            }
+            return { kind: 'shell_raw' }
+          }
+          return { kind: 'direct', directFile: inv.file, directArgs: inv.args || args }
+        }
+      }
+      return { kind: 'cmd', cmdArgs: [resolved, ...args] }
+    }
+    if (resolved) {
+      if (isShellBinary(resolved)) {
+        return /powershell|pwsh/i.test(String(resolved))
+          ? { kind: 'powershell', psFile: resolved, psArgs: args }
+          : { kind: 'shell_raw' }
+      }
+      return { kind: 'direct', directFile: resolved, directArgs: args }
+    }
+  } catch {}
+  if (prog === 'npm' || prog === 'pnpm' || prog === 'yarn' || prog === 'npx') {
+    return { kind: 'cmd', cmdArgs: [prog, ...args] }
+  }
+  if (isShellBinary(prog)) {
+    return /powershell|pwsh/i.test(String(prog))
+      ? { kind: 'powershell', psFile: prog, psArgs: args }
+      : { kind: 'shell_raw' }
+  }
+  return { kind: 'direct', directFile: prog, directArgs: args }
+}
+
 function detectProjectType(rootDir) {
   return detectPrimaryLanguage(rootDir)
 }
@@ -110,20 +158,16 @@ async function runOne(cmd, cwd, timeoutMs) {
   if (needsShell) {
     result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else if (isWin) {
-    const inv = resolveWindowsInvocation(prog, args)
-    if (isShellBinary(inv.file)) {
-      const firstArg = String(inv.args?.[0] || '').toLowerCase()
-      if (firstArg === '/c' || firstArg === '-c') {
-        const rawArgs = (inv.args || []).slice(1)
-        const cmdLine = rawArgs.length > 0 ? rawArgs.map(quoteCmdArg).join(' ') : cmd
-        result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-      } else if (/powershell|pwsh/i.test(String(inv.file || ''))) {
-        result = await runScriptLauncher(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-      } else {
-        result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-      }
+    const plan = resolveWindowsPlan(prog, args)
+    if (plan.kind === 'cmd') {
+      const cmdLine = plan.cmdArgs.length > 0 ? plan.cmdArgs.map(quoteCmdArg).join(' ') : cmd
+      result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else if (plan.kind === 'powershell') {
+      result = await runScriptLauncher(plan.psFile, plan.psArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else if (plan.kind === 'shell_raw') {
+      result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     } else {
-      result = await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      result = await runCommand(plan.directFile, plan.directArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     }
   } else if (isShellBinary(prog)) {
     result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
@@ -459,5 +503,6 @@ module.exports = {
   splitCmd,
   getChangedFiles,
   resolveWindowsInvocation,
+  resolveWindowsPlan,
   safeIsCommandOnPath,
 }

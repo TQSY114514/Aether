@@ -14,7 +14,7 @@
 const { completeChat } = require('./providerAdapter')
 const { detectPrimaryLanguage } = require('../languages/detect')
 const { resolveToolchain } = require('../languages/toolchain')
-const { resolveWindowsInvocation, safeIsCommandOnPath } = require('./lintTestRepair')
+const { resolveWindowsPlan, safeIsCommandOnPath } = require('./lintTestRepair')
 
 const MAX_CYCLES = 5
 const TEST_TIMEOUT_MS = 30000
@@ -38,11 +38,10 @@ function findTestCommand(projectType, rootDir) {
   return null
 }
 
-// Split a command string into [program, args[]] without invoking a shell.
-// We avoid child_process.exec() because it runs the string through cmd.exe/sh,
-// which makes injection possible if the command is ever built from untrusted
-// input. spawn() with an arg array treats $(), backticks, && as literal chars.
-// npm/cargo/go/mvn/gradle are resolvable via PATH, so we don't need a shell.
+// Split a command string into [program, args[]] for direct execution.
+// Direct binaries use runCommand() (spawn with shell: false, rejecting shell
+// binaries). On Windows, unparseable .cmd/.bat shims fall back to
+// runShellCommand() with quoted args, and PowerShell launchers use runScriptLauncher().
 function splitCmd(cmd) {
   const parts = cmd.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || []
   // Strip surrounding quotes from each token (cmd is a fixed literal from
@@ -53,23 +52,23 @@ function splitCmd(cmd) {
 function runCommand(cmd, cwd, timeoutMs) {
   const { runCommand: spawnRun, runShellCommand, runScriptLauncher, isShellBinary, quoteCmdArg } = require('../tools/exec')
   const [prog, args] = splitCmd(cmd)
-  const inv = process.platform === 'win32'
-    ? resolveWindowsInvocation(prog, args)
-    : { file: prog, args }
   let execPromise
-  if (isShellBinary(inv.file)) {
-    const firstArg = String(inv.args?.[0] || '').toLowerCase()
-    if (firstArg === '/c' || firstArg === '-c') {
-      const rawArgs = (inv.args || []).slice(1)
-      const cmdLine = rawArgs.length > 0 ? rawArgs.map(quoteCmdArg).join(' ') : cmd
+  if (process.platform === 'win32') {
+    const plan = resolveWindowsPlan(prog, args)
+    if (plan.kind === 'cmd') {
+      const cmdLine = plan.cmdArgs.length > 0 ? plan.cmdArgs.map(quoteCmdArg).join(' ') : cmd
       execPromise = runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-    } else if (/powershell|pwsh/i.test(String(inv.file || ''))) {
-      execPromise = runScriptLauncher(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-    } else {
+    } else if (plan.kind === 'powershell') {
+      execPromise = runScriptLauncher(plan.psFile, plan.psArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else if (plan.kind === 'shell_raw') {
       execPromise = runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else {
+      execPromise = spawnRun(plan.directFile, plan.directArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     }
+  } else if (isShellBinary(prog)) {
+    execPromise = runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else {
-    execPromise = spawnRun(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    execPromise = spawnRun(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }
   return execPromise
     .then(({ stdout, stderr, exitCode, timedOut }) => ({
