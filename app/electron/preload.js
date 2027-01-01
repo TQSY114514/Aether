@@ -350,8 +350,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     updateStep: (params) => ipcRenderer.invoke('plan:update-step', params),
   },
   evolution: {
-    runCycle: (params) => ipcRenderer.invoke('evolution:run-cycle', params),
-    history: () => ipcRenderer.invoke('evolution:history'),
     strategy: {
       get: () => ipcRenderer.invoke('evolution:strategy:get'),
       add: (text) => ipcRenderer.invoke('evolution:strategy:add', text),

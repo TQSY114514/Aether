@@ -8,7 +8,7 @@
 //   2. 本层轴策略: 工具映射到轴 → 轴策略决定是否放行
 //   3. 轴未命中/策略 allow → 回落既有模式判断(5 档)
 //
-// 纯函数、无 IO、可单测。工具→轴映射覆盖 registry 全部 42 个内置工具;
+// 纯函数、无 IO、可单测。工具→轴映射覆盖 registry 全部内置工具（58 个，由 capabilityAxisContract.test.js 校验）;
 // 未知工具按 'unknown' 轴处理(策略默认 allow, 不误伤 MCP/新工具)。
 // ─────────────────────────────────────────────────────────────────────────────
 
@@ -18,7 +18,7 @@ const AXES = Object.freeze({ FILESYSTEM: 'filesystem', SHELL: 'shell', NETWORK: 
 // 三态策略 + ALWAYS_ASK
 const POLICY = Object.freeze({ ALLOW: 'allow', ASK: 'ask', DENY: 'deny', ALWAYS_ASK: 'always_ask' })
 
-// 工具 → 轴映射（覆盖 registry 42 工具 + MCP 默认 unknown）
+// 工具 → 轴映射（覆盖 registry 全部内置工具 + MCP 默认 unknown）
 const TOOL_AXIS = {
   // filesystem: 文件/目录操作
   read_file: AXES.FILESYSTEM, list_dir: AXES.FILESYSTEM, glob_find: AXES.FILESYSTEM, glob_files: AXES.FILESYSTEM,
@@ -48,7 +48,7 @@ const TOOL_AXIS = {
   memory_save: AXES.FILESYSTEM, memory_list: AXES.FILESYSTEM, memory_search: AXES.FILESYSTEM,
   delegate_task: AXES.FILESYSTEM, run_agent: AXES.FILESYSTEM, dispatch_subagent: AXES.FILESYSTEM, call_extended_tool: AXES.FILESYSTEM,
   run_workflow: AXES.FILESYSTEM, run_arena: AXES.FILESYSTEM, run_script: AXES.FILESYSTEM,
-  task: AXES.FILESYSTEM, review_code: AXES.FILESYSTEM, report_finding: AXES.FILESYSTEM,
+  review_code: AXES.FILESYSTEM, report_finding: AXES.FILESYSTEM,
   // Phase 3: topology-aware subagent supervisor tools
   list_providers_and_models: AXES.FILESYSTEM,
   probe_model_health: AXES.NETWORK,

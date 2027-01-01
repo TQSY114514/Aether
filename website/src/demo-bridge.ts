@@ -1112,8 +1112,6 @@ export function installDemoBridge(lang: 'zh' | 'en' = 'zh'): { bus: EventBus; re
       updateStep: async () => ({ ok: true }),
     },
     evolution: {
-      runCycle: async () => ({ ok: true }),
-      history: async () => [],
       strategy: {
         get: async () => ({ count: 2, chars: 240, maxChars: 2000, needsMerge: false, entries: [] }),
         add: async () => ({ ok: true }),

@@ -30,17 +30,6 @@ interface AgentExecutionTurn {
 // IPC shapes below. Mirrors app/electron/llm/eventTypes.js.
 type TaskStatus7 = 'queued' | 'running' | 'plan' | 'paused' | 'done' | 'cancelled' | 'error' | 'pending'
 
-// One row of the evolution_events table as returned by the evolution:history
-// IPC (genes/signals/blast_radius are JSON-encoded strings).
-interface EvolutionEvent {
-  capsule_id: string
-  genes?: string
-  strategy?: string
-  signals?: string
-  blast_radius?: string
-  created_at?: string
-}
-
 // Structured rationale returned by model:suggest — the renderer localizes
 // these fields (via i18n) instead of showing the raw English `reason` string.
 interface ModelSuggestionReasonParts {
@@ -691,8 +680,6 @@ interface Window {
       updateStep: (params: { sessionId: number; stepIndex: number; status: string }) => Promise<{ ok: boolean; error?: string }>
     }
     evolution: {
-      runCycle: (params: { strategy?: string; auditTrail?: { name: string; args?: Record<string, unknown>; error?: string | null }[] }) => Promise<{ ok: boolean; result?: unknown; error?: string }>
-      history: () => Promise<EvolutionEvent[]>
       strategy: {
         get: () => Promise<{ count: number; chars: number; maxChars: number; needsMerge: boolean; entries: { id: number; text: string }[]; file?: string; error?: string }>
         add: (text: string) => Promise<{ ok: boolean; id?: number; chars?: number; needsMerge?: boolean; reason?: string; duplicateOf?: number }>

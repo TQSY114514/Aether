@@ -394,9 +394,7 @@ function setupIpcHandlers() {
     }
   } catch {}
 
-  // ── Evolution IPC (Legacy GEP retired; canonical learning path is STRATEGY.md) ──
-  ipcMain.handle('evolution:run-cycle', () => ({ ok: true, result: null }))
-  ipcMain.handle('evolution:history', () => [])
+  // ── Evolution IPC (Legacy GEP retired & removed; canonical learning path is STRATEGY.md) ──
   // ── 策略库（自进化反思产物，有界 STRATEGY.md）────────────────────────
   try { require('./ipc/evolutionStrategy.handler').registerStrategyHandlers(ipcMain, db) } catch (e) { log.warn('strategy handlers failed:', e.message) }
   const { registerUsageHandlers } = require('./ipc/usage.handler')

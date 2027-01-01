@@ -62,25 +62,6 @@ function safeIsCommandOnPath(cmd) {
   }
 }
 
-function resolveWindowsInvocation(prog, args) {
-  try {
-    const { resolveCommandOnPath, buildSpawnInvocation } = require('../context/lspClient')
-    const resolved = typeof resolveCommandOnPath === 'function' ? resolveCommandOnPath(prog) : null
-    if (resolved && /\.(cmd|bat)$/i.test(resolved)) {
-      if (typeof buildSpawnInvocation === 'function') {
-        const inv = buildSpawnInvocation(resolved, args)
-        if (inv && inv.file) return { file: inv.file, args: inv.args || args }
-      }
-      return { file: 'cmd.exe', args: ['/c', resolved, ...args] }
-    }
-    if (resolved) return { file: resolved, args }
-  } catch {}
-  if (prog === 'npm' || prog === 'pnpm' || prog === 'yarn' || prog === 'npx') {
-    return { file: 'cmd.exe', args: ['/c', prog, ...args] }
-  }
-  return { file: prog, args }
-}
-
 /**
  * Return a discriminated execution plan with disjoint fields so static analyzers
  * (CodeQL IndirectCommandArgument) cannot conflate cmd.exe /c fallback values
@@ -502,7 +483,6 @@ module.exports = {
   resolveTestCommand,
   splitCmd,
   getChangedFiles,
-  resolveWindowsInvocation,
   resolveWindowsPlan,
   safeIsCommandOnPath,
 }
