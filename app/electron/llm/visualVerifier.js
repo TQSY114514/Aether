@@ -183,9 +183,10 @@ async function runVisualVerification({
     const rawRes = await webViz.run(toolArgs, { db, sessionId, signal })
     let res = rawRes
     try {
+      const { getWorkspaceRoot } = require('../tools/sandbox')
       const { applyMiddleware } = require('./toolResultMiddleware')
       if (typeof applyMiddleware === 'function') {
-        const processed = applyMiddleware(rawRes, { tool: 'web_visualize', db, sessionId })
+        const processed = applyMiddleware(rawRes, { tool: 'web_visualize', db, sessionId, workspaceRoot: getWorkspaceRoot(sessionId) })
         res = typeof processed === 'string' ? processed : (processed?.content ?? rawRes)
       }
     } catch {}

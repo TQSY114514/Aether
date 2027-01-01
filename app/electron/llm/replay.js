@@ -90,11 +90,7 @@ function recordPattern({ db, signature, tools = [], params = {}, sessionId = nul
     recordedAt: new Date().toISOString(),
   })
 
-  const localNowStr = (() => {
-    const d = new Date()
-    const pad = (n) => String(n).padStart(2, '0')
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
-  })()
+  const nowIso = new Date().toISOString()
 
   try {
     // Row already exists → bump count, refresh last_seen.
@@ -102,9 +98,9 @@ function recordPattern({ db, signature, tools = [], params = {}, sessionId = nul
       ? (db.allRows('SELECT signature, count FROM skill_patterns WHERE signature = ? LIMIT 1', [sig])[0] || null)
       : (db.prepare('SELECT signature, count FROM skill_patterns WHERE signature = ? LIMIT 1').get(sig) || null)
     if (existing) {
-      db.run('UPDATE skill_patterns SET count = count + 1, tools = ?, params_json = ?, last_seen = ? WHERE signature = ?', [toolsJson, paramsJson, localNowStr, sig])
+      db.run('UPDATE skill_patterns SET count = count + 1, tools = ?, params_json = ?, last_seen = ? WHERE signature = ?', [toolsJson, paramsJson, nowIso, sig])
     } else {
-      db.run('INSERT INTO skill_patterns (signature, tools, params_json, count, last_seen) VALUES (?, ?, ?, 1, ?)', [sig, toolsJson, paramsJson, localNowStr])
+      db.run('INSERT INTO skill_patterns (signature, tools, params_json, count, last_seen) VALUES (?, ?, ?, 1, ?)', [sig, toolsJson, paramsJson, nowIso])
     }
     const prevCount = Number(existing && existing.count) || 0
     const row = { signature: sig, tools: toolsJson, params_json: paramsJson, count: existing ? prevCount + 1 : 1 }

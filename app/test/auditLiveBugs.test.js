@@ -12,7 +12,8 @@ describe('audit live bugs regression (PR #198b)', () => {
       getSetting: (k) => (k === 'feature_flag.memory.experienceReplay' ? '1' : null),
       allRows: (sql, params) => {
         sqlLog.push({ sql, params })
-        return stored ? [stored] : []
+        if (!stored) return []
+        return sql.includes('SELECT signature, count') ? [{ signature: stored.signature, count: stored.count }] : [{ signature: stored.signature }]
       },
       run: (sql, params) => {
         sqlLog.push({ sql, params })
@@ -30,14 +31,16 @@ describe('audit live bugs regression (PR #198b)', () => {
     const second = replay.recordPattern({ db, signature: 'fix failing tests', tools: ['run_command'] })
     expect(second.count).toBe(2)
     expect(Number.isNaN(second.count)).toBe(false)
+    expect(sqlLog.some((q) => q.sql.includes('SELECT signature, count'))).toBe(true)
     expect(sqlLog.every((q) => !q.sql.includes('CURRENT_TIMESTAMP'))).toBe(true)
   })
 
   it('orchestrator preserves task labels across topological batch reordering and forwards db/parentSessionId on fallback', async () => {
     const orchestrator = require('../electron/llm/orchestrator')
+    const mockDb = { getSetting: () => '1' }
     let fallbackOpts = null
     const fallbackRes = await orchestrator.orchestrate({
-      db: { getSetting: () => '1' },
+      db: mockDb,
       request: 'complex multi-step task',
       provider: {},
       model: {},
@@ -50,7 +53,7 @@ describe('audit live bugs regression (PR #198b)', () => {
       },
     })
     expect(fallbackRes.ok).toBe(true)
-    expect(fallbackOpts.db).toBeTruthy()
+    expect(fallbackOpts.db).toBe(mockDb)
     expect(fallbackOpts.parentSessionId).toBe('parent-1')
 
     const plan = {
@@ -87,7 +90,7 @@ describe('audit live bugs regression (PR #198b)', () => {
     expect(src).not.toContain("require('./reviewer')")
     expect(src).toContain("require('../llm/debugAgent')")
     expect(src).not.toContain("require('./debugAgent')")
-    expect(src).toContain('guardWorkspaceRead(String(f), ctx')
+    expect(src).toContain('isInsideWorkspace(realPath')
     expect(src).toContain('maxCycles: maxC')
   })
 
