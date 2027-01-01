@@ -105,7 +105,7 @@ async function runVisualVerification({
 
   // Enforce project-level tool allow/deny config
   try {
-    const { getWorkspaceRoot } = require('../tools/registry')
+    const { getWorkspaceRoot } = require('../tools/sandbox')
     const { isToolAllowed } = require('../config/projectConfig')
     const workspaceRoot = getWorkspaceRoot(sessionId)
     const allowedCheck = isToolAllowed('web_visualize', workspaceRoot)
@@ -183,9 +183,11 @@ async function runVisualVerification({
     const rawRes = await webViz.run(toolArgs, { db, sessionId, signal })
     let res = rawRes
     try {
-      const { processToolResult } = require('./toolResultMiddleware')
-      if (typeof processToolResult === 'function') {
-        res = processToolResult('web_visualize', rawRes)
+      const { getWorkspaceRoot } = require('../tools/sandbox')
+      const { applyMiddleware } = require('./toolResultMiddleware')
+      if (typeof applyMiddleware === 'function') {
+        const processed = applyMiddleware(rawRes, { tool: 'web_visualize', db, sessionId, workspaceRoot: getWorkspaceRoot(sessionId) })
+        res = typeof processed === 'string' ? processed : (processed?.content ?? rawRes)
       }
     } catch {}
     if (typeof res === 'string' && /^\[(?:web_visualize unavailable|blocked)/i.test(res.trim())) {

@@ -16,7 +16,7 @@ export default function MemoryEvolutionDomain() {
         setStrategyStats({
           total: res.total || res.count || (res.entries?.length ?? 0),
           entries: res.entries || [],
-          pendingTraces: res.pendingTraces || 0,
+          pendingTraces: res.learning?.pendingTraces ?? res.pendingTraces ?? 0,
         })
       }
     } catch {}

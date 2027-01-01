@@ -342,7 +342,8 @@ function isInsideWorkspace(target, sessionId) {
   let abs = path.isAbsolute(target) ? target : path.join(root, target)
   let resolved
   try { resolved = fs.realpathSync(abs) } catch { resolved = path.normalize(abs) }
-  const rootResolved = path.normalize(root)
+  let rootResolved
+  try { rootResolved = fs.realpathSync(root) } catch { rootResolved = path.normalize(root) }
   const normResolved = resolved.toLowerCase()
   const normRoot = rootResolved.toLowerCase()
   if (normResolved === normRoot || normResolved.startsWith(normRoot + path.sep)) {

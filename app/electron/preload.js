@@ -306,7 +306,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     onDone: (cb) => subscribe('task:done', cb),
     onCancelled: (cb) => subscribe('task:cancelled', cb),
     onError: (cb) => subscribe('task:error', cb),
-    // todo 16锛氭墭鐩?鏂板缓浠诲姟"鈫?鎵撳紑 TaskPanel
+    // todo 16: tray "New task" -> open TaskPanel
     onOpenTasks: (cb) => subscribe('ui:open-tasks', cb),
   },
   cron: {
@@ -320,9 +320,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     },
   },
   steering: {
-      steer: (params) => ipcRenderer.invoke('steering:steer', params),
-      followUp: (params) => ipcRenderer.invoke('steering:follow-up', params),
-      listSessions: () => ipcRenderer.invoke('steering:list-sessions'),
+    steer: (params) => ipcRenderer.invoke('steering:steer', params),
+    followUp: (params) => ipcRenderer.invoke('steering:follow-up', params),
+    listSessions: () => ipcRenderer.invoke('steering:list-sessions'),
   },
   planControl: {
     skipStep: (params) => ipcRenderer.invoke('plan:skip-step', params),

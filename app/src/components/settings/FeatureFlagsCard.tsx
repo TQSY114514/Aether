@@ -49,12 +49,12 @@ export default function FeatureFlagsCard() {
       }
       await refreshFeatureFlags()
       if (failed > 0) {
-        toast(t('settings.flags.partial_failed', '部分特性开关更新失败（{0} 项）', failed), { type: 'error' })
+        toast(t('settings.flags.partial_failed', failed), { type: 'error' })
       } else {
-        toast(t('settings.flags.full_applied', '已开启完整模式（所有非调试特性已启用）'), { type: 'success' })
+        toast(t('settings.flags.full_applied'), { type: 'success' })
       }
     } catch {
-      toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
+      toast(t('settings.flags.update_failed'), { type: 'error' })
     } finally {
       setBusy(false)
     }
@@ -63,7 +63,7 @@ export default function FeatureFlagsCard() {
   const resetToSafeDefaults = async () => {
     if (busy) return
     if (flags.length === 0) {
-      toast(t('settings.flags.not_loaded', '特性列表尚未加载，请稍后重试'), { type: 'error' })
+      toast(t('settings.flags.not_loaded'), { type: 'error' })
       return
     }
     setBusy(true)
@@ -77,12 +77,12 @@ export default function FeatureFlagsCard() {
       }
       await refreshFeatureFlags()
       if (failed > 0) {
-        toast(t('settings.flags.partial_failed', '部分特性开关更新失败（{0} 项）', failed), { type: 'error' })
+        toast(t('settings.flags.partial_failed', failed), { type: 'error' })
       } else {
-        toast(t('settings.flags.defaults_restored', '已恢复为默认安全特性配置'), { type: 'info' })
+        toast(t('settings.flags.defaults_restored'), { type: 'info' })
       }
     } catch {
-      toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
+      toast(t('settings.flags.update_failed'), { type: 'error' })
     } finally {
       setBusy(false)
     }
