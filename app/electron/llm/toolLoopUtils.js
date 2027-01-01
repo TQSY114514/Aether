@@ -353,6 +353,8 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
     }
     const verdict = classifyError(new Error(result.error))
     if (!verdict.retryable || verdict.kind === 'abort' || verdict.kind === 'auth') return result
+    const toolVerdict = classifyToolError(result.error)
+    if (toolVerdict.recover?.action === 'none' || toolVerdict.kind === 'permission_denied') return result
     if (attempt < TOOL_RETRY_MAX) {
       const backoff = TOOL_RETRY_BASE_MS * Math.pow(2, attempt)
       await sleep(backoff)

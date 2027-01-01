@@ -2,7 +2,7 @@
 const fs = require('fs')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
-const { runCommand, runShellCommand, runCommandSync, isShellBinary, killTree } = require('./exec')
+const { runCommand, runShellCommand, runCommandSync, killTree } = require('./exec')
 const {
   checkWritePath,
   checkCommand,
@@ -379,10 +379,10 @@ function grepWithRipgrep({ cwd, glob: globPattern, pattern }) {
     let child
     try { child = spawn('rg', args, { cwd: cwd || process.cwd(), windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch { resolve(null); return }
     let stdout = ''; let stderr = ''; let done = false
-    const finish = () => { if (!done) { done = true; resolve(stdout) } }
+    const finish = (val = stdout) => { if (!done) { done = true; resolve(val) } }
     child.stdout.on('data', (d) => { stdout += d.toString(); if (stdout.length > MAX_GREP_BYTES) { try { child.kill() } catch {}; finish() } })
     child.stderr.on('data', (d) => { stderr += d.toString() })
-    child.on('error', () => finish())
+    child.on('error', () => finish(null))
     child.on('close', (code) => { if (code === 2 && !stdout) resolve(null); else finish() })
     setTimeout(() => { if (!done) { try { child.kill() } catch {}; finish() } }, 15000)
   })
@@ -444,11 +444,10 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
     return Promise.reject(Object.assign(new Error('aborted'), { name: 'AbortError' }))
   }
   const { spawn } = require('child_process')
-  const needsShell = /[|&;`$(){}!\\]/.test(cmd)
-  const shellExe = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
-  const shellArgs = process.platform === 'win32' ? ['/c', cmd] : ['-c', cmd]
-  const command = needsShell ? shellExe : cmd
-  const args = needsShell ? shellArgs : []
+  const isWin = process.platform === 'win32'
+  const rawCmd = String(cmd ?? '')
+  const command = isWin ? 'cmd.exe' : '/bin/sh'
+  const args = isWin ? ['/d', '/s', '/c', `"${rawCmd}"`] : ['-c', rawCmd]
   return new Promise((resolve, reject) => {
     let stdout = '', stderr = '', timedOut = false, settled = false
     let killGraceTimer = null
@@ -456,7 +455,8 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
     const child = spawn(command, args, {
       cwd,
       shell: false,
-      detached: process.platform !== 'win32',
+      windowsVerbatimArguments: isWin,
+      detached: !isWin,
       windowsHide: true,
       stdio: ['pipe', 'pipe', 'pipe'],
     })
@@ -769,11 +769,21 @@ function readFileSliced(filePath, offset, limit, maxBytes = MAX_READ_BYTES) {
   return { text: collected.join('\n'), totalBytes: stat.size, truncated, stat }
 }
 
+function resolveWorkspacePath(rawPath, ctx) {
+  const p = String(rawPath || '')
+  if (!p || path.isAbsolute(p)) return p
+  try {
+    const root = getWorkspaceRoot(ctx?.sessionId)
+    if (root) return path.resolve(root, p)
+  } catch {}
+  return p
+}
+
 // ──  ─────────────────────────────────────────────────────────
 const TOOLS = [
   // ──  ─────────────────────────────────────────────────────────
   { name: 'read_file', description: 'Read file content (up to 64KB).', risk: 'safe', parameters: { type: 'object', properties: { path: { type: 'string' }, offset: { type: 'number' }, limit: { type: 'number' } }, required: ['path'] }, run: (args, ctx) => {
-    const p = String(args.path || ''); if (!p) throw new Error('path is required'); guardWorkspaceRead(p, ctx, 'path')
+    const p = resolveWorkspacePath(args.path, ctx); if (!p) throw new Error('path is required'); guardWorkspaceRead(p, ctx, 'path')
     const offset = Number(args.offset) || 0; const limit = Number(args.limit) || 0
     const { text, totalBytes, truncated, stat } = readFileSliced(p, offset, limit, MAX_READ_BYTES)
     try {
@@ -787,20 +797,36 @@ const TOOLS = [
     return text + (truncated ? `\n\n[truncated, ${totalBytes} bytes total]` : '')
   }},
   { name: 'list_dir', description: 'List directory entries.', risk: 'safe', parameters: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'] }, run: (args, ctx) => {
-    const p = String(args.path || ''); if (!p) throw new Error('path is required'); guardWorkspaceRead(p, ctx, 'path')
+    const p = resolveWorkspacePath(args.path, ctx); if (!p) throw new Error('path is required'); guardWorkspaceRead(p, ctx, 'path')
     return fs.readdirSync(p, { withFileTypes: true }).map(e => e.isDirectory() ? e.name + '/' : e.name).join('\n') || '(empty)'
   }},
   { name: 'glob_find', description: 'Find files by glob (up to 100).', risk: 'safe', parameters: { type: 'object', properties: { pattern: { type: 'string' }, cwd: { type: 'string' } }, required: ['pattern', 'cwd'] }, run: async (args, ctx) => {
-    const pattern = String(args.pattern || ''); const cwd = String(args.cwd || '')
+    const pattern = String(args.pattern || ''); const cwd = resolveWorkspacePath(args.cwd, ctx)
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
     const m = await globFiles(pattern, { cwd: cwd || undefined, absolute: true, nodir: true })
     return m.slice(0, 100).join('\n') || '(no matches)'
   }},
   { name: 'grep_search', description: 'Search file contents by regex (up to 50 hits).', risk: 'safe', parameters: { type: 'object', properties: { pattern: { type: 'string' }, cwd: { type: 'string' }, glob: { type: 'string' } }, required: ['pattern', 'cwd'] }, run: async (args, ctx) => {
-    const pattern = String(args.pattern || ''); const cwd = String(args.cwd || '')
+    const pattern = String(args.pattern || ''); const cwd = resolveWorkspacePath(args.cwd, ctx)
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
     let re; try { re = new RegExp(pattern) } catch (e) { return `invalid regex: ${e.message}` }
-    if (rgAvailable()) { const o = await grepWithRipgrep({ cwd, glob: args.glob, pattern }); if (o !== null) return formatRipgrepLines(o, cwd) }
+    const targetCwd = cwd || process.cwd()
+    let cwdStat = null
+    try { cwdStat = fs.statSync(targetCwd) } catch (e) { if (e && e.code === 'ENOENT') throw e }
+    if (cwdStat && cwdStat.isFile()) {
+      const text = fs.readFileSync(targetCwd, 'utf-8')
+      const lines = text.split('\n')
+      const hits = []
+      const label = path.basename(targetCwd)
+      for (let i = 0; i < lines.length; i++) {
+        if (re.test(lines[i])) {
+          hits.push(`${label}:${i + 1}: ${lines[i].trim().slice(0, 200)}`)
+          if (hits.length >= 200) break
+        }
+      }
+      return hits.join('\n').slice(0, MAX_GREP_BYTES) || '(no matches)'
+    }
+    if (rgAvailable()) { const o = await grepWithRipgrep({ cwd: targetCwd, glob: args.glob, pattern }); if (o !== null) return formatRipgrepLines(o, targetCwd) }
     if (!/[.*+?^${}()|[\]\\]/.test(pattern)) {
       try {
         const rustEngine = require('../native/rustEngine')
@@ -1158,10 +1184,7 @@ const TOOLS = [
             return tapWrap(stdout, stderr, exitCode, timedOut)
           })
         }
-        const firstToken = String(cmd || '').trim().split(/\s+/)[0] || ''
-        return (/[|&;`$(){}!\\]/.test(cmd) || isShellBinary(firstToken)
-          ? runShellCommand(cmd, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal })
-          : runCommand(cmd, [], { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal }))
+        return runShellCommand(cmd, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal })
           .then(({ stdout, stderr, exitCode, timedOut, aborted }) => {
             if (aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
             return tapWrap(stdout, stderr, exitCode, timedOut)
