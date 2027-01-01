@@ -96,12 +96,18 @@ function getDismissedFindings(db) {
 
 function dismissFinding(db, fingerprint, reason = 'marked irrelevant') {
   const fp = String(fingerprint || '').trim()
-  if (!fp || !db || typeof db.setSetting !== 'function') return { ok: false }
-  const map = getDismissedFindings(db)
-  map[fp] = { reason: String(reason || 'marked irrelevant').slice(0, 240), dismissedAt: new Date().toISOString() }
-  const entries = Object.entries(map).slice(-MAX_DISMISSED_FINDINGS)
-  db.setSetting(DISMISSED_SETTINGS_KEY, JSON.stringify(Object.fromEntries(entries)))
-  return { ok: true, fingerprint: fp }
+  if (!fp || !db || typeof db.setSetting !== 'function') return { ok: false, error: 'db_unavailable' }
+  try {
+    const map = getDismissedFindings(db)
+    map[fp] = { reason: String(reason || 'marked irrelevant').slice(0, 240), dismissedAt: new Date().toISOString() }
+    const entries = Object.entries(map)
+      .sort((a, b) => String(a[1]?.dismissedAt || '').localeCompare(String(b[1]?.dismissedAt || '')))
+      .slice(-MAX_DISMISSED_FINDINGS)
+    db.setSetting(DISMISSED_SETTINGS_KEY, JSON.stringify(Object.fromEntries(entries)))
+    return { ok: true, fingerprint: fp }
+  } catch (e) {
+    return { ok: false, error: String(e?.message || e) }
+  }
 }
 
 function hasBlockingConfirmedFinding(issues) {
@@ -109,9 +115,8 @@ function hasBlockingConfirmedFinding(issues) {
   return issues.some((i) => {
     if (!i) return false
     const sev = String(i.severity || '').toLowerCase()
-    const dim = String(i.dimension || '').toLowerCase()
     const conf = String(i.confidence || '').toLowerCase()
-    return conf === 'confirmed' && (sev === 'critical' || sev === 'high' || (dim === 'security' && sev !== 'low'))
+    return conf === 'confirmed' && (sev === 'critical' || sev === 'high')
   })
 }
 

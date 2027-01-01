@@ -8,15 +8,15 @@
 // ───────────────────────────────────────────────────────────────────────────
 
 const FAMILY_RULES = [
-  ['anthropic', /\bclaude\b/i],
-  ['openai', /\b(gpt|o[134]-|codex|chatgpt)\b/i],
-  ['google', /\b(gemini|palm|bard|gemma)\b/i],
-  ['deepseek', /\bdeepseek\b/i],
-  ['xai', /\bgrok\b/i],
-  ['qwen', /\bqwen\b/i],
-  ['glm', /\b(glm|chatglm|zhipu)\b/i],
-  ['meta', /\bllama\b/i],
-  ['mistral', /\b(mistral|mixtral|codestral)\b/i],
+  ['anthropic', /(?:^|[^a-z0-9])claude(?:$|[^a-z0-9])/i],
+  ['openai', /(?:^|[^a-z0-9])(?:gpt|o[134]-|codex|chatgpt)(?:$|[^a-z0-9])/i],
+  ['google', /(?:^|[^a-z0-9])(?:gemini|palm|bard|gemma)(?:$|[^a-z0-9])/i],
+  ['deepseek', /(?:^|[^a-z0-9])deepseek(?:$|[^a-z0-9])/i],
+  ['xai', /(?:^|[^a-z0-9])grok(?:$|[^a-z0-9])/i],
+  ['qwen', /(?:^|[^a-z0-9])qwen(?:$|[^a-z0-9])/i],
+  ['glm', /(?:^|[^a-z0-9])(?:glm|chatglm|zhipu)(?:$|[^a-z0-9])/i],
+  ['meta', /(?:^|[^a-z0-9])llama(?:$|[^a-z0-9])/i],
+  ['mistral', /(?:^|[^a-z0-9])(?:mistral|mixtral|codestral)(?:$|[^a-z0-9])/i],
 ]
 
 /**
@@ -69,6 +69,7 @@ function resolveSecondOpinionModel({
         if (Array.isArray(scores)) {
           candidates = scores
             .slice()
+            .filter((c) => c && c.enabled !== 0 && c.enabled !== false && c.provider_enabled !== 0 && c.provider_enabled !== false)
             .sort((a, b) => (Number(b.elo ?? b.score ?? 1000) - Number(a.elo ?? a.score ?? 1000)))
         }
       } catch {}
@@ -117,15 +118,21 @@ function resolveSecondOpinionModel({
   const alternates = candidates.filter((c) => c && !isSameCurrent(c))
   if (alternates.length === 0) return null
 
-  // 2. Prefer different model family (and ideally different provider)
+  const isKnownDistinctFamily = (fam) =>
+    currentFamily !== 'unknown' &&
+    currentFamily !== 'other' &&
+    fam !== 'unknown' &&
+    fam !== 'other' &&
+    fam !== currentFamily
+
+  // 2. Prefer confirmed different model family (and ideally different provider)
   const crossFamily = alternates.find((c) => {
     const fam = detectModelFamily(c.model_name || c.model_id || c.id)
-    const diffFamily = currentFamily === 'unknown' || fam === 'unknown' || fam !== currentFamily
     const diffProvider = currentProviderId == null || c.provider_id == null || String(c.provider_id) !== String(currentProviderId)
-    return diffFamily && diffProvider
+    return isKnownDistinctFamily(fam) && diffProvider
   }) || alternates.find((c) => {
     const fam = detectModelFamily(c.model_name || c.model_id || c.id)
-    return currentFamily === 'unknown' || fam === 'unknown' || fam !== currentFamily
+    return isKnownDistinctFamily(fam)
   })
 
   if (crossFamily) {
