@@ -160,9 +160,19 @@ function taskDbAdapter(raw) {
 
     // ── Agent task CRUD ─────────────────────────────────────────────────────
     createAgentTask({ session_id = null, parent_session_id = null, title, content, model_id = null, agent_mode = 'ask', priority = 0, max_retry = 2, kind = 'task', status = 'pending', continuation_of = null, continuation_count = 0 }) {
-      const info = raw.prepare('INSERT INTO agent_task (session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, continuation_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, Number(continuation_count) || 0)
-      return Number(info.lastInsertRowid)
+      try {
+        const info = raw.prepare('INSERT INTO agent_task (session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, continuation_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, Number(continuation_count) || 0)
+        return Number(info.lastInsertRowid)
+      } catch (err) {
+        const msg = String(err?.message || '')
+        if (msg.includes('no column named continuation_') || msg.includes('no column named parent_session_id') || msg.includes('no column named kind')) {
+          const info = raw.prepare('INSERT INTO agent_task (session_id, title, content, model_id, agent_mode, priority, max_retry) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .run(session_id, title, content, model_id, agent_mode, priority, max_retry)
+          return Number(info.lastInsertRowid)
+        }
+        throw err
+      }
     },
 
     getAgentTask(id) {

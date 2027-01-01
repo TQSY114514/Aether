@@ -1108,7 +1108,7 @@ function cancelPendingContinuationsForSession(sessionId, db = _db) {
     const owns = Number(t.sessionId) === targetSid || Number(t.parentSessionId) === targetSid
     if (!owns || (t.continuationCount || 0) <= 0) continue
     if (t.status === 'queued' || t.status === 'pending' || t.status === 'running' || t.status === 'paused') {
-      const wasActive = t.status === 'running' || t.status === 'paused'
+      const hadLiveController = !!t.controller
       if (t.controller) { try { t.controller.abort() } catch {} t.controller = null }
       if (t.gate) { try { t.gate.abort() } catch {} t.gate = null }
       t.status = 'cancelled'
@@ -1116,7 +1116,8 @@ function cancelPendingContinuationsForSession(sessionId, db = _db) {
       persist(t)
       const emitFn = (typeof t.emit === 'function' && t.emit !== noopEmit) ? t.emit : fallbackEmit
       try { emitFn(t.id, { type: 'cancelled', payload: { taskId: t.id, sessionId: t.sessionId, error: 'cancelled_by_user_input' } }) } catch {}
-      if (wasActive || !queueModeEnabled()) freedSlot = true
+      // Only free a slot synchronously when no live controller is unwinding via runTask().
+      if (!hadLiveController && (t.status === 'cancelled') && !queueModeEnabled()) freedSlot = true
       cancelled++
     }
   }
@@ -1271,8 +1272,11 @@ function restorePendingTasks(db) {
     maybeDispatch()
   } else if (continuationsToRun.length > 0) {
     // In legacy (non-queue) mode, dispatch newly created auto-continuations directly
-    // instead of leaving them stranded in 'queued'.
+    // while respecting the concurrency cap and skipping any task already transitioned.
+    const cap = getConcurrencyLimit()
     for (const contRec of continuationsToRun) {
+      if (runningCount() >= cap) break
+      if (contRec.status !== 'queued') continue
       contRec.status = 'running'
       persist(contRec)
       runTask(contRec)
