@@ -82,13 +82,22 @@ export const APPROVAL_BADGE = Object.freeze({
 
 export function shortCwd(cwd, maxLen = 28) {
   if (!cwd) return ''
-  const norm = String(cwd).replace(/\\/g, '/').replace(/\/+$/, '')
+  const raw = String(cwd).replace(/\\/g, '/')
+  const norm = raw.length > 1 ? raw.replace(/\/+$/, '') || '/' : raw
+  if (norm === '/') return '/'
   const parts = norm.split('/').filter(Boolean)
   if (!parts.length) return norm
   const home = (process.env.USERPROFILE || process.env.HOME || '').replace(/\\/g, '/').replace(/\/+$/, '')
   let display = norm
-  if (home && norm.toLowerCase().startsWith(home.toLowerCase())) {
-    display = '~' + norm.slice(home.length)
+  if (home) {
+    const isWin = process.platform === 'win32'
+    const nCmp = isWin ? norm.toLowerCase() : norm
+    const hCmp = isWin ? home.toLowerCase() : home
+    if (nCmp === hCmp) {
+      display = '~'
+    } else if (nCmp.startsWith(hCmp + '/')) {
+      display = '~' + norm.slice(home.length)
+    }
   }
   if (display.length <= maxLen) return display
   if (parts.length >= 2) {
@@ -171,20 +180,26 @@ export function estimateMessageRows(msg, maxWidth = 80, detailMode = 'compact', 
   const text = String(msg?.text ?? '')
   let rows = 1 // marginTop: 1
   if (msg?.role === 'assistant') {
+    const isExp = detailMode === 'expanded' || expanded
     const think = typeof msg.thinking === 'string' ? msg.thinking : ''
     if (think && detailMode !== 'hidden') {
-      const showThinkBody = detailMode === 'expanded' || expanded || Boolean(msg.thinkingActive)
+      const showThinkBody = isExp || Boolean(msg.thinkingActive)
       if (showThinkBody) {
-        const tLines = Math.min(detailMode === 'expanded' || expanded ? 8 : 4, think.replace(/\r\n/g, '\n').split('\n').length)
-        rows += 1 + tLines
+        const allLines = think.replace(/\r\n/g, '\n').split('\n').length
+        const tLines = isExp ? allLines : Math.min(4, allLines)
+        const hiddenNote = !isExp && allLines > 4 ? 1 : 0
+        rows += 1 + tLines + hiddenNote
       } else {
         rows += 1
       }
     }
     const tools = Array.isArray(msg.toolCalls) ? msg.toolCalls : []
     if (tools.length && detailMode !== 'hidden') {
-      const shownTools = Math.min(6, tools.length)
-      rows += shownTools + (detailMode === 'expanded' ? shownTools : 0) + (tools.length > 6 ? 1 : 0) + 1
+      const shownTools = isExp ? tools : tools.slice(-6)
+      rows += shownTools.length + (tools.length > shownTools.length ? 1 : 0) + 1
+      for (const c of shownTools) {
+        if (c && c.summary) rows += 1
+      }
     }
   }
   if (!text) return rows + 1
@@ -193,5 +208,5 @@ export function estimateMessageRows(msg, maxWidth = 80, detailMode = 'compact', 
     const w = approxDisplayWidth(line)
     rows += Math.max(1, Math.ceil(Math.max(1, w) / inner))
   }
-  return Math.min(rows, 80)
+  return Math.min(rows, 200)
 }

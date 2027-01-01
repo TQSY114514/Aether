@@ -102,7 +102,7 @@ function PermissionPanel({ perm, permIdx, width }) {
     width,
   },
     h(PermissionDetail, { perm }),
-    h(Text, { color: T.muted }, truncateMid(summarizeArgs(perm.args), Math.max(24, (width || 80) - 8))),
+    h(Text, { color: T.muted, wrap: 'wrap' }, String(summarizeArgs(perm.args) || '').slice(0, 120)),
     perm.reason ? h(Text, { color: T.muted }, `policy: ${perm.reason}`) : null,
     h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0 },
       options.map((opt, i) => {
@@ -162,7 +162,10 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const hasRunningSubagent = Array.isArray(state.subagents) && state.subagents.some((s) => s && s.status === 'running')
   const runningSubagentCount = Array.isArray(state.subagents) ? state.subagents.filter((s) => s && s.status === 'running').length : 0
   const abortRef = useRef(null)
-  // Resolve primary model once on mount so Header/Welcome/StatusLine show it immediately.
+  useEffect(() => () => { try { abortRef.current?.abort() } catch {} }, [])
+  // Resolve primary model once on mount for display only; don't overwrite state.modelName
+  // so colliding model names across enabled providers never redirect the first prompt.
+  const [defaultModelLabel, setDefaultModelLabel] = useState(null)
   useEffect(() => {
     if (state.modelName || modelName) return
     let db = null
@@ -171,12 +174,12 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       if (!db) return
       const resolved = resolveProviderModel(db, {})
       if (resolved && resolved.model && resolved.model.model_name) {
-        dispatch({ type: 'MODEL_SET', name: resolved.model.model_name })
+        setDefaultModelLabel(resolved.model.model_name)
       }
     } catch {} finally {
       try { db?.close() } catch {}
     }
-  }, [dbPath, modelName])
+  }, [dbPath, modelName, state.modelName])
   // 模型 context_window 缓存（供右侧侧边栏上下文百分比条复用）
   const [contextLimit, setContextLimit] = useState(null)
   useEffect(() => {
@@ -241,12 +244,18 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const [subagentOverlay, setSubagentOverlay] = useState(null)
   // 侧边栏或子代理检视器可见且有运行中子代理时，每秒刷新 elapsed 计时
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [spinnerIdx, setSpinnerIdx] = useState(0)
   useEffect(() => {
     if (!hasRunningSubagent || (!state.sidebarOpen && !subagentOverlay)) return
     setNowMs(Date.now())
     const t = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(t)
   }, [hasRunningSubagent, state.sidebarOpen, subagentOverlay])
+  useEffect(() => {
+    if ((!state.running && !hasRunningSubagent) || (!state.sidebarOpen && !subagentOverlay)) return
+    const t = setInterval(() => setSpinnerIdx((i) => (i + 1) % SPINNER.length), 140)
+    return () => clearInterval(t)
+  }, [state.running, hasRunningSubagent, state.sidebarOpen, subagentOverlay])
   // 模型选择器: null=关闭, { models, idx, filter }=打开（opencode DialogSelect 风格）
   const [modelPicker, setModelPicker] = useState(null)
   // W3-t18: @文件候选面板: null=关闭, { items, idx, tokenStart, partial }=打开
@@ -332,15 +341,17 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     () => createTuiPermissionHandler({ dispatch, allowRules: allowRulesRef.current, sessionId: permScope, resolveRef }),
     [dispatch, permScope],
   )
+  const approvalModeOverrideRef = useRef(null)
   const tuiPermission = useCallback((perm) => {
     // W4-t24/26: 决策核心收敛到纯函数 decideTuiPermission（allowRules.js, 可单测）:
     // deny 规则 > 只读自动放行 > 审批模式 > dontask(仅 allow) > allow 规则 > 询问;
     // 返回 null 表示 ask/无规则 → 走 basePermission 询问面板（弹窗）。
     const d = allowRulesRef.current.decision(permScope, perm.name, perm.args)
-    const r = decideTuiPermission({ decision: d, name: perm.name, approvalMode: state.approvalMode })
+    const activeApprovalMode = approvalModeOverrideRef.current || latestState.current.approvalMode
+    const r = decideTuiPermission({ decision: d, name: perm.name, approvalMode: activeApprovalMode })
     if (r == null) return basePermission(perm)
     return Promise.resolve(r)
-  }, [basePermission, state.approvalMode, permScope])
+  }, [basePermission, permScope])
   tuiPermission.takeSnapshot = basePermission.takeSnapshot
 
   // ask_user 工具应答: 结构化提问面板(↑↓ 选择 / Enter 确认 / Esc 取消)
@@ -414,6 +425,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       dispatch({ type: 'AGENT_END' })
     } finally {
       abortRef.current = null
+      approvalModeOverrideRef.current = null
       sessionBusyRef.current = false
     }
   }, [dbPath, modelName, state.mode, state.modelName, state.dbSessionId, tuiPermission])
@@ -619,9 +631,12 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   // 会话列表(Ctrl+P History / leader l / /sessions 共用)
   const openSessions = useCallback(() => {
     const db = openSessionDb(dbPath)
-    try { dispatch({ type: 'SESSIONS_SET', sessions: listSessions(db) }) } catch {}
+    let rows = []
+    try { rows = listSessions(db) || [] } catch {}
     try { db?.close() } catch {}
-    setSessionsOpen(true)
+    dispatch({ type: 'SESSIONS_SET', sessions: rows })
+    if (rows.length > 0) setSessionsOpen(true)
+    else dispatch({ type: 'STATUS', text: 'no saved sessions' })
   }, [dbPath])
 
   // 会话时间线(leader g / 未来命令): 当前会话的父链
@@ -661,8 +676,9 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     }
   }, [rewindPoints, rewindIdx, state.messages, state.toolCalls])
 
-  // plan 模式完成后用户选择"实施" → 提交实施指令
-  const startPlan = useCallback(() => {
+  // plan 模式完成后用户选择"实施" → 提交实施指令（同步传入新审批模式避开旧闭包）
+  const startPlan = useCallback((nextApprovalMode) => {
+    if (nextApprovalMode) approvalModeOverrideRef.current = nextApprovalMode
     const msg = '请实施上述计划。'
     dispatch({ type: 'SUBMIT', text: msg })
     startSession(msg)
@@ -782,8 +798,8 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       const d = wheelDelta(btn)
       if (d === 0) return
       setScrollOffset((o) => {
-        // 钳制: [0, 可滚动上限]（复用渲染层 Math.min 逻辑, App.mjs 消息区窗口）
-        const max = Math.max(0, ctx.state.messages.length - MSG_WINDOW)
+        // Match keyboard/viewport clamp so wheel scrolling reaches older messages even with < MSG_WINDOW rows.
+        const max = Math.max(0, ctx.state.messages.length - 1)
         return Math.min(max, Math.max(0, o + d))
       })
     }
@@ -878,8 +894,10 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     const db = openSessionDb(dbPath)
     try {
       if (cmd.type === 'sessions') {
-        dispatch({ type: 'SESSIONS_SET', sessions: listSessions(db) })
-        setSessionsOpen(true)
+        const rows = listSessions(db) || []
+        dispatch({ type: 'SESSIONS_SET', sessions: rows })
+        if (rows.length > 0) setSessionsOpen(true)
+        else dispatch({ type: 'STATUS', text: 'no saved sessions' })
       } else if (cmd.type === 'use') {
         dispatch({ type: 'SESSION_USE', sessionId: cmd.sessionId })
         setSessionsOpen(false)
@@ -1460,6 +1478,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     todoOpen, setTodoOpen,
     subagentOverlay, setSubagentOverlay, // /subagents 子代理检视器浮层
     toggleSidebar, openSubagents,
+    abortRef,
     permIdx, setPermIdx,
     permDialog, setPermDialog, // W4-t25: /permissions 对话框（keyHandlers permDialog 模态）
     permDialogDelete, persistPendingAllow, // W4-t25 删除 / W4-t24 #4 'a' 持久化
@@ -1491,7 +1510,10 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   })
 
   useEffect(() => {
-    if (state.quitRequested) exit()
+    if (state.quitRequested) {
+      try { abortRef.current?.abort() } catch {}
+      exit()
+    }
   }, [state.quitRequested, exit])
 
   // ── 渲染层：严格行预算裁剪 + 避开 Ink 7 Windows 全屏清屏陷阱 ──────────────
@@ -1504,6 +1526,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const msgTotal = state.messages.length
   const msgOffset = Math.min(scrollOffset, Math.max(0, msgTotal - 1))
   const windowEnd = msgTotal - msgOffset
+  const displayModelName = state.modelName || modelName || defaultModelLabel
 
   // Find latest assistant message index so we know if thinking/tools are already inline.
   let lastAssistantIdx = -1
@@ -1514,6 +1537,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const hasInlineThinkingOnAnyMsg = state.messages.some((m) => typeof m.thinking === 'string' && m.thinking.length > 0)
   const showOrphanTools = !hasInlineToolsOnAnyMsg && state.toolCalls.length > 0
   const showOrphanThinking = !hasInlineThinkingOnAnyMsg && Boolean(state.thinking && state.thinking.text)
+  const expandedToolCard = state.expandedTool != null ? (state.toolCalls[state.expandedTool] || null) : null
 
   const toolTotal = state.toolCalls.length
   const toolStartIdx = Math.max(0, toolTotal - 6)
@@ -1525,7 +1549,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const hiddenEarlierTools = showOrphanTools ? Math.max(0, toolTotal - visibleTools.length) : 0
 
   const headerRows = 2
-  const composerRows = Math.min(6, Math.max(3, String(state.input || '').split('\n').length + 2))
+  const composerRows = Math.min(8, Math.max(3, String(state.input || '').split('\n').length + 2))
   const statusRows = 1 + (sidebarLayout.autoHidden ? 1 : 0)
   const thinkRows = showOrphanThinking
     ? (state.thinking.open ? Math.min(6, state.thinking.text.replace(/\r\n/g, '\n').split('\n').length + 1) : 1)
@@ -1535,13 +1559,28 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       acc + 1 + (state.expandedTool === idx ? Math.min(14, (card.diff?.length || 0) + 1) : (card.summary ? 1 : 0))
     ), 0)
     : 0
-  const hasModal = Boolean(
-    state.pendingPermission || state.askUser || state.memoryResults.length || state.skills.length ||
-    (sessionsOpen && state.sessions.length) || state.input.startsWith('/') || filePick ||
-    paletteOpen || modelPicker || timeline || diffView || state.planDone || helpOpen ||
-    rewindOpen || todoOpen || subagentOverlay || permDialog
+  const blockingModal = Boolean(state.pendingPermission || state.askUser)
+  const hasSlashPanel = !blockingModal && state.input.startsWith('/')
+  const modalCount = (
+    (state.pendingPermission ? 1 : 0) +
+    (state.askUser ? 1 : 0) +
+    (state.memoryResults.length ? 1 : 0) +
+    (state.skills.length ? 1 : 0) +
+    (sessionsOpen && state.sessions.length ? 1 : 0) +
+    (hasSlashPanel ? 1 : 0) +
+    (filePick && !blockingModal ? 1 : 0) +
+    (paletteOpen ? 1 : 0) +
+    (modelPicker ? 1 : 0) +
+    (timeline ? 1 : 0) +
+    (diffView ? 1 : 0) +
+    (state.planDone ? 1 : 0) +
+    (helpOpen ? 1 : 0) +
+    (rewindOpen ? 1 : 0) +
+    (todoOpen ? 1 : 0) +
+    (subagentOverlay ? 1 : 0) +
+    (permDialog ? 1 : 0)
   )
-  const modalReserve = hasModal ? Math.min(12, Math.floor(frameHeight * 0.45)) : 0
+  const modalReserve = modalCount > 0 ? Math.min(Math.max(10, modalCount * 8), Math.floor(frameHeight * 0.6)) : 0
   const availMsgRows = Math.max(3, frameHeight - headerRows - composerRows - statusRows - thinkRows - toolRowsEst - modalReserve - 1)
 
   const visibleMessages = []
@@ -1554,6 +1593,19 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     usedRows += r
   }
   const hiddenEarlierMsgs = Math.max(0, windowEnd - visibleMessages.length)
+  // Keep Alt+Up/Down selection scrolled inside the visible message window.
+  useEffect(() => {
+    const sel = state.selectedMessage
+    if (sel == null || sel < 0 || sel >= msgTotal) return
+    if (!visibleMessages.length) return
+    const firstVis = visibleMessages[0].idx
+    const lastVis = visibleMessages[visibleMessages.length - 1].idx
+    if (sel < firstVis) {
+      setScrollOffset(Math.max(0, msgTotal - 1 - sel))
+    } else if (sel > lastVis) {
+      setScrollOffset(Math.max(0, msgTotal - 1 - sel))
+    }
+  }, [state.selectedMessage, msgTotal])
 
   // 上下文估算(复用 contextInfo.js 估算器供侧边栏与底部状态条共用)
   const inputCursor = Math.max(0, Math.min(state.inputCursor || 0, state.input.length))
@@ -1564,7 +1616,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     : null
   const activeTitle = activeSessionRow ? activeSessionRow.title : ''
   const hasTranscript = state.messages.length > 0 || state.toolCalls.length > 0 || showOrphanThinking
-  const tickChar = (state.running || hasRunningSubagent) ? SPINNER[0] : null
+  const tickChar = (state.running || hasRunningSubagent) ? SPINNER[spinnerIdx % SPINNER.length] : null
 
   // 帮助屏内容(快捷键表)
   const HELP_ROWS = [
@@ -1605,13 +1657,13 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       flexDirection: 'column',
       flexGrow: 1,
       flexShrink: 1,
-      justifyContent: hasTranscript ? 'flex-end' : 'center',
+      justifyContent: (hasTranscript && usedRows <= availMsgRows) ? 'flex-end' : 'flex-start',
       overflowY: 'hidden',
       paddingBottom: hasTranscript ? 1 : 0,
     },
       !hasTranscript
         ? h(WelcomeView, {
-          modelName: state.modelName || modelName,
+          modelName: displayModelName,
           mode: state.mode,
           cwd: workspaceRef.current,
           width: mainWidth,
@@ -1628,6 +1680,9 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
             width: mainWidth,
             detailMode,
             isStreaming: Boolean(state.running && idx === lastAssistantIdx),
+            isLatest: idx === lastAssistantIdx,
+            thinkingOpen: Boolean(state.thinking && state.thinking.open),
+            expandedToolCard,
           })),
           visibleTools.length > 0
             ? h(Box, { key: '__tools_wrap', flexDirection: 'column', flexShrink: 0, marginTop: 1 },
@@ -1635,7 +1690,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
                 ? h(Text, { key: '__older_tools', color: T.muted }, `  ${GLYPHS.dot} ${hiddenEarlierTools} earlier tool call${hiddenEarlierTools > 1 ? 's' : ''}`)
                 : null,
               ...visibleTools.map(({ card, idx }, vi) => h(ToolRow, {
-                key: `${card.name}-${idx}`,
+                key: card.callId || `${card.name}-${idx}`,
                 card,
                 expanded: state.expandedTool === idx,
                 isLast: vi === visibleTools.length - 1,
@@ -1677,35 +1732,39 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
           h(Text, { color: T.muted }, '↑↓ select · Enter confirm · Esc cancel'))
       })()
       : null,
-    state.memoryResults.length
+    state.memoryResults.length && !blockingModal
       ? h(ModalShell, { title: `Memory`, hint: `${state.memoryResults.length} hit(s)`, borderColor: C.tool, width: mainWidth },
-        state.memoryResults.slice(0, 8).map((m) => h(Text, { key: m.id ?? m.content, color: T.textSoft },
-          `[${m.type || 'fact'}${m.createdAt ? ` · ${String(m.createdAt).slice(0, 16)}` : ''}] ${truncateMid(m.content, Math.max(24, mainWidth - 28))}`)))
+        state.memoryResults.slice(0, 20).map((m) => h(Text, { key: m.id ?? m.content, color: T.textSoft },
+          `[${m.type || 'fact'}${m.createdAt ? ` · ${String(m.createdAt).slice(0, 16)}` : ''}] ${truncateMid(m.content, Math.max(24, mainWidth - 28))}`)),
+        state.memoryResults.length > 20 ? h(Text, { color: T.muted }, `  … ${state.memoryResults.length - 20} more`) : null)
       : null,
-    state.skills.length
+    state.skills.length && !blockingModal
       ? h(ModalShell, { title: 'Skills', hint: `${state.skills.length}`, borderColor: C.primary, width: mainWidth },
-        state.skills.slice(0, 8).map((s) => h(Text, { key: s.key, color: T.textSoft },
-          `[${s.key}] ${s.imperative}${s.occurrences > 1 ? ` (×${s.occurrences})` : ''}`)))
+        state.skills.slice(0, 20).map((s) => h(Text, { key: s.key, color: T.textSoft },
+          `[${s.key}] ${s.imperative}${s.occurrences > 1 ? ` (×${s.occurrences})` : ''}`)),
+        state.skills.length > 20 ? h(Text, { color: T.muted }, `  … ${state.skills.length - 20} more`) : null)
       : null,
-    sessionsOpen && state.sessions.length && !paletteOpen && !modelPicker && !timeline
+    sessionsOpen && state.sessions.length && !blockingModal && !paletteOpen && !modelPicker && !timeline
       ? h(ModalShell, { title: 'Sessions', hint: `/use <id> · /fork · Esc close`, borderColor: C.primary, width: mainWidth },
-        state.sessions.slice(0, 8).map((s) => h(Text, { key: s.id, color: T.textSoft },
-          `#${s.id}  ${displayTitle(s.title)}${s.parentId ? ` ← #${s.parentId}` : ''}`)))
+        state.sessions.slice(0, 10).map((s) => h(Text, { key: s.id, color: T.textSoft },
+          `#${s.id}  ${displayTitle(s.title)}${s.parentId ? ` ← #${s.parentId}` : ''}`)),
+        state.sessions.length > 10 ? h(Text, { color: T.muted }, `  … ${state.sessions.length} total`) : null)
       : null,
-    state.steeringQueue.length
+    state.steeringQueue.length && !blockingModal
       ? h(Box, { paddingLeft: 2, flexDirection: 'column' },
         state.steeringQueue.map((q, i) => h(Text, { key: i, color: T.cyan }, `⤷ queued: ${truncateMid(q, Math.max(20, mainWidth - 16))}`)))
       : null,
-    (state.input.startsWith('/')
+    (hasSlashPanel
       ? (() => {
         const m = SLASH_COMMANDS.filter((c) => c.startsWith(state.input))
         if (m.length === 0) return null
-        // Adaptive page size so Commands never crowds out live output on shorter terminals.
+        // Adaptive page size with page-aligned windowing so p2 shows rows 11–20.
         const W = Math.max(4, Math.min(10, frameHeight - 12))
         const safeIdx = Math.max(0, Math.min(slashIdx, m.length - 1))
-        const start = Math.max(0, Math.min(safeIdx - Math.floor(W / 2), Math.max(0, m.length - W)))
+        const pageIdx = Math.floor(safeIdx / W)
+        const start = pageIdx * W
         const visible = m.slice(start, start + W)
-        const page = Math.floor(safeIdx / W) + 1
+        const page = pageIdx + 1
         const pages = Math.ceil(m.length / W)
         const hint = pages > 1
           ? `${safeIdx + 1}/${m.length} · p${page}/${pages} · ↑↓/PgUp·PgDn · Tab/Enter`
@@ -1717,10 +1776,13 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
             : null)
       })()
       : null),
-    filePick
+    filePick && !blockingModal
       ? (() => {
         const fp = filePick
-        const visible = fp.items.slice(0, 10)
+        const W = 10
+        const safeIdx = Math.max(0, Math.min(fp.idx, Math.max(0, fp.items.length - 1)))
+        const start = Math.max(0, Math.min(safeIdx - Math.floor(W / 2), Math.max(0, fp.items.length - W)))
+        const visible = fp.items.slice(start, start + W)
         return h(ModalShell, {
           title: `@${fp.partial || 'files'}`,
           hint: '↑↓/Tab · Enter insert · Esc',
@@ -1729,12 +1791,12 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         },
           visible.length === 0
             ? h(Text, { color: T.muted }, '  no matches')
-            : visible.map((it, i) => h(SelectRow, {
+            : visible.map((it, vi) => h(SelectRow, {
               key: it.path,
               label: `${it.path}${it.isDir ? '/' : ''}`,
-              idx: fp.idx, i,
+              idx: safeIdx, i: start + vi,
             })),
-          fp.items.length > 10 ? h(Text, { color: T.muted }, `  … ${fp.items.length} total`) : null)
+          fp.items.length > W ? h(Text, { color: T.muted }, `  ${start + 1}-${start + visible.length} of ${fp.items.length}`) : null)
       })()
       : null,
     paletteOpen
@@ -1755,7 +1817,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         const visible = flat.slice(start, start + W)
         const current = flat[safeIdx]
         const rows = visible.map((m, vi) => {
-          const isCurrent = state.modelName === m.model_name
+          const isCurrent = displayModelName === m.model_name
           const starred = modelPicker.favorites && modelPicker.favorites.has(m.model_name)
           return h(SelectRow, {
             key: `${m.provider_id}-${m.id}`,
@@ -1771,7 +1833,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         },
           h(Text, { color: T.muted }, `filter: ${modelPicker.filter || '(all)'}`),
           rows,
-          flat.length > W ? h(Text, { color: T.muted }, `  … ${start + 1}-${start + W} of ${flat.length}`) : null)
+          flat.length > W ? h(Text, { color: T.muted }, `  … ${start + 1}-${start + visible.length} of ${flat.length}`) : null)
       })()
       : null,
     timeline
@@ -1790,16 +1852,20 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         const lines = all
           ? v.files.flatMap((f) => [{ type: 'meta', line: `── ${f.path}${f.added != null ? ` (+${f.added}/-${f.removed})` : ''} ──` }, ...f.lines])
           : (cur ? cur.lines : [])
-        const cap = Math.max(8, Math.min(20, termRows - 10))
+        const cap = Math.max(8, Math.min(200, termRows - 10))
+        const maxScroll = Math.max(0, lines.length - cap)
+        const scroll = Math.max(0, Math.min(v.scroll || 0, maxScroll))
+        const sliced = lines.slice(scroll, scroll + cap)
+        const rangeHint = lines.length > cap ? ` · ${scroll + 1}-${scroll + sliced.length}/${lines.length}` : ''
         return h(ModalShell, {
           title: all ? `/diff · ${v.files.length} files` : `/diff · ${cur ? cur.path : 'none'}${cur && cur.added != null ? ` (+${cur.added}/-${cur.removed})` : ''}`,
-          hint: '↑↓ file · ←→ view · Esc',
+          hint: `↑↓ file · PgUp/PgDn scroll · ←→ view · Esc${rangeHint}`,
           borderColor: C.tool,
           width: mainWidth,
         },
           lines.length === 0
             ? h(Text, { color: T.muted }, '  (no line diff)')
-            : h(DiffView, { diff: lines, maxLines: cap }))
+            : h(DiffView, { diff: sliced, maxLines: cap }))
       })()
       : null,
     state.planDone
@@ -1871,7 +1937,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     h(StatusLine, {
       mode: state.mode,
       approvalMode: state.approvalMode,
-      modelName: state.modelName || modelName,
+      modelName: displayModelName,
       effort: state.effort,
       running: state.running,
       currentTool: state.currentTool,

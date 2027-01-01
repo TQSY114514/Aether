@@ -200,6 +200,13 @@ export const ToolRow = memo(function ToolRow({ card, expanded, isLast = true }) 
     preview && !expanded
       ? h(Text, { color: isErr ? T.red : T.muted }, `${trunk}   ${GLYPHS.tree} ${preview}`)
       : null,
+    expanded && card.summary && !card.diff
+      ? h(Box, { flexDirection: 'column', marginLeft: 3, flexShrink: 0 },
+        ...String(card.summary).replace(/\r\n/g, '\n').split('\n').slice(0, 80).map((ln, si) => (
+          h(Text, { key: si, color: isErr ? T.red : T.textSoft }, `${GLYPHS.codeRail} ${ln || ' '}`)
+        )),
+      )
+      : null,
     card.rollbackResult
       ? h(Text, { color: card.rollbackResult.ok ? T.green : T.red },
         `${trunk}   ${GLYPHS.tree} rollback: ${card.rollbackResult.ok ? `restored (${card.rollbackResult.via})` : `failed (${card.rollbackResult.error || 'unknown'})`}`)
@@ -302,6 +309,9 @@ export const MessageBlock = memo(function MessageBlock({
   width = 80,
   detailMode = 'compact',
   isStreaming = false,
+  isLatest = false,
+  thinkingOpen = false,
+  expandedToolCard = null,
 }) {
   const isUser = msg.role === 'user'
   const isAssistant = msg.role === 'assistant'
@@ -333,16 +343,22 @@ export const MessageBlock = memo(function MessageBlock({
   if (isAssistant) {
     const thinkText = typeof msg.thinking === 'string' ? msg.thinking : ''
     const turnTools = Array.isArray(msg.toolCalls) ? msg.toolCalls : []
+    const isExpandedView = detailMode === 'expanded' || Boolean(expanded)
     const showDetails = detailMode !== 'hidden'
-    const thinkOpen = detailMode === 'expanded' || Boolean(expanded)
-    const maxThinkLines = (detailMode === 'expanded' || expanded) ? 10 : 4
-    const maxToolsShown = detailMode === 'expanded' || expanded ? turnTools.length : 6
+    const thinkOpen = isExpandedView || Boolean(isLatest && thinkingOpen)
+    const maxThinkLines = isExpandedView ? Infinity : 4
+    const maxToolsShown = isExpandedView ? turnTools.length : 6
     const shownTools = turnTools.slice(-maxToolsShown)
     const hiddenTools = turnTools.length - shownTools.length
     const totalToolMs = turnTools.reduce((sum, c) => sum + (Number.isFinite(c?.latencyMs) ? c.latencyMs : 0), 0)
 
     const hasInlineThink = Boolean(showDetails && thinkText)
     const hasInlineTools = Boolean(showDetails && turnTools.length > 0)
+    const matchesExpanded = (c) => {
+      if (!expandedToolCard || !c) return false
+      if (expandedToolCard.callId && c.callId) return expandedToolCard.callId === c.callId
+      return c.name === expandedToolCard.name && c.snapshot === expandedToolCard.snapshot && c.args === expandedToolCard.args
+    }
 
     return h(Box, {
       flexDirection: 'column',
@@ -362,23 +378,27 @@ export const MessageBlock = memo(function MessageBlock({
         })
         : null,
       hasInlineTools
-        ? h(Box, { flexDirection: 'column', flexShrink: 0, marginTop: hasInlineThink ? 0 : 0 },
+        ? h(Box, { flexDirection: 'column', flexShrink: 0, marginTop: 0 },
           hiddenTools > 0
             ? h(Text, { color: T.muted }, `  ${GLYPHS.dot} ${hiddenTools} earlier tool call${hiddenTools > 1 ? 's' : ''}`)
             : null,
-          ...shownTools.map((card, ti) => h(ToolRow, {
-            key: `${card.name}-${ti}`,
-            card,
-            expanded: false,
-            isLast: ti === shownTools.length - 1,
-          })),
+          ...shownTools.map((card, ti) => {
+            const absIdx = turnTools.length - shownTools.length + ti
+            const cardExpanded = Boolean(expanded || matchesExpanded(card))
+            return h(ToolRow, {
+              key: card.callId || `${card.name}-${absIdx}`,
+              card,
+              expanded: cardExpanded,
+              isLast: ti === shownTools.length - 1,
+            })
+          }),
           !isStreaming && turnTools.length > 0
             ? h(TurnReceipt, { toolCount: turnTools.length, totalMs: totalToolMs })
             : null,
         )
         : null,
       !rawText
-        ? (hasInlineThink || hasInlineTools
+        ? (hasInlineThink || hasInlineTools || !isStreaming
           ? null
           : h(Box, { flexDirection: 'row', flexShrink: 0 },
             h(LiveSpinner, { color: T.cyan }),
@@ -387,7 +407,13 @@ export const MessageBlock = memo(function MessageBlock({
         : h(Box, { flexDirection: 'row', alignItems: 'flex-start', flexShrink: 0, marginTop: (hasInlineThink || hasInlineTools) ? 1 : 0 },
           h(Text, { color: T.accent, bold: true }, `${GLYPHS.assistant} `),
           h(Box, { flexDirection: 'column', flexGrow: 1, flexShrink: 1 },
-            h(MarkdownView, { text: isStreaming ? `${display} ▍` : display, baseColor: T.text, maxWidth: contentWidth }),
+            h(MarkdownView, {
+              text: display,
+              baseColor: T.text,
+              maxWidth: contentWidth,
+              expanded: isExpandedView,
+              showCursor: isStreaming,
+            }),
           ),
         ),
     )
@@ -430,7 +456,7 @@ export const MessageBlock = memo(function MessageBlock({
 })
 
 // ── Crisp rounded Composer (high-contrast border + safe multiline cursor) ───
-export const Composer = memo(function Composer({ input, inputCursor, running, leaderArmed, steeringMode, width = 80 }) {
+export const Composer = memo(function Composer({ input, inputCursor, running, leaderArmed, steeringMode, width = 80, maxLines = 6 }) {
   const borderColor = steeringMode ? T.amber : (leaderArmed ? T.cyan : (running ? T.accent : T.subtle))
   const promptColor = steeringMode ? T.amber : (running ? T.cyan : T.green)
   const text = String(input || '')
@@ -445,35 +471,41 @@ export const Composer = memo(function Composer({ input, inputCursor, running, le
         : 'Ask anything…  (/ commands, @ files, ! shell)'
     contentNode = h(Text, { color: T.muted }, placeholder)
   } else {
-    const before = text.slice(0, cur)
-    const ch = text[cur]
-    const after = text.slice(cur + 1)
-    const cursorIsNewline = ch === '\n'
-    const rendered = before + (cursorIsNewline ? '\u0000\n' : '') + (ch === undefined ? '\u0000' : (cursorIsNewline ? '' : `\u0001${ch}\u0002`)) + after
-    const lines = rendered.split('\n')
+    // Pure index-based line/column cursor math (no control-char sentinels that collide with pasted text).
+    const lines = text.split('\n')
+    let offset = 0
+    let curLine = lines.length - 1
+    let curCol = lines[curLine].length
+    for (let li = 0; li < lines.length; li++) {
+      const lineLen = lines[li].length
+      if (cur <= offset + lineLen) {
+        curLine = li
+        curCol = cur - offset
+        break
+      }
+      offset += lineLen + 1
+    }
+    const cap = Math.max(1, maxLines)
+    const start = Math.max(0, Math.min(curLine - Math.floor(cap / 2), Math.max(0, lines.length - cap)))
+    const end = Math.min(lines.length, start + cap)
+    const visibleLines = lines.slice(start, end)
     contentNode = h(Box, { flexDirection: 'column', flexGrow: 1 },
-      ...lines.map((line, li) => {
-        if (line.includes('\u0000')) {
-          const [pre, post] = line.split('\u0000')
+      start > 0 ? h(Text, { color: T.muted }, `… (${start} line${start > 1 ? 's' : ''} above)`) : null,
+      ...visibleLines.map((line, vi) => {
+        const li = start + vi
+        if (li === curLine) {
+          const pre = line.slice(0, curCol)
+          const ch = curCol < line.length ? line[curCol] : ' '
+          const post = curCol < line.length ? line.slice(curCol + 1) : ''
           return h(Text, { key: li, color: T.textStrong },
             pre,
-            h(Text, { backgroundColor: T.cyan, color: T.badgeText }, ' '),
-            post || '',
+            h(Text, { backgroundColor: T.cyan, color: T.badgeText }, ch),
+            post,
           )
-        }
-        if (line.includes('\u0001')) {
-          const start = line.indexOf('\u0001')
-          const end = line.indexOf('\u0002', start + 1)
-          if (end > start) {
-            return h(Text, { key: li, color: T.textStrong },
-              line.slice(0, start),
-              h(Text, { backgroundColor: T.cyan, color: T.badgeText }, line.slice(start + 1, end)),
-              line.slice(end + 1),
-            )
-          }
         }
         return h(Text, { key: li, color: T.textStrong }, line || ' ')
       }),
+      end < lines.length ? h(Text, { color: T.muted }, `… (${lines.length - end} line${lines.length - end > 1 ? 's' : ''} below)`) : null,
     )
   }
 
@@ -514,9 +546,10 @@ export const StatusLine = memo(function StatusLine({
   const apprBadge = APPROVAL_BADGE[approvalMode] || APPROVAL_BADGE.manual
   const gauge = buildGauge(estTokens, contextLimit, width >= 96 ? 10 : 6)
 
-  const note = statusLine && statusLine !== 'idle' && statusLine !== 'running'
-    ? truncateMid(statusLine, Math.max(14, Math.floor(width * 0.28)))
-    : (extra || '')
+  const rawNote = statusLine && statusLine !== 'idle' && statusLine !== 'running' ? String(statusLine) : ''
+  const noteCap = Math.max(20, Math.floor(width * 0.45))
+  const note = rawNote ? truncateMid(rawNote, noteCap) : ''
+  const extraLabel = extra ? truncateMid(String(extra), Math.max(12, Math.floor(width * 0.25))) : ''
 
   const leftItems = []
   leftItems.push(h(Text, { key: 'mode', bold: true, color: modeBadge.fg, backgroundColor: modeBadge.color }, ` ${modeBadge.label} `))
@@ -550,10 +583,16 @@ export const StatusLine = memo(function StatusLine({
   const rightItems = []
   if (leaderArmed) {
     rightItems.push(h(Text, { key: 'lead', bold: true, color: T.cyan }, 'leader: m/n/l/g/r/e/q'))
-  } else if (note) {
-    rightItems.push(h(Text, { key: 'note', color: T.textSoft }, note))
-  } else if (width >= 76) {
-    rightItems.push(h(Text, { key: 'hint', color: T.muted }, width >= 104 ? '^O details · ^P cmds · ? help' : '^P cmds · ? help'))
+  } else {
+    if (extraLabel) {
+      rightItems.push(h(Text, { key: 'extra', color: T.muted }, extraLabel))
+      if (note) rightItems.push(h(Text, { key: 'en-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
+    }
+    if (note) {
+      rightItems.push(h(Text, { key: 'note', color: T.textSoft }, note))
+    } else if (!extraLabel && width >= 76) {
+      rightItems.push(h(Text, { key: 'hint', color: T.muted }, width >= 104 ? '^O details · ^P cmds · ? help' : '^P cmds · ? help'))
+    }
   }
   if (usage && (usage.input > 0 || usage.output > 0) && width >= 92) {
     rightItems.push(h(Text, { key: 'u-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
@@ -581,10 +620,14 @@ export const StatusLine = memo(function StatusLine({
 export function ModalShell({ title, hint, borderColor = T.accent, width, children }) {
   const w = Math.max(30, Number.isFinite(width) && width > 0 ? Math.floor(width) : 80)
   const inner = w - 2
-  const titleStr = ` ${String(title || '')} `
-  const hintStr = hint ? ` ${String(hint)} ` : ''
-  const titleW = approxDisplayWidth(titleStr)
+  const maxContent = Math.max(8, inner - 2) // reserve '╭─' + '╮' + at least 1 fill char
+  const rawHint = hint ? String(hint) : ''
+  const clippedHint = rawHint ? truncateMid(rawHint, Math.max(8, Math.floor(maxContent * 0.45))) : ''
+  const hintStr = clippedHint ? ` ${clippedHint} ` : ''
   const hintW = approxDisplayWidth(hintStr)
+  const titleBudget = Math.max(6, maxContent - hintW - 2)
+  const titleStr = ` ${truncateMid(String(title || ''), titleBudget)} `
+  const titleW = approxDisplayWidth(titleStr)
   const fillCount = Math.max(1, inner - 1 - titleW - hintW)
   const topLeft = `╭─`
   const topFill = GLYPHS.rule.repeat(fillCount)

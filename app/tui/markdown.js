@@ -24,6 +24,11 @@ export function parseInline(text) {
   }
 
   while (i < s.length) {
+    if (s[i] === '\\' && i + 1 < s.length && '\\`*_~[]()'.includes(s[i + 1])) {
+      buf += s[i + 1]
+      i += 2
+      continue
+    }
     if (s[i] === '`') {
       const end = s.indexOf('`', i + 1)
       if (end > i + 1) {
@@ -99,7 +104,13 @@ function renderInlineNodes(text, baseColor = T.text, keyPrefix = 'il') {
       return h(Text, { key, strikethrough: true, color: T.muted }, seg.value)
     }
     if (seg.kind === 'link') {
-      return h(Text, { key, color: T.cyan, underline: true }, seg.label || seg.url)
+      const showDest = seg.label && seg.url && seg.label !== seg.url
+      return showDest
+        ? h(Text, { key },
+          h(Text, { color: T.cyan, underline: true }, seg.label),
+          h(Text, { color: T.muted }, ` (${seg.url})`),
+        )
+        : h(Text, { key, color: T.cyan, underline: true }, seg.label || seg.url)
     }
     return h(Text, { key, color: baseColor }, seg.value)
   })
@@ -121,12 +132,12 @@ export function parseMarkdownBlocks(rawText) {
       const ch = marker[0]
       const minLen = marker.length
       const lang = fence[2].trim()
+      const closeRe = new RegExp(`^ {0,3}${ch}{${minLen},}\\s*$`)
       const codeLines = []
       i += 1
       let closed = false
       while (i < lines.length) {
-        const closeMatch = lines[i].match(new RegExp(`^ {0,3}${ch}{${minLen},}\\s*$`))
-        if (closeMatch) {
+        if (closeRe.test(lines[i])) {
           closed = true
           i += 1
           break
@@ -188,11 +199,16 @@ export function parseMarkdownBlocks(rawText) {
 
     if (/^\s*\|.*\|\s*$/.test(line)) {
       const isSep = /^\s*\|[\s:|-]+\|\s*$/.test(line)
+      const prevIsTable = blocks.length > 0 && blocks[blocks.length - 1].type === 'tableRow'
+      if (isSep && prevIsTable) {
+        i += 1
+        continue
+      }
       if (!isSep) {
         blocks.push({ type: 'tableRow', text: line.trim() })
+        i += 1
+        continue
       }
-      i += 1
-      continue
     }
 
     blocks.push({ type: 'p', text: line })
@@ -226,28 +242,30 @@ function codeLineColor(line, lang) {
   return T.textSoft
 }
 
-export const MarkdownView = memo(function MarkdownView({ text, baseColor = T.text, maxWidth = 76 }) {
+export const MarkdownView = memo(function MarkdownView({ text, baseColor = T.text, maxWidth = 76, expanded = false, showCursor = false }) {
   const blocks = parseMarkdownBlocks(text)
-  if (!blocks.length) return null
+  if (!blocks.length) return showCursor ? h(Text, { color: T.accent }, '▍') : null
   const ruleWidth = Math.max(12, Math.min(48, maxWidth - 6))
+  const lastIdx = blocks.length - 1
 
   return h(Box, { flexDirection: 'column', flexShrink: 0 },
     blocks.map((b, i) => {
       const key = `md-${i}`
+      const cursorTail = showCursor && i === lastIdx ? h(Text, { color: T.accent }, ' ▍') : null
       if (b.type === 'blank') {
-        return h(Text, { key }, ' ')
+        return h(Text, { key }, cursorTail || ' ')
       }
       if (b.type === 'hr') {
-        return h(Text, { key, color: T.subtle }, GLYPHS.rule.repeat(ruleWidth))
+        return h(Text, { key, color: T.subtle }, GLYPHS.rule.repeat(ruleWidth), cursorTail)
       }
       if (b.type === 'heading') {
         const color = b.level === 1 ? T.lavender : b.level === 2 ? T.cyan : b.level === 3 ? T.accent : T.textStrong
-        return h(Text, { key, bold: true, color }, renderInlineNodes(b.text, color, key))
+        return h(Text, { key, bold: true, color }, renderInlineNodes(b.text, color, key), cursorTail)
       }
       if (b.type === 'quote') {
         return h(Box, { key, flexDirection: 'row', flexShrink: 0 },
           h(Text, { color: T.accent }, `${GLYPHS.codeRail} `),
-          h(Text, { color: T.textSoft }, renderInlineNodes(b.text, T.textSoft, key)),
+          h(Text, { color: T.textSoft }, renderInlineNodes(b.text, T.textSoft, key), cursorTail),
         )
       }
       if (b.type === 'ul') {
@@ -255,6 +273,7 @@ export const MarkdownView = memo(function MarkdownView({ text, baseColor = T.tex
           ' '.repeat(b.indent),
           h(Text, { color: T.accent }, `${GLYPHS.bullet} `),
           renderInlineNodes(b.text, baseColor, key),
+          cursorTail,
         )
       }
       if (b.type === 'check') {
@@ -262,6 +281,7 @@ export const MarkdownView = memo(function MarkdownView({ text, baseColor = T.tex
           ' '.repeat(b.indent),
           h(Text, { color: b.checked ? T.green : T.muted }, `${b.checked ? GLYPHS.check : GLYPHS.wait} `),
           renderInlineNodes(b.text, b.checked ? T.muted : baseColor, key),
+          cursorTail,
         )
       }
       if (b.type === 'ol') {
@@ -269,14 +289,15 @@ export const MarkdownView = memo(function MarkdownView({ text, baseColor = T.tex
           ' '.repeat(b.indent),
           h(Text, { color: T.peach, bold: true }, `${b.num}. `),
           renderInlineNodes(b.text, baseColor, key),
+          cursorTail,
         )
       }
       if (b.type === 'tableRow') {
-        return h(Text, { key, color: T.textSoft }, b.text)
+        return h(Text, { key, color: T.textSoft }, b.text, cursorTail)
       }
       if (b.type === 'code') {
         const header = b.lang ? `╭─ ${b.lang}` : '╭─ code'
-        const maxCodeLines = 50
+        const maxCodeLines = expanded ? b.lines.length : 50
         const shown = b.lines.length > maxCodeLines ? b.lines.slice(0, maxCodeLines) : b.lines
         const hiddenCount = b.lines.length - shown.length
         return h(Box, { key, flexDirection: 'column', flexShrink: 0 },
@@ -288,10 +309,10 @@ export const MarkdownView = memo(function MarkdownView({ text, baseColor = T.tex
           hiddenCount > 0
             ? h(Text, { color: T.muted }, `${GLYPHS.codeRail} … (${hiddenCount} more lines)`)
             : null,
-          h(Text, { color: T.subtle }, '╰' + GLYPHS.rule.repeat(Math.min(20, ruleWidth))),
+          h(Text, { color: T.subtle }, '╰' + GLYPHS.rule.repeat(Math.min(20, ruleWidth)), cursorTail),
         )
       }
-      return h(Text, { key, color: baseColor }, renderInlineNodes(b.text, baseColor, key))
+      return h(Text, { key, color: baseColor }, renderInlineNodes(b.text, baseColor, key), cursorTail)
     }),
   )
 })

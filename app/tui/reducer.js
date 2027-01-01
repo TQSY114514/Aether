@@ -244,7 +244,15 @@ export function tuiReducer(state = initialTuiState, action) {
     case 'TRUNCATE': {
       const next = { ...state, planDone: false, expandedMessage: null }
       if (action.messages != null) next.messages = action.messages
-      if (action.toolCalls != null) next.toolCalls = action.toolCalls
+      if (action.toolCalls != null) {
+        next.toolCalls = action.toolCalls
+        // When /undo resets global toolCalls to [], clear retained inline tool cards too.
+        if (Array.isArray(action.toolCalls) && action.toolCalls.length === 0) {
+          next.messages = next.messages.map((m) => (
+            Array.isArray(m.toolCalls) && m.toolCalls.length > 0 ? { ...m, toolCalls: [] } : m
+          ))
+        }
+      }
       return next
     }
 
@@ -279,6 +287,7 @@ export function tuiReducer(state = initialTuiState, action) {
     case 'TOOL_START': {
       const entry = action.entry || {}
       const newCard = {
+        callId: entry.callId || null,
         name: entry.name || 'tool',
         args: entry.args || {},
         status: 'running',
@@ -311,24 +320,31 @@ export function tuiReducer(state = initialTuiState, action) {
       const entry = action.entry || {}
       const toolCalls = [...state.toolCalls]
       const name = entry.name || 'tool'
-      let idx = -1
-      for (let i = toolCalls.length - 1; i >= 0; i--) {
-        if (toolCalls[i].name === name && toolCalls[i].status === 'running') { idx = i; break }
-      }
-      if (idx === -1) {
-        for (let i = toolCalls.length - 1; i >= 0; i--) {
-          if (toolCalls[i].name === name) { idx = i; break }
+      const callId = entry.callId || null
+      const findMatch = (list) => {
+        if (callId) {
+          for (let i = list.length - 1; i >= 0; i--) {
+            if (list[i].callId === callId) return i
+          }
         }
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].name === name && list[i].status === 'running') return i
+        }
+        for (let i = list.length - 1; i >= 0; i--) {
+          if (list[i].name === name) return i
+        }
+        return -1
+      }
+      const idx = findMatch(toolCalls)
+      const patch = {
+        status: entry.error ? 'error' : 'done',
+        summary: entry.error
+          ? truncateLines(String(entry.error), 5)
+          : truncateLines(entry.result, 80),
+        latencyMs: typeof entry.latencyMs === 'number' ? entry.latencyMs : null,
       }
       if (idx >= 0) {
-        toolCalls[idx] = {
-          ...toolCalls[idx],
-          status: entry.error ? 'error' : 'done',
-          summary: entry.error
-            ? truncateLines(String(entry.error), 5)
-            : truncateLines(entry.result, 80),
-          latencyMs: typeof entry.latencyMs === 'number' ? entry.latencyMs : null,
-        }
+        toolCalls[idx] = { ...toolCalls[idx], ...patch }
       }
       // Mirror completion into the owning assistant message's inline toolCalls.
       const messages = [...state.messages]
@@ -339,24 +355,9 @@ export function tuiReducer(state = initialTuiState, action) {
       }
       if (targetIdx >= 0 && Array.isArray(messages[targetIdx].toolCalls)) {
         const mt = [...messages[targetIdx].toolCalls]
-        let mIdx = -1
-        for (let i = mt.length - 1; i >= 0; i--) {
-          if (mt[i].name === name && mt[i].status === 'running') { mIdx = i; break }
-        }
-        if (mIdx === -1) {
-          for (let i = mt.length - 1; i >= 0; i--) {
-            if (mt[i].name === name) { mIdx = i; break }
-          }
-        }
+        const mIdx = findMatch(mt)
         if (mIdx >= 0) {
-          mt[mIdx] = {
-            ...mt[mIdx],
-            status: entry.error ? 'error' : 'done',
-            summary: entry.error
-              ? truncateLines(String(entry.error), 5)
-              : truncateLines(entry.result, 80),
-            latencyMs: typeof entry.latencyMs === 'number' ? entry.latencyMs : null,
-          }
+          mt[mIdx] = { ...mt[mIdx], ...patch }
           messages[targetIdx] = { ...messages[targetIdx], toolCalls: mt }
         }
       }
@@ -470,16 +471,39 @@ export function tuiReducer(state = initialTuiState, action) {
       const idx = Number(action.index)
       if (!Number.isInteger(idx) || idx < 0 || idx >= state.toolCalls.length) return state
       const toolCalls = [...state.toolCalls]
-      toolCalls[idx] = { ...toolCalls[idx], diff: action.diff || null }
-      return { ...state, toolCalls }
+      const target = toolCalls[idx]
+      toolCalls[idx] = { ...target, diff: action.diff || null }
+      const messages = state.messages.map((m) => {
+        if (!Array.isArray(m.toolCalls) || !m.toolCalls.length) return m
+        let changed = false
+        const mt = m.toolCalls.map((c) => {
+          const same = target.callId ? c.callId === target.callId : (c.name === target.name && c.snapshot === target.snapshot && c.args === target.args)
+          if (same) { changed = true; return { ...c, diff: action.diff || null } }
+          return c
+        })
+        return changed ? { ...m, toolCalls: mt } : m
+      })
+      return { ...state, messages, toolCalls }
     }
 
     case 'TOOL_ROLLBACK': {
       const idx = Number(action.index)
       if (!Number.isInteger(idx) || idx < 0 || idx >= state.toolCalls.length) return state
       const toolCalls = [...state.toolCalls]
-      toolCalls[idx] = { ...toolCalls[idx], rollbackResult: action.result || { ok: false, error: 'unknown' } }
-      return { ...state, toolCalls, expandedTool: null }
+      const target = toolCalls[idx]
+      const res = action.result || { ok: false, error: 'unknown' }
+      toolCalls[idx] = { ...target, rollbackResult: res }
+      const messages = state.messages.map((m) => {
+        if (!Array.isArray(m.toolCalls) || !m.toolCalls.length) return m
+        let changed = false
+        const mt = m.toolCalls.map((c) => {
+          const same = target.callId ? c.callId === target.callId : (c.name === target.name && c.snapshot === target.snapshot && c.args === target.args)
+          if (same) { changed = true; return { ...c, rollbackResult: res } }
+          return c
+        })
+        return changed ? { ...m, toolCalls: mt } : m
+      })
+      return { ...state, messages, toolCalls, expandedTool: null }
     }
 
     case 'QUIT_INTENT':

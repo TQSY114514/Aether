@@ -262,14 +262,18 @@ export const modeHandlers = {
     'char:r': (ctx) => ctx.doRollback(),
   },
 
-  // W3-t23: /diff 查看器模态: ↑↓ 切文件 · ←→ 切"全部/当前文件"视图 · Esc 关闭
+  // W3-t23: /diff 查看器模态: ↑↓ 切文件 · PgUp/PgDn/j/k 滚动 · ←→ 切"全部/当前文件"视图 · Esc 关闭
   diffView: {
-    up: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1) })),
-    'ctrl-p': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1) })),
-    down: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1) })),
-    'ctrl-n': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1) })),
-    left: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all' })),
-    right: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all' })),
+    up: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1), scroll: 0 })),
+    'ctrl-p': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1), scroll: 0 })),
+    down: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1), scroll: 0 })),
+    'ctrl-n': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1), scroll: 0 })),
+    pageup: (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: Math.max(0, (v.scroll || 0) - 8) })),
+    pagedown: (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: (v.scroll || 0) + 8 })),
+    'char:k': (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: Math.max(0, (v.scroll || 0) - 1) })),
+    'char:j': (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: (v.scroll || 0) + 1 })),
+    left: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all', scroll: 0 })),
+    right: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all', scroll: 0 })),
     esc: (ctx) => ctx.setDiffView(null),
   },
 
@@ -311,8 +315,8 @@ export const modeHandlers = {
     enter: (ctx) => {
       const choice = ['auto', 'manual', 'continue'][ctx.planChoice]
       ctx.dispatch({ type: 'PLAN_DONE', on: false })
-      if (choice === 'auto') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'auto-edits' }); ctx.startPlan() }
-      else if (choice === 'manual') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'manual' }); ctx.startPlan() }
+      if (choice === 'auto') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'auto-edits' }); ctx.startPlan('auto-edits') }
+      else if (choice === 'manual') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'manual' }); ctx.startPlan('manual') }
       // 'continue': 留在 plan 模式继续规划
     },
     esc: (ctx) => ctx.dispatch({ type: 'PLAN_DONE', on: false }),
@@ -404,9 +408,10 @@ export const modeHandlers = {
     // W3-t22: F2 循环最近使用模型（空输入才响应）
     f2: (ctx) => { if (!ctx.state.input && ctx.cycleRecentModel) ctx.cycleRecentModel() },
     'ctrl-x': (ctx) => { if (!ctx.state.input) ctx.setLeaderArmed(true) },
-    // Ctrl+C: 运行中 → 打断进入 follow-up; 空闲 → 退出
+    // Ctrl+C: 运行中 → 中止当前轮次并进入 follow-up; 空闲 → 退出
     'ctrl-c': (ctx) => {
       if (ctx.state.running) {
+        try { ctx.abortRef?.current?.abort() } catch {}
         ctx.dispatch({ type: 'STATUS', text: 'interrupted — type follow-up + Enter, or Ctrl+C to cancel' })
         // 光标置行尾: steering 输入按"逐字符追加"既有语义工作(todo 4 光标感知后)
         ctx.dispatch({ type: 'INPUT_LINE_END' })
@@ -469,7 +474,7 @@ export const modeHandlers = {
       if (!s.input) ctx.setScrollOffset((o) => Math.max(0, o - 1))
     },
     esc: (ctx) => {
-      if (ctx.sessionsOpen && ctx.setSessionsOpen) { ctx.setSessionsOpen(false); return }
+      if (ctx.sessionsOpen && ctx.setSessionsOpen && ctx.state.sessions?.length > 0) { ctx.setSessionsOpen(false); return }
       const s = ctx.state
       if (s.input) {
         // 有输入: 清空 + 草稿保留(opencode prompt.clear: ≥20 字符入历史; 斜杠态=取消补全)

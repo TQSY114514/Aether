@@ -454,6 +454,7 @@ export async function runSession({
   let hasAppendedText = false
   let hasAppendedError = false
   let roundStreamedText = false
+  let roundHasNonWs = false
   let sawToolSinceText = false
   let errorTagHold = ''
 
@@ -465,9 +466,9 @@ export async function runSession({
     if (typeof rawDelta !== 'string' || rawDelta.length === 0) return
     let s = errorTagHold + rawDelta
     errorTagHold = ''
-    if (!roundStreamedText && !hasAppendedText) {
+    if (!roundHasNonWs) {
       const trimmedLeft = s.trimStart()
-      if (trimmedLeft.length > 0 && trimmedLeft.length < AGENT_ERR_PREFIX.length && AGENT_ERR_PREFIX.startsWith(trimmedLeft.toLowerCase())) {
+      if (trimmedLeft.length > 0 && trimmedLeft.length < AGENT_ERR_PREFIX.length && AGENT_ERR_PREFIX.startsWith(trimmedLeft)) {
         errorTagHold = s
         return
       }
@@ -478,6 +479,7 @@ export async function runSession({
         }
         return
       }
+      if (trimmedLeft.length > 0) roundHasNonWs = true
     }
     if (sawToolSinceText && hasAppendedText && !s.startsWith('\n')) {
       s = `\n\n${s}`
@@ -496,6 +498,7 @@ export async function runSession({
         hasAppendedError = true
       }
     } else {
+      if (s.trimStart().length > 0) roundHasNonWs = true
       roundStreamedText = true
       queueText(s)
     }
@@ -563,9 +566,10 @@ export async function runSession({
       if (step && Number.isFinite(step.depth)) {
         dispatch({ type: 'BUDGET', used: step.depth + 1 })
       }
-      // 仅在本轮尚未通过 onStreamDelta 流出文本时兜底转发 assistantText（避免重复）
+      // 仅在本轮尚未通过 onStreamDelta 流出文本时兜底转发 assistantText（避免重复）；
+      // 不拦截 kind === 'observe'（工具观察结果并非流式正文重复）。
       if (step && typeof step.assistantText === 'string' && step.assistantText) {
-        if (step.kind !== 'plan' && roundStreamedText) return
+        if (step.kind === 'act' && roundStreamedText) return
         if (isAgentErrorText(step.assistantText)) {
           if (!hasAppendedError) {
             dispatch({ type: 'APPEND_SYSTEM', text: step.assistantText.trim() })
@@ -573,11 +577,14 @@ export async function runSession({
           }
           return
         }
-        queueText(step.kind === 'plan' && hasAppendedText ? `\n${step.assistantText}\n` : step.assistantText)
+        queueText((step.kind === 'plan' || step.kind === 'observe') && hasAppendedText ? `\n${step.assistantText}\n` : step.assistantText)
       }
     },
     onThinkingStart: () => {
+      flushErrorTagHold()
+      if (roundStreamedText || hasAppendedText) sawToolSinceText = true
       roundStreamedText = false
+      roundHasNonWs = false
       // W3-t21: 思考开始 → 新块（清空旧块; 运行中实时渲染 open=true）
       dispatch({ type: 'THINKING_START' })
       if (onThinkingStart && typeof onThinkingStart === 'function') onThinkingStart()

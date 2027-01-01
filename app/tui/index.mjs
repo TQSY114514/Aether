@@ -1,6 +1,6 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // index.mjs — TUI 入口（todo 1）。cli.js `aether tui` 动态 import 本模块并调 main()。
-// 职责：Node>=22 自检（ink v5 要求）、--smoke 无 TTY 冒烟、TTY 交互渲染、退出码。
+// 职责：Node>=22 自检（Ink 7 要求）、--smoke 无 TTY 冒烟、TTY 交互渲染、退出码。
 // ─────────────────────────────────────────────────────────────────────────────
 import { createElement as h } from 'react'
 import { render } from 'ink'
@@ -72,12 +72,23 @@ export function createTuiStdin(real) {
   const pt = new PassThrough()
   const decoder = new StringDecoder('utf8')
   let pendingEsc = ''
+  let flushTimer = null
+  const clearFlush = () => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } }
+  const flushPending = () => {
+    clearFlush()
+    if (pendingEsc) {
+      const out = pendingEsc
+      pendingEsc = ''
+      pt.write(out)
+    }
+  }
   pt.isTTY = !!real.isTTY
   pt.setRawMode = (m) => { if (real.setRawMode) real.setRawMode(m); return pt }
   pt.setEncoding = (e) => { if (real.setEncoding) real.setEncoding(e); return pt }
   pt.ref = () => { if (real.ref) real.ref(); return pt }
   pt.unref = () => { if (real.unref) real.unref(); return pt }
   const onData = (chunk) => {
+    clearFlush()
     const decoded = typeof chunk === 'string' ? chunk : decoder.write(chunk || Buffer.alloc(0))
     if (!decoded) return
     let s = pendingEsc + decoded
@@ -89,11 +100,15 @@ export function createTuiStdin(real) {
     })
     // Hold an incomplete SGR mouse prefix at chunk tail until the next chunk arrives.
     const partialMatch = s.match(/\x1b(?:\[(?:<[\d;]*)?)?$/)
-    if (partialMatch && partialMatch[0].length < 24 && (partialMatch[0].startsWith('\x1b[<') || partialMatch[0] === '\x1b[' || partialMatch[0] === '\x1b')) {
-      // Only buffer exact CSI< sequences; bare ESC must flush promptly or Esc key feels laggy.
-      if (partialMatch[0].startsWith('\x1b[<')) {
-        pendingEsc = partialMatch[0]
-        s = s.slice(0, s.length - pendingEsc.length)
+    if (partialMatch && partialMatch[0].length < 24) {
+      const tail = partialMatch[0]
+      if (tail.startsWith('\x1b[<') || tail === '\x1b[' || tail === '\x1b') {
+        pendingEsc = tail
+        s = s.slice(0, s.length - tail.length)
+        if (tail === '\x1b' || tail === '\x1b[') {
+          flushTimer = setTimeout(flushPending, 25)
+          if (typeof flushTimer.unref === 'function') flushTimer.unref()
+        }
       }
     }
     if (s) pt.write(s)
@@ -101,7 +116,9 @@ export function createTuiStdin(real) {
   real.on('data', onData)
   if (typeof real.resume === 'function') real.resume()
   pt._cleanup = () => {
+    clearFlush()
     real.removeListener('data', onData)
+    flushPending()
     const rest = decoder.end()
     if (rest) pt.write(rest)
   }
@@ -128,13 +145,18 @@ function runInteractive(argv) {
         exitOnCtrlC: false,
       },
     )
-    waitUntilExit().then(() => {
+    const cleanup = (exitCode, err) => {
       try { tuiStdin._cleanup?.() } catch {}
       process.removeListener('exit', restoreScreen)
-      unmount()
+      try { unmount() } catch {}
       restoreScreen()
-      resolve(0)
-    })
+      if (err) console.error(`error: TUI exited with error: ${err?.message || String(err)}`)
+      resolve(exitCode)
+    }
+    waitUntilExit().then(
+      () => cleanup(0),
+      (err) => cleanup(1, err),
+    )
   })
 }
 

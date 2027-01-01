@@ -1,6 +1,6 @@
 # TUI 键位表（aether tui）
 
-交互式终端 UI（Ink v5）的键盘操作与斜杠命令一览。**实现即真相**：全部键位在
+交互式终端 UI（Ink 7）的键盘操作与斜杠命令一览。**实现即真相**：全部键位在
 `app/tui/keyHandlers.js` 中定义（`normalizeKey` 按键归一 → `resolveMode` 解析当前
 模式 → `modeHandlers` 模式命令表 → `dispatchKey` 调度），斜杠命令在
 `app/tui/sessionCommands.js`（`SLASH_COMMANDS` + `parseSessionCommand`）。
@@ -24,17 +24,18 @@
 | 键 | 行为 |
 |---|---|
 | `alt-m` | 循环切换模式 ask → plan → auto（空输入） |
+| `ctrl-o` | 循环切换详情显示：`compact → expanded → hidden`（思考与工具调用） |
 | `shift-tab` | 循环审批模式 manual → auto-edits → plan（空输入） |
 | `ctrl-t` | 开关 todo 任务清单面板（空输入） |
 | `ctrl-p` | 打开命令面板（空输入） |
 | `char:x` | 打开命令面板（空输入，lazygit x 菜单式） |
 | `char:?` | 打开帮助屏（空输入） |
 | `ctrl-x` | leader 键待命：随后按 `m`/`n`/`l`/`g`/`r`/`q`/`e`（见 leader 模态） |
-| `ctrl-c` | 运行中：打断进入 follow-up（steering）；空闲：退出 |
+| `ctrl-c` | 运行中：中止当前轮次并进入 follow-up（steering）；空闲：退出 |
 | `ctrl-f` | 收藏/取消当前模型（空输入，持久化到 settings） |
 | `f2` | 循环最近使用模型（空输入，最近 ≤5 个） |
 | `alt-up` / `alt-down` | 选中/取消选中上一条/下一条消息（空输入） |
-| `pageup` / `pagedown` | 消息区逐行滚动 ±1（空输入） |
+| `pageup` / `pagedown` | 斜杠补全菜单打开时翻页；否则空输入滚动消息区 ±1 |
 | `up` | 斜杠补全候选上移（输入以 `/` 开头时）；否则空输入回填上一条历史 |
 | `down` | 斜杠补全候选下移；否则空输入前进到下一条历史 |
 | `tab` | 运行中 + 有输入：排队下一条 follow-up（不打断 agent）；斜杠态：填入候选 |
@@ -123,8 +124,8 @@ Export JSONL / Help / Quit。
 | `char:y` | 允许本次（once） |
 | `char:a` | 总是允许（记入规则） |
 | `char:n` | 拒绝本次 |
-| `left` / `char:h` | 选项左移 |
-| `right` / `char:l` | 选项右移 |
+| `up` / `left` / `char:h` | 选项上/左移 |
+| `down` / `right` / `char:l` | 选项下/右移 |
 | `enter` | 确认当前选项（allow / always / deny） |
 | `esc` / `ctrl-c` | 拒绝并关闭 |
 
@@ -159,6 +160,7 @@ Export JSONL / Help / Quit。
 |---|---|
 | `up` / `ctrl-p` | 切换文件（上） |
 | `down` / `ctrl-n` | 切换文件（下） |
+| `pageup` / `pagedown` / `j` / `k` | 上下滚动长 diff（±8 / ±1 行） |
 | `left` / `right` | 切换「全部 / 当前文件」视图 |
 | `esc` | 关闭查看器 |
 
