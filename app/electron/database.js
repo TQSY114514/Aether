@@ -1306,6 +1306,9 @@ function deleteSession(id) {
       try {
         db.prepare("DELETE FROM settings WHERE key = ?").run(`session_goal.${targetId}`);
       } catch {}
+      try {
+        db.prepare("DELETE FROM settings WHERE key = ?").run(`auto_delivery.${targetId}`);
+      } catch {}
       db.prepare("DELETE FROM session WHERE id = ?").run(targetId);
     }
     deleteSingle(sid);

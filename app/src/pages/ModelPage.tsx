@@ -293,7 +293,10 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
                             {provider.api_key || t('models.add_provider_key')}
                           </span>
                         </div>
-                        <ProviderQuotaRow providerId={provider.id} />
+                        <ProviderQuotaRow
+                          providerId={provider.id}
+                          refreshKey={`${provider.api_url}|${provider.api_key}|${provider.api_format || ''}|${testResult?.success ?? ''}|${latencyResults[provider.id] ?? ''}`}
+                        />
                       </>
                     )}
                   </div>

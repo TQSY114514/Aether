@@ -32,10 +32,12 @@ function _parseReset(raw) {
 function parseRateLimitHeaders(headers) {
   if (!headers) return []
   const specs = [
-    { name: 'requests', rem: 'x-ratelimit-remaining-requests', lim: 'x-ratelimit-limit-requests', rst: 'x-ratelimit-reset-requests' },
-    { name: 'tokens',   rem: 'x-ratelimit-remaining-tokens',   lim: 'x-ratelimit-limit-tokens',   rst: 'x-ratelimit-reset-tokens' },
-    { name: 'requests', rem: 'anthropic-ratelimit-requests-remaining', lim: 'anthropic-ratelimit-requests-limit', rst: 'anthropic-ratelimit-requests-reset' },
-    { name: 'tokens',   rem: 'anthropic-ratelimit-tokens-remaining',   lim: 'anthropic-ratelimit-tokens-limit',   rst: 'anthropic-ratelimit-tokens-reset' },
+    { name: 'requests',      rem: 'x-ratelimit-remaining-requests',             lim: 'x-ratelimit-limit-requests',             rst: 'x-ratelimit-reset-requests' },
+    { name: 'tokens',        rem: 'x-ratelimit-remaining-tokens',               lim: 'x-ratelimit-limit-tokens',               rst: 'x-ratelimit-reset-tokens' },
+    { name: 'requests',      rem: 'anthropic-ratelimit-requests-remaining',     lim: 'anthropic-ratelimit-requests-limit',     rst: 'anthropic-ratelimit-requests-reset' },
+    { name: 'input_tokens',  rem: 'anthropic-ratelimit-input-tokens-remaining', lim: 'anthropic-ratelimit-input-tokens-limit', rst: 'anthropic-ratelimit-input-tokens-reset' },
+    { name: 'output_tokens', rem: 'anthropic-ratelimit-output-tokens-remaining', lim: 'anthropic-ratelimit-output-tokens-limit', rst: 'anthropic-ratelimit-output-tokens-reset' },
+    { name: 'tokens',        rem: 'anthropic-ratelimit-tokens-remaining',       lim: 'anthropic-ratelimit-tokens-limit',       rst: 'anthropic-ratelimit-tokens-reset' },
   ]
   const windows = []
   const seen = new Set()

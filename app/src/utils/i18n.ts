@@ -2145,7 +2145,11 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "models.quota.label": "Quota",
   "models.quota.req": "req {0}/{1}",
   "models.quota.tok": "tok {0}/{1}",
-  "models.quota.reset": "reset {0}"
+  "models.quota.reset": "reset {0}",
+  "settings.flags.category.git": "Git",
+  "models.quota.in_tok": "in {0}/{1}",
+  "models.quota.out_tok": "out {0}/{1}",
+  "models.quota.updated": "as of {0}"
 },
 }
 

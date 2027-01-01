@@ -2054,6 +2054,10 @@ const strings: Record<string, string> = {
   "models.quota.label": "配額",
   "models.quota.req": "請求 {0}/{1}",
   "models.quota.tok": "Token {0}/{1}",
-  "models.quota.reset": "重設 {0}"
+  "models.quota.reset": "重設 {0}",
+  "settings.flags.category.git": "Git",
+  "models.quota.in_tok": "輸入 {0}/{1}",
+  "models.quota.out_tok": "輸出 {0}/{1}",
+  "models.quota.updated": "更新於 {0}"
 }
 export default strings

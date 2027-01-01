@@ -320,6 +320,7 @@ async function completeChat({ provider, model, messages, signal, options = {} })
     body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: false, ...options }),
     signal: withTimeout(signal),
   })
+  try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
     const err = new Error(`HTTP ${res.status}: ${errBody.slice(0, 600)}`)

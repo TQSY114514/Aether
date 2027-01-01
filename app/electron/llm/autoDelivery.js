@@ -28,7 +28,7 @@ function getSessionAutoDeliveryConfig(db, sessionId) {
   }
 }
 
-function setSessionAutoDeliveryConfig(db, sessionId, patch = {}) {
+async function setSessionAutoDeliveryConfig(db, sessionId, patch = {}) {
   const key = _deliveryKey(sessionId)
   if (!key || !db || typeof db.setSetting !== 'function') return { ok: false, error: 'invalid session or db' }
   const cur = getSessionAutoDeliveryConfig(db, sessionId)
@@ -39,7 +39,7 @@ function setSessionAutoDeliveryConfig(db, sessionId, patch = {}) {
     pendingAction: patch.pendingAction !== undefined ? patch.pendingAction : cur.pendingAction,
   }
   try {
-    db.setSetting(key, JSON.stringify(next))
+    await db.setSetting(key, JSON.stringify(next))
     return { ok: true, config: next }
   } catch (e) {
     return { ok: false, error: String(e?.message || e) }
@@ -87,7 +87,7 @@ function evaluateAutoDeliveryStep({ enabled = false, allowAutoMerge = false, ses
       prompt: `Draft PR ${num} has green CI. Consider marking it ready for review (gh pr ready ${pr.number}).`,
     }
   }
-  if (!pr.isDraft && (ci === 'success' || ci === 'passing') && mergeable !== 'CONFLICTING' && allowAutoMerge) {
+  if (pr.isDraft === false && (ci === 'success' || ci === 'passing') && mergeable === 'MERGEABLE' && allowAutoMerge) {
     return {
       action: 'suggest_merge',
       dropStale: false,
@@ -100,9 +100,11 @@ function evaluateAutoDeliveryStep({ enabled = false, allowAutoMerge = false, ses
 
 function reconcilePendingDelivery(pending, pr) {
   if (!pending) return null
-  if (!pr || String(pr.state || '').toUpperCase() !== 'OPEN') return null
+  if (!pr || typeof pr !== 'object') return pending
+  if (String(pr.state || '').toUpperCase() !== 'OPEN') return null
   if (pending.prNumber != null && pr.number != null && Number(pending.prNumber) !== Number(pr.number)) return null
-  if (pending.action === 'fix_ci' && String(pr.ciStatus || '').toLowerCase() === 'success') return null
+  const ci = String(pr.ciStatus || '').toLowerCase()
+  if (pending.action === 'fix_ci' && (ci === 'success' || ci === 'passing')) return null
   if (pending.action === 'resolve_conflict' && String(pr.mergeable || '').toUpperCase() === 'MERGEABLE') return null
   if (pending.action === 'mark_ready' && !pr.isDraft) return null
   return pending
