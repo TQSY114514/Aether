@@ -44,8 +44,12 @@ function _saveSessionGoal(db, sessionId, goal) {
     maxRetries: Math.max(0, Math.min(5, Math.floor(Number(goal?.maxRetries ?? DEFAULT_MAX_RETRIES)))),
     updatedAt: new Date().toISOString(),
   }
-  db.setSetting(key, JSON.stringify(normalized))
-  return normalized
+  try {
+    db.setSetting(key, JSON.stringify(normalized))
+    return normalized
+  } catch {
+    return null
+  }
 }
 
 function setSessionGoal(db, sessionId, objective, maxRetries = DEFAULT_MAX_RETRIES) {
@@ -57,7 +61,7 @@ function setSessionGoal(db, sessionId, objective, maxRetries = DEFAULT_MAX_RETRI
     retryCount: 0,
     maxRetries,
   })
-  if (!goal) return { ok: false, error: 'invalid session or db' }
+  if (!goal) return { ok: false, error: 'failed to save session goal' }
   return { ok: true, goal }
 }
 

@@ -52,10 +52,13 @@ export default function SessionGoalBanner() {
   const isPaused = goal.status === 'paused'
 
   const runAction = async (fn: () => Promise<any>) => {
+    const targetSid = currentSessionId
     setBusy(true)
     try {
       const res = await fn()
-      if (res?.ok) setGoal(res.goal ?? null)
+      if (res?.ok && useStore.getState().currentSessionId === targetSid) {
+        setGoal(res.goal ?? null)
+      }
     } finally {
       setBusy(false)
     }

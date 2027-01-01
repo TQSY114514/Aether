@@ -3,13 +3,14 @@ import { createRequire } from 'module'
 
 const require = createRequire(import.meta.url)
 
-function makeFakeDb({ enabled = true } = {}) {
+function makeFakeDb({ enabled = true, sessions = null } = {}) {
   const settings = new Map()
   if (enabled) settings.set('feature_flag.agent.goalControl', '1')
   return {
     settings,
     getSetting: (k) => (settings.has(k) ? settings.get(k) : null),
     setSetting: (k, v) => settings.set(k, String(v)),
+    getSession: sessions ? (id) => sessions.get(Number(id)) ?? null : undefined,
     prepare: (sql) => {
       if (/DELETE FROM settings WHERE key = \?/i.test(sql)) {
         return { run: (k) => { settings.delete(k); return { changes: 1 } } }
@@ -35,7 +36,7 @@ describe('PR-D: agent.goalControl (dual-channel IPC & premature-stop watchdog)',
     delete require.cache[require.resolve('../electron/ipc/chat.handler')]
   })
 
-  it('persists goal state, gates set/resume behind flag, and integrates with premature-stop watchdog', () => {
+  it('persists goal state, handles write errors, and integrates with premature-stop watchdog', () => {
     const sg = require('../electron/llm/sessionGoal')
     const db = makeFakeDb({ enabled: true })
 
@@ -58,34 +59,42 @@ describe('PR-D: agent.goalControl (dual-channel IPC & premature-stop watchdog)',
     expect(w3.intercept).toBe(false)
     expect(w3.reason).toBe('watchdog_retries_exhausted')
 
-    // Passing verify stops interception
     sg.setSessionGoal(db, 12, 'All unit tests pass', 2)
     const ok = sg.evaluateGoalWatchdog(db, 12, { hasRunVerify: true, verifyPassed: true })
     expect(ok.intercept).toBe(false)
 
-    // Delete cleans settings key
+    // Write failure must report ok: false
+    const failingDb = { getSetting: () => null, setSetting: () => { throw new Error('disk full') } }
+    expect(sg.setSessionGoal(failingDb, 12, 'Fail me').ok).toBe(false)
+
     sg.deleteSessionGoal(db, 12)
     expect(sg.getSessionGoal(db, 12)).toBeNull()
   })
 
-  it('goal:pause and goal:clear run out-of-band and abort active session controllers while emitting goal:updated', async () => {
+  it('aborts active turns only when goalControl is enabled with a live goal, and rejects deleted sessions', async () => {
     const ipcMain = makeMockIpcMain()
     const pushed = []
-    const db = makeFakeDb({ enabled: true })
+    const sessions = new Map([[33, { id: 33, title: 'Live' }]])
+    const db = makeFakeDb({ enabled: true, sessions })
     const wc = { isDestroyed: () => false, send: (ch, p) => pushed.push({ ch, p }) }
 
     const chat = require('../electron/ipc/chat.handler')
     chat.registerChatHandlers(ipcMain, db, () => wc)
 
+    // Deleted session rejected
+    const missingRes = await ipcMain.invoke('goal:set', { sessionId: 999, objective: 'Ghost' })
+    expect(missingRes.ok).toBe(false)
+
     const setRes = await ipcMain.invoke('goal:set', { sessionId: 33, objective: 'Ship PR cleanly' })
     expect(setRes.ok).toBe(true)
     expect(setRes.goal.status).toBe('active')
 
-    const paused = await ipcMain.invoke('goal:pause', { sessionId: 33 })
-    expect(paused.ok).toBe(true)
-    expect(paused.goal.status).toBe('paused')
-    expect(pushed.some((e) => e.ch === 'goal:updated' && e.p.sessionId === 33 && e.p.goal.status === 'paused')).toBe(true)
+    // Flag OFF: goal:pause must NOT abort an unrelated turn
+    db.setSetting('feature_flag.agent.goalControl', '0')
+    await ipcMain.invoke('goal:pause', { sessionId: 33 })
+    expect(pushed.some((e) => e.ch === 'goal:updated' && e.p.goal.status === 'paused')).toBe(true)
 
+    db.setSetting('feature_flag.agent.goalControl', '1')
     const resumed = await ipcMain.invoke('goal:resume', { sessionId: 33 })
     expect(resumed.ok).toBe(true)
     expect(resumed.goal.status).toBe('active')

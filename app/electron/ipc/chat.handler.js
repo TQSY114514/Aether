@@ -145,6 +145,13 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
         if (ctrl) { ctrl.abort(); abortControllers.delete(mid) }
       }
     }
+    if (activeCompleteControllers && typeof activeCompleteControllers[Symbol.iterator] === 'function') {
+      for (const ctrl of activeCompleteControllers) {
+        if (ctrl && Number(ctrl._sessionId) === Number(sessionId)) {
+          try { ctrl.abort() } catch {}
+        }
+      }
+    }
   }
 
   ipcMain.handle('chat:stop', (_e, sessionId) => {
@@ -156,7 +163,8 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   })
 
   // Dual-channel Session Goal Control (P1-1 / Lody specs/session-goal-control.md):
-  // goal:pause and goal:clear run out-of-band and immediately abort any active turn.
+  // goal:pause and goal:clear run out-of-band and immediately abort any active turn
+  // belonging to a session with an enabled goal.
   const sessionGoal = require('../llm/sessionGoal')
   const featureFlags = require('../featureFlags')
   const emitGoalUpdated = (sessionId, goal) => {
@@ -175,6 +183,11 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
     if (!featureFlags.isEnabled(db, 'agent.goalControl')) {
       return { ok: false, disabled: true, error: 'agent.goalControl is disabled' }
     }
+    if (db && typeof db.getSession === 'function') {
+      try {
+        if (!db.getSession(sessionId)) return { ok: false, error: 'session not found' }
+      } catch {}
+    }
     const res = sessionGoal.setSessionGoal(db, sessionId, objective, maxRetries)
     if (res.ok) emitGoalUpdated(sessionId, res.goal)
     return res
@@ -190,16 +203,20 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   })
 
   ipcMain.handle('goal:pause', (_e, { sessionId } = {}) => {
+    const prev = sessionGoal.getSessionGoal(db, sessionId)
+    const shouldAbort = featureFlags.isEnabled(db, 'agent.goalControl') && Boolean(prev && prev.status === 'active')
     const res = sessionGoal.pauseSessionGoal(db, sessionId)
-    abortSessionTurn(sessionId)
-    emitGoalUpdated(sessionId, res.goal)
+    if (shouldAbort) abortSessionTurn(sessionId)
+    if (res.ok) emitGoalUpdated(sessionId, res.goal)
     return res
   })
 
   ipcMain.handle('goal:clear', (_e, { sessionId } = {}) => {
+    const prev = sessionGoal.getSessionGoal(db, sessionId)
+    const shouldAbort = featureFlags.isEnabled(db, 'agent.goalControl') && Boolean(prev && prev.status !== 'cleared')
     const res = sessionGoal.clearSessionGoal(db, sessionId)
-    abortSessionTurn(sessionId)
-    emitGoalUpdated(sessionId, res.goal)
+    if (shouldAbort) abortSessionTurn(sessionId)
+    if (res.ok) emitGoalUpdated(sessionId, res.goal)
     return res
   })
 

@@ -157,6 +157,7 @@ function registerChatSendHandler({ ipcMain, db, getWebContents, ctx }) {
         db.touchSession(sid)
         try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sid, db) } catch {}
       }
+      controller._sessionId = sid
 
       const messages = []
       if (systemPrefix && systemPrefix.trim()) messages.push({ role: 'system', content: systemPrefix.trim() })
@@ -254,20 +255,6 @@ ipcMain.handle('chat:complete', handleChatComplete)
             if (digests.length > 0) {
               content = `${content}\n\n${digests.join('\n\n')}`
             }
-          }
-        }
-      } catch {}
-    }
-
-    // Include authoritative session goal snapshot on turn start when agent.goalControl is enabled.
-    if (sessionId != null && typeof content === 'string') {
-      try {
-        const featureFlags = require('../featureFlags')
-        if (featureFlags.isEnabled(db, 'agent.goalControl')) {
-          const g = require('../llm/sessionGoal').getSessionGoal(db, sessionId)
-          if (g && g.status === 'active' && g.objective) {
-            const safeObj = g.objective.replace(/<\/?session_goal[^>]*>/gi, '')
-            content = `${content}\n\n<session_goal status="active" retries="${g.retryCount}/${g.maxRetries}">\n${safeObj}\n</session_goal>`
           }
         }
       } catch {}
@@ -379,9 +366,29 @@ ipcMain.handle('chat:complete', handleChatComplete)
     }
 
     // Get conversation history (lightweight columns only; selectively load recent user image attachments)
-    const msgs = typeof db.getMessagesForContext === 'function'
+    const rawMsgs = typeof db.getMessagesForContext === 'function'
       ? db.getMessagesForContext(sessionId)
       : db.getMessages(sessionId)
+    let msgs = rawMsgs
+    if (sessionId != null && Array.isArray(rawMsgs) && rawMsgs.length > 0) {
+      try {
+        if (featureFlags.isEnabled(db, 'agent.goalControl')) {
+          const g = require('../llm/sessionGoal').getSessionGoal(db, sessionId)
+          if (g && g.status === 'active' && g.objective) {
+            const safeObj = g.objective.replace(/<\/?session_goal[^>]*>/gi, '')
+            const goalTag = `\n\n<session_goal status="active" retries="${g.retryCount}/${g.maxRetries}">\n${safeObj}\n</session_goal>`
+            const copy = rawMsgs.slice()
+            for (let i = copy.length - 1; i >= 0; i--) {
+              if (copy[i]?.role === 'user' && typeof copy[i].content === 'string') {
+                copy[i] = { ...copy[i], content: `${copy[i].content}${goalTag}` }
+                break
+              }
+            }
+            msgs = copy
+          }
+        }
+      } catch {}
+    }
     const recentUserImages = typeof db.getRecentUserImageAttachments === 'function'
       ? db.getRecentUserImageAttachments(sessionId)
       : null
@@ -880,6 +887,35 @@ ipcMain.handle('chat:complete', handleChatComplete)
           }
         } else {
           loopReturned = await runWithOverflowHeal()
+          // Premature-stop watchdog for active session goals (agent.goalControl).
+          if (!controller.signal.aborted && sessionId != null && !(typeof loopReturned === 'string' && /^\[agent error:/i.test(loopReturned.trim()))) {
+            try {
+              if (featureFlags.isEnabled(db, 'agent.goalControl')) {
+                const sg = require('../llm/sessionGoal')
+                const cur = sg.getSessionGoal(db, sessionId)
+                if (cur && cur.status === 'active' && cur.objective) {
+                  const hasRunVerify = /\b(npm\s+test|vitest|pytest|cargo\s+test|go\s+test|npm\s+run\s+check|tsc)\b/i.test(String(streamedContent || loopReturned || ''))
+                  const verifyPassed = hasRunVerify && /\b(passed|0 failed|all .* passed|exit code 0|CLEAN)\b/i.test(String(streamedContent || loopReturned || ''))
+                  const wd = sg.evaluateGoalWatchdog(db, sessionId, { hasRunVerify, verifyPassed })
+                  if (wd.goal) {
+                    try { wc?.send('goal:updated', { sessionId, goal: wd.goal }) } catch {}
+                  }
+                  if (wd.intercept) {
+                    toolMessages = [
+                      ...toolMessages,
+                      { role: 'assistant', content: streamedContent || loopReturned || '' },
+                      {
+                        role: 'user',
+                        content: `[Goal watchdog (${wd.reason}, retry ${wd.goal.retryCount}/${wd.goal.maxRetries})]: Before stopping, run verification and confirm the active session goal is satisfied:\n${wd.goal.objective}`,
+                      },
+                    ]
+                    try { wc?.send('chat:status', { messageId: msgId, sessionId, text: `Goal watchdog retry ${wd.goal.retryCount}/${wd.goal.maxRetries}`, kind: 'goal_watchdog' }) } catch {}
+                    loopReturned = await runWithOverflowHeal()
+                  }
+                }
+              }
+            } catch {}
+          }
           finalContent = streamedContent || loopReturned || ''
         }
         const wasAborted = controller.signal.aborted
