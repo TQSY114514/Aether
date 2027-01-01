@@ -339,21 +339,11 @@ async function runSecurityAudit({
     throw new Error('runSecurityAudit: finder_id and verifier_id must be distinct isolated identities')
   }
 
-  let resolvedDockerAvailable = dockerAvailable
-  if (typeof resolvedDockerAvailable !== 'boolean') {
-    try {
-      const featureFlags = require('../featureFlags')
-      const flagOn = featureFlags.isEnabled(db, 'exec.docker') || featureFlags.isEnabled(db, 'exec.docker.defaultForAuto')
-      if (flagOn) {
-        const { isDockerAvailable } = require('../exec/dockerBackend')
-        resolvedDockerAvailable = typeof isDockerAvailable === 'function' ? Boolean(await isDockerAvailable()) : false
-      } else {
-        resolvedDockerAvailable = false
-      }
-    } catch {
-      resolvedDockerAvailable = false
-    }
-  }
+  // Fail closed: do not auto-probe Docker here because this module does not
+  // execute dynamic PoCs inside a container (and electron/exec/ is outside the
+  // published npm package). Only callers that actually run a sandboxed PoC may
+  // explicitly pass dockerAvailable: true.
+  const resolvedDockerAvailable = typeof dockerAvailable === 'boolean' ? dockerAvailable : false
 
   const capProfile = resolveAuditCapabilities({ mode, db, dockerAvailable: resolvedDockerAvailable, winSandboxAvailable })
   const ledger = buildCoverageLedger(workspaceDir, {
