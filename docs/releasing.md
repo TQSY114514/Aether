@@ -9,7 +9,8 @@ Before considering a release candidate:
 1. All target PRs are merged to `master` with green checks (for docs-only PRs, build/test jobs are intentionally skipped by path detection; verify the latest code-bearing commit is green).
 2. Install dependencies and run the fast gate plus Electron `checkJs` inside `app/`:
    ```bash
-   cd app && npm ci && npm run check && npx tsc -p tsconfig.electron.json --noEmit
+   cd app && npm ci --ignore-scripts && npm run check && npx tsc -p tsconfig.electron.json --noEmit
+   # (Plain npm ci rebuilds better-sqlite3 for Electron ABI; use --ignore-scripts when running stock-Node tests/smoke-rpc, or run npm rebuild better-sqlite3 before smoke:rpc.)
    ```
 3. Unit tests and smoke scripts pass:
    ```bash
