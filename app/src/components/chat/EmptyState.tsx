@@ -59,7 +59,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
             <button
               type="button"
               onClick={openModelSettings}
-              className="px-3 py-1.5 text-xs rounded-[6px] font-medium shrink-0 transition-[opacity,transform] duration-[var(--dur-press)] hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              className="px-3 py-1.5 text-xs rounded-[6px] font-medium shrink-0 transition-[opacity,transform] duration-[var(--dur-press)] hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               {t('empty.no_provider.action')}
@@ -77,7 +77,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
               key={item.id}
               type="button"
               onClick={() => startWithRecipe(item.id, item.fallback)}
-              className="px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              className="px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
             >
               {item.label}
@@ -86,7 +86,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <button
             type="button"
             onClick={() => setCurrentView('arena')}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
           >
             <FlaskConical size={11} />
@@ -95,7 +95,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <button
             type="button"
             onClick={openModelSettings}
-            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer disabled:opacity-50 disabled:pointer-events-none"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
           >
             <Server size={11} />

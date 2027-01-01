@@ -685,7 +685,7 @@ select[class]:open {
 
 button[style*="var(--accent)"],
 .bg-\[var\(--accent\)\] {
-  transition: transform var(--dur-press) var(--ease-out), opacity var(--dur-press) ease, background-color var(--dur-press) ease;
+  transition: transform var(--dur-press) var(--ease-out), opacity var(--dur-press) ease, background-color var(--dur-press) ease, color var(--dur-press) ease, border-color var(--dur-press) ease;
 }
 
 @media (prefers-reduced-motion: no-preference) {
