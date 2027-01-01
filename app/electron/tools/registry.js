@@ -1616,13 +1616,13 @@ const TOOLS = [
   { name: 'review_code', description: 'Review code for bugs, security, performance.', risk: 'safe', parameters: { type: 'object', properties: { files: { type: 'array', items: { type: 'string' } } } }, run: async (args, ctx) => {
     const { reviewFiles } = require('../llm/reviewer')
     const sb = require('./sandbox')
-    const { applyMiddleware } = require('../llm/toolResultMiddleware')
+    const { redactMiddleware } = require('../llm/toolResultMiddleware')
     const baseRoot = (sb.getWorkspaceRoot && sb.getWorkspaceRoot(ctx?.sessionId)) || process.cwd()
     const ftr = []
     const skipped = []
     for (const rawFile of (Array.isArray(args.files) ? args.files : []).slice(0, 5)) {
-      const label = String(rawFile || '').trim()
-      if (!label) continue
+      const label = String(rawFile ?? '')
+      if (!label.trim()) continue
       const absPath = path.resolve(baseRoot, label)
       try {
         if (sb.isSensitivePath && sb.isSensitivePath(absPath)) {
@@ -1642,9 +1642,8 @@ const TOOLS = [
           skipped.push(`${label} (outside workspace)`)
           continue
         }
-        const raw = fs.readFileSync(realPath, 'utf-8')
-        const redacted = applyMiddleware(raw, { tool: 'review_code', db: ctx?.db, sessionId: ctx?.sessionId })
-        const content = typeof redacted === 'string' ? redacted : (redacted?.content ?? raw)
+        const raw = fs.readFileSync(realPath, 'utf-8').slice(0, 8000)
+        const content = redactMiddleware(raw)
         ftr.push({ path: label, content })
       } catch (e) {
         skipped.push(`${label} (${e?.message || 'unreadable'})`)

@@ -459,9 +459,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
   // Dynamic per-turn context (repoMap + experience replay) goes at the END of
   // the leading system block so it never invalidates the static prefix cache.
   try {
-    const repoMapOn = db
-      ? require('../featureFlags').isEnabled(db, 'repoMap.enabled')
-      : options?.repoMap !== false
+    const repoMapOn = require('../featureFlags').isEnabled(db, 'repoMap.enabled')
     if (repoMapOn) {
       const lastUserRaw = [...convo].reverse().find(m => m.role === 'user')?.content || ''
       const lastUserMsg = Array.isArray(lastUserRaw)
