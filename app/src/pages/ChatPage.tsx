@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useCallback, useRef } from 'react'
 import { useStore } from '@/store'
 import ChatHeader from '@/components/chat/ChatHeader'
+import SessionGoalBanner from '@/components/chat/SessionGoalBanner'
 import ChatWindow from '@/components/chat/ChatWindow'
 import ChatInput from '@/components/chat/ChatInput'
 import ContextBar from '@/components/chat/ContextBar'
@@ -414,6 +415,7 @@ export default function ChatPage() {
           ) : (
             <>
               <ContextBar />
+              <SessionGoalBanner />
               <ChatWindow />
               <div className="relative z-20"><ChatInput /></div>
             </>

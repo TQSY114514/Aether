@@ -428,4 +428,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     list: (opts) => ipcRenderer.invoke('external-sessions:list', opts),
     read: (opts) => ipcRenderer.invoke('external-sessions:read', opts),
   },
+  goal: {
+    get: (sessionId) => ipcRenderer.invoke('goal:get', { sessionId }),
+    set: (payload) => ipcRenderer.invoke('goal:set', payload),
+    pause: (sessionId) => ipcRenderer.invoke('goal:pause', { sessionId }),
+    resume: (sessionId) => ipcRenderer.invoke('goal:resume', { sessionId }),
+    clear: (sessionId) => ipcRenderer.invoke('goal:clear', { sessionId }),
+    onUpdated: (cb) => subscribe('goal:updated', cb),
+  },
 })

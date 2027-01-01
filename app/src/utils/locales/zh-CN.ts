@@ -2032,6 +2032,21 @@ const strings: Record<string, string> = {
   "queue.config_diff": "配置已变更：{0}",
   "queue.midturn_title": "轮中待插入",
   "queue.midturn_hint": "将在下一步模型调用前注入",
-  "queue.restore_draft": "恢复原草稿"
+  "queue.restore_draft": "恢复原草稿",
+  "settings.flags.desc.agent.goalControl": "会话级持久目标控制：支持带外 pause/clear 立即中止与早停看门狗衔接",
+  "goal.label_active": "目标执行中",
+  "goal.label_paused": "目标已暂停",
+  "goal.pause": "暂停",
+  "goal.resume": "恢复",
+  "goal.clear": "清除",
+  "goal.retries": "重试 {0}/{1}",
+  "slash.goal": "会话目标",
+  "slash.goal_desc": "设置或控制当前会话持久目标（/goal <文本> | pause | resume | clear）",
+  "slash.goal_disabled": "请先在设置中开启 agent.goalControl 开关。",
+  "slash.goal_none": "当前会话没有活跃目标。",
+  "slash.goal_set": "已设定目标：{0}",
+  "slash.goal_paused": "目标已暂停并中止当前轮次。",
+  "slash.goal_resumed": "目标已恢复。",
+  "slash.goal_cleared": "目标已清除并中止当前轮次。"
 }
 export default strings

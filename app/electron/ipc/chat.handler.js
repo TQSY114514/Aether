@@ -133,23 +133,91 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   }
   const chatSendState = registerChatSendHandler({ ipcMain, db, getWebContents, ctx })
 
+  const abortSessionTurn = (sessionId) => {
+    if (!sessionId) return
+    try {
+      require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db)
+    } catch {}
+    const msgIds = sessionMessagesMap.get(sessionId)
+    if (msgIds) {
+      for (const mid of msgIds) {
+        const ctrl = abortControllers.get(mid)
+        if (ctrl) { ctrl.abort(); abortControllers.delete(mid) }
+      }
+    }
+    if (activeCompleteControllers && typeof activeCompleteControllers[Symbol.iterator] === 'function') {
+      for (const ctrl of activeCompleteControllers) {
+        if (ctrl && Number(ctrl._sessionId) === Number(sessionId)) {
+          try { ctrl.abort() } catch {}
+        }
+      }
+    }
+  }
+
   ipcMain.handle('chat:stop', (_e, sessionId) => {
     // Abort only controllers for the given session. Each request has a catch
     // block that preserves accumulated content in the DB and sends the 'done'
     // signal to the renderer. DO NOT clear the map here — the abort handlers in
     // chat:send will delete their own entry after saving content.
-    if (sessionId) {
-      try {
-        require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db)
-      } catch {}
-      const msgIds = sessionMessagesMap.get(sessionId)
-      if (msgIds) {
-        for (const mid of msgIds) {
-          const ctrl = abortControllers.get(mid)
-          if (ctrl) { ctrl.abort(); abortControllers.delete(mid) }
-        }
-      }
+    abortSessionTurn(sessionId)
+  })
+
+  // Dual-channel Session Goal Control (P1-1 / Lody specs/session-goal-control.md):
+  // goal:pause and goal:clear run out-of-band and immediately abort any active turn
+  // belonging to a session with an enabled goal.
+  const sessionGoal = require('../llm/sessionGoal')
+  const featureFlags = require('../featureFlags')
+  const emitGoalUpdated = (sessionId, goal) => {
+    try {
+      const wc = getWebContents?.()
+      if (wc && !wc.isDestroyed()) wc.send('goal:updated', { sessionId, goal })
+    } catch {}
+  }
+
+  ipcMain.handle('goal:get', (_e, { sessionId } = {}) => {
+    if (!sessionId) return { ok: true, goal: null }
+    return { ok: true, goal: sessionGoal.getSessionGoal(db, sessionId) }
+  })
+
+  ipcMain.handle('goal:set', (_e, { sessionId, objective, maxRetries } = {}) => {
+    if (!featureFlags.isEnabled(db, 'agent.goalControl')) {
+      return { ok: false, disabled: true, error: 'agent.goalControl is disabled' }
     }
+    if (db && typeof db.getSession === 'function') {
+      try {
+        if (!db.getSession(sessionId)) return { ok: false, error: 'session not found' }
+      } catch {}
+    }
+    const res = sessionGoal.setSessionGoal(db, sessionId, objective, maxRetries)
+    if (res.ok) emitGoalUpdated(sessionId, res.goal)
+    return res
+  })
+
+  ipcMain.handle('goal:resume', (_e, { sessionId } = {}) => {
+    if (!featureFlags.isEnabled(db, 'agent.goalControl')) {
+      return { ok: false, disabled: true, error: 'agent.goalControl is disabled' }
+    }
+    const res = sessionGoal.resumeSessionGoal(db, sessionId)
+    if (res.ok) emitGoalUpdated(sessionId, res.goal)
+    return res
+  })
+
+  ipcMain.handle('goal:pause', (_e, { sessionId } = {}) => {
+    const prev = sessionGoal.getSessionGoal(db, sessionId)
+    const shouldAbort = featureFlags.isEnabled(db, 'agent.goalControl') && Boolean(prev && prev.status === 'active')
+    const res = sessionGoal.pauseSessionGoal(db, sessionId)
+    if (shouldAbort) abortSessionTurn(sessionId)
+    if (res.ok) emitGoalUpdated(sessionId, res.goal)
+    return res
+  })
+
+  ipcMain.handle('goal:clear', (_e, { sessionId } = {}) => {
+    const prev = sessionGoal.getSessionGoal(db, sessionId)
+    const shouldAbort = featureFlags.isEnabled(db, 'agent.goalControl') && Boolean(prev && prev.status !== 'cleared')
+    const res = sessionGoal.clearSessionGoal(db, sessionId)
+    if (shouldAbort) abortSessionTurn(sessionId)
+    if (res.ok) emitGoalUpdated(sessionId, res.goal)
+    return res
   })
 
   // Feature B: mid-turn message injection. The renderer calls this when a tool loop

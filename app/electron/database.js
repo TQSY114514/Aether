@@ -1303,6 +1303,9 @@ function deleteSession(id) {
           "UPDATE memory SET source_session_id = NULL WHERE source_session_id = ?",
         ).run(targetId);
       } catch {}
+      try {
+        db.prepare("DELETE FROM settings WHERE key = ?").run(`session_goal.${targetId}`);
+      } catch {}
       db.prepare("DELETE FROM session WHERE id = ?").run(targetId);
     }
     deleteSingle(sid);
