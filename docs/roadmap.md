@@ -8,7 +8,7 @@
 
 **Aether 已过"缺功能"阶段，缺的是锋利定位。**
 
-- 现状：Local-first · Multi-model · Agent-native（功能面已很宽：42 工具、Arena、Memory、TUI/CLI/SDK/MCP/Skills）
+- 现状：Local-first · Multi-model · Agent-native（功能面已很宽：58 个内置工具、Arena、Memory、TUI/CLI/SDK/MCP/Skills）
 - 收敛目标：**The AI Workbench for developers —— One workspace. Every model. Every agent.**
 - 一句话差异化（对外卖点）：**"不用纠结哪个模型最强，Aether 替你决定。"**
   （Claude Code / OpenCode / Codex 是"选一个强 Agent"，Aether 的机会是多模型 + 评估 + 自动路由）
@@ -209,7 +209,7 @@
 - ❌ 跨平台（macOS / Linux）— 只搞 Windows，官方定位不变
 - ❌ 代码签名购买 — SmartScreen/杀软误报用文档 + 排除项指引缓解
 - ❌ 追 Cursor 完整 IDE — Aether 定位是 Workspace + Agent，不是 Editor
-- ❌ 无脑堆模型/工具数量 — 让已有 42 工具更聪明，不新增数量
+- ❌ 无脑堆模型/工具数量 — 让已有 58 个内置工具更聪明，不新增数量
 - ❌ 洋葱模型中间件 / 完整 Effect 重写 / 断点续传改核心循环（价值筛选）
 
 ## 验证门禁（改动落地前）
