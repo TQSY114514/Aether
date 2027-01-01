@@ -85,6 +85,7 @@ const FLAG_DEFS = [
   // Branch policy is GitHub's job and build verification is CI's; neither is
   // done here (see docs/superpowers/specs/2026-09-26-prepush-guard-redesign-design.md).
   { key: 'git.prePushGuard',             default: true,  category: 'agent', description: 'Pre-push secret gate: scans what is about to be pushed for credentials and sensitive files, and blocks the push if any are found' },
+  { key: 'arena.evolutionLoop',          default: false, category: 'agent', description: 'Evolution Loop: infer verify commands, run parallel shadow candidates with dual-judge blind review + simplicity ranking, and archive refs' },
 ]
 
 const DEFS = Object.freeze(FLAG_DEFS.map(d => Object.freeze({ ...d })))

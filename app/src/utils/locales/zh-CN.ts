@@ -1656,6 +1656,7 @@ const strings: Record<string, string> = {
   "settings.flags.desc.composer.nextPromptPrediction": "空闲时在输入框预测下一条用户提示",
   "settings.flags.desc.arena.objectiveArena": "客观沙箱竞技场：让候选模型跑可验证任务，按通过/失败 + ELO 排名",
   "settings.flags.desc.git.prePushGuard": "推送前密钥门禁：扫描即将推送的内容中的凭证与敏感文件，命中则阻止推送",
+  "settings.flags.desc.arena.evolutionLoop": "演化循环：自动推导验证命令、影子仓库并行试错、盲审与简洁度双裁判排序并归档引用",
   "settings.flags.collapse": "收起明细",
   "settings.flags.expand": "展开逐项开关",
   "settings.providers.defaults_tab": "默认配置、人设与推理",
