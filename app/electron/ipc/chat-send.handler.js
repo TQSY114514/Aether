@@ -214,7 +214,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
     }
     db.touchSession(sessionId)
 
-    // Expand up to 2 @session:<id> digest mentions into systemPrefix when ux.sessionInsights is enabled
+    // Expand up to 2 @session:<id> digest mentions as explicitly untrusted data (never elevated into systemPrefix)
     if (typeof content === 'string' && /@session:\d+/.test(content)) {
       try {
         const featureFlags = require('../featureFlags')
@@ -225,10 +225,13 @@ ipcMain.handle('chat:complete', handleChatComplete)
             const digests = []
             for (const refId of ids) {
               const d = await buildCompactSessionDigest(db, refId, { maxChars: 1200 })
-              if (d) digests.push(d)
+              if (d) {
+                const safe = d.replace(/<\/?untrusted_session_digest[^>]*>/gi, '')
+                digests.push(`<untrusted_session_digest session_id="${refId}">\n${safe}\n</untrusted_session_digest>`)
+              }
             }
             if (digests.length > 0) {
-              systemPrefix = [systemPrefix, digests.join('\n\n')].filter(Boolean).join('\n\n')
+              content = `${content}\n\n${digests.join('\n\n')}`
             }
           }
         }

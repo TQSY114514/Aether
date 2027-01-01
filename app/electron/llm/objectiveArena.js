@@ -833,6 +833,9 @@ async function runEvolutionLoop({
     if (!safety.safe) {
       return { ok: false, error: `unsafe_verify_command:${safety.reason}`, verifyCommand: effectiveVerify }
     }
+    if (/[;&|`$<>%\r\n\0]/.test(effectiveVerify) || effectiveVerify.length > 1000) {
+      return { ok: false, error: 'unsafe_verify_command:shell_metacharacters_blocked', verifyCommand: effectiveVerify }
+    }
   } else {
     return { ok: false, error: 'no_verify_command_inferred' }
   }
@@ -842,18 +845,24 @@ async function runEvolutionLoop({
     prompt: String(goal).trim(),
     models,
     verifyCommand: effectiveVerify,
-    workspaceDir,
+    cwd: workspaceDir,
+    updateScores: false,
     signal,
     db,
-    sessionId,
   })
 
   const rawModels = Array.isArray(evalRes?.models) ? evalRes.models : []
   const candidates = rawModels.map((m, idx) => {
     const patchText = String(m?.rawResponse || '')
     const lines = patchText.split(/\r?\n/)
-    const addedLines = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
-    const deletedLines = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
+    let addedLines = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
+    let deletedLines = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
+    // Also count SEARCH/REPLACE blocks so format choice never skews simplicity ranking
+    const srMatches = [...patchText.matchAll(/<<<<<<<\s*SEARCH\r?\n([\s\S]*?)\r?\n=======\r?\n([\s\S]*?)\r?\n>>>>>>>\s*REPLACE/g)]
+    for (const sm of srMatches) {
+      deletedLines += sm[1] ? sm[1].split(/\r?\n/).length : 0
+      addedLines += sm[2] ? sm[2].split(/\r?\n/).length : 0
+    }
     const changedFiles = Array.isArray(m?.filesModified) ? m.filesModified.length : 0
     return {
       candidateId: `c${idx}_${String(m?.modelId || idx).replace(/[^a-zA-Z0-9_-]/g, '_')}`,
@@ -864,8 +873,8 @@ async function runEvolutionLoop({
       addedLines,
       deletedLines,
       changedFiles,
-      costUsd: Number(m?.costUsd) || 0,
-      latencyMs: Number(m?.durationMs) || 0,
+      costUsd: Math.max(0, Number(m?.cost) || 0),
+      latencyMs: Math.max(0, Number(m?.latencyMs) || 0),
       rawResponse: patchText,
       filesModified: m?.filesModified || [],
     }

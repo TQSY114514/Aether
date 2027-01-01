@@ -306,9 +306,12 @@ The user is asking a quick side question about the ongoing conversation.
     try {
       const { dryRunEvaluateCommand } = require('../llm/permissions')
       const listed = allowRulesStore.listAll(sessionId)
+      const sessionRules = sessionId != null
+        ? (Array.isArray(listed?.session) ? listed.session.filter((r) => r && String(r.sessionId) === String(sessionId)) : [])
+        : []
       const rawRules = [
         ...(Array.isArray(listed?.persisted) ? listed.persisted : []),
-        ...(Array.isArray(listed?.session) ? listed.session : []),
+        ...sessionRules,
       ]
       const rules = rawRules
         .filter((r) => r && r.ruleKey && (!r.tool || r.tool === 'run_command' || r.tool === '*'))

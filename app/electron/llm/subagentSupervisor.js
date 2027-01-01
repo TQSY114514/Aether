@@ -627,9 +627,14 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   } catch { guardrailsEnabled = false }
 
   if (guardrailsEnabled || opts.spendCapUsd !== undefined || opts.spentUsd !== undefined) {
+    const rawCap = opts.spendCapUsd
+    const parsedCap = Number(rawCap)
+    const effectiveCap = guardrailsEnabled && (!Number.isFinite(parsedCap) || parsedCap <= 0)
+      ? DEFAULT_SPEND_CAP_USD
+      : (rawCap !== undefined ? rawCap : DEFAULT_SPEND_CAP_USD)
     const capCheck = checkSpendCap({
       spentUsd: opts.spentUsd,
-      spendCapUsd: opts.spendCapUsd !== undefined ? opts.spendCapUsd : DEFAULT_SPEND_CAP_USD,
+      spendCapUsd: effectiveCap,
     })
     if (!capCheck.allowed) {
       return {

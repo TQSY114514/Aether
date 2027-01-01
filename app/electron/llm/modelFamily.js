@@ -82,12 +82,18 @@ function resolveSecondOpinionModel({
     }
   }
 
-  // 1. Honor pinned model if explicitly configured
+  // 1. Honor pinned model if explicitly configured (check scored candidates and enabled DB models)
   if (effectivePinned && String(effectivePinned).trim()) {
     const pin = String(effectivePinned).trim()
-    const match = candidates.find(
-      (c) => String(c.model_id ?? c.id) === pin || String(c.model_name ?? '').toLowerCase() === pin.toLowerCase()
-    )
+    const matchPin = (c) =>
+      c && (String(c.model_id ?? c.id) === pin || String(c.model_name ?? '').toLowerCase() === pin.toLowerCase())
+    let match = candidates.find(matchPin)
+    if (!match && db && typeof db.getAllModels === 'function') {
+      try {
+        const all = db.getAllModels() || []
+        match = all.find((m) => m && m.enabled !== 0 && matchPin(m)) || null
+      } catch {}
+    }
     if (match) {
       return {
         providerId: match.provider_id ?? null,

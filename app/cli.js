@@ -246,17 +246,67 @@ function main() {
 
   // Droid-style rule inspection: `aether rules check <command> [--mode plan|ask|act|yolo] [--json]`
   if (argv[0] === 'rules' && argv[1] === 'check') {
-    const subOpts = parseArgs(argv.slice(2))
-    const cmd = subOpts._.join(' ').trim()
+    let mode = 'ask'
+    let jsonOut = false
+    const rest = argv.slice(2)
+    const ddIdx = rest.indexOf('--')
+    const explicitCmd = ddIdx >= 0 ? rest.slice(ddIdx + 1) : null
+    const flagRegion = ddIdx >= 0 ? rest.slice(0, ddIdx) : rest.slice()
+    const cmdParts = []
+    if (explicitCmd) {
+      for (let i = 0; i < flagRegion.length; i++) {
+        const tok = flagRegion[i]
+        if (tok === '--json') jsonOut = true
+        else if (tok === '--mode' && flagRegion[i + 1]) mode = String(flagRegion[++i])
+        else if (tok.startsWith('--mode=')) mode = tok.slice(7)
+      }
+      cmdParts.push(...explicitCmd)
+    } else {
+      // Strip recognized Aether flags from leading and trailing positions while keeping unquoted command flags intact
+      let start = 0
+      let end = flagRegion.length
+      while (start < end) {
+        const tok = flagRegion[start]
+        if (tok === '--json') { jsonOut = true; start++; continue }
+        if (tok === '--mode' && start + 1 < end) { mode = String(flagRegion[start + 1]); start += 2; continue }
+        if (tok.startsWith('--mode=')) { mode = tok.slice(7); start++; continue }
+        break
+      }
+      while (end > start) {
+        const last = flagRegion[end - 1]
+        if (last === '--json') { jsonOut = true; end--; continue }
+        if (last.startsWith('--mode=')) { mode = last.slice(7); end--; continue }
+        if (end - 2 >= start && flagRegion[end - 2] === '--mode') { mode = String(last); end -= 2; continue }
+        break
+      }
+      cmdParts.push(...flagRegion.slice(start, end))
+    }
+    const cmd = cmdParts.join(' ').trim()
     if (!cmd) {
       console.error('error: command required. e.g. `aether rules check "npm test" --mode plan`')
       return 1
     }
+    let rules = []
+    try {
+      const { openDatabase } = require('./electron/llm/agentCore')
+      const db = typeof openDatabase === 'function' ? openDatabase() : null
+      if (db && typeof db.prepare === 'function') {
+        const rows = db.prepare("SELECT key, value FROM settings WHERE key LIKE 'permission_rule.%'").all()
+        for (const r of (rows || [])) {
+          try {
+            const parsed = JSON.parse(r.value || '{}')
+            const tool = parsed.tool || parsed.name || ''
+            const ruleKey = parsed.ruleKey || parsed.pattern || ''
+            if (ruleKey && (!tool || tool === 'run_command' || tool === '*')) {
+              rules.push({ action: parsed.decision || 'ask', pattern: String(ruleKey) })
+            }
+          } catch {}
+        }
+      }
+    } catch {}
     const { dryRunEvaluateCommand } = require('./electron/llm/permissions')
-    const res = dryRunEvaluateCommand(cmd, [], {
-      agentMode: subOpts.mode ? String(subOpts.mode) : 'ask',
-    })
-    if (subOpts.json) {
+    const res = dryRunEvaluateCommand(cmd, rules, { agentMode: mode })
+    if (jsonOut) {
       console.log(JSON.stringify(res, null, 2))
     } else {
       console.log(`decision: ${res.decision}`)

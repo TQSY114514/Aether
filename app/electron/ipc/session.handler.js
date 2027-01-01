@@ -158,27 +158,42 @@ function registerSessionHandlers(ipcMain, db) {
       if (typeof db.getAuditLog === 'function') {
         try {
           const rows = db.getAuditLog(sId, 200) || []
-          toolEvents = rows.map((r) => {
+          for (const r of rows) {
             const p = r?.payload && typeof r.payload === 'object' ? r.payload : {}
-            return {
-              name: p.tool || p.name || r.event_type || 'unknown',
-              args: p.args || p.input || null,
-              error: p.error || (r.status === 'error' ? (p.message || 'error') : null),
-              status: r.status || p.status || (p.ok === false ? 'error' : 'ok'),
-              ok: p.ok !== false && r.status !== 'error' && !p.error,
+            const nested = Array.isArray(p.toolCalls) ? p.toolCalls : (Array.isArray(p.tools) ? p.tools : null)
+            if (nested && nested.length > 0) {
+              for (const tc of nested) {
+                toolEvents.push({
+                  name: tc?.tool || tc?.name || 'unknown',
+                  args: tc?.args || tc?.input || null,
+                  error: tc?.error || (tc?.status === 'error' || tc?.ok === false ? (tc?.error || 'error') : null),
+                  status: tc?.status || (tc?.ok === false || tc?.error ? 'error' : 'ok'),
+                  ok: tc?.ok !== false && tc?.status !== 'error' && !tc?.error,
+                })
+              }
+            } else if (p.tool || p.name) {
+              toolEvents.push({
+                name: p.tool || p.name,
+                args: p.args || p.input || null,
+                error: p.error || (r.status === 'error' || p.ok === false ? (p.message || 'error') : null),
+                status: r.status || p.status || (p.ok === false || p.error ? 'error' : 'ok'),
+                ok: p.ok !== false && r.status !== 'error' && p.status !== 'error' && !p.error,
+              })
             }
-          })
+          }
         } catch {
           toolEvents = []
         }
       }
       let totalTokens = 0
       let costUsd = 0
-      if (typeof db.getSessionStats === 'function') {
+      if (typeof db.prepare === 'function') {
         try {
-          const st = db.getSessionStats(sId)
-          totalTokens = Number(st?.totalTokens || st?.tokens || 0)
-          costUsd = Number(st?.costUsd || st?.cost || 0)
+          const u = db.prepare('SELECT COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost), 0) AS cost FROM usage_log WHERE session_id = ?').get(sId)
+          if (u) {
+            totalTokens = Number(u.total_tokens || 0)
+            costUsd = Number(u.cost || 0)
+          }
         } catch {}
       }
       const { analyzeSessionInsights } = require('../llm/sessionInsights')

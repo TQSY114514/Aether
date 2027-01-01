@@ -185,7 +185,11 @@ function registerReviewHandlers(ipcMain, db, deps = {}) {
       }
       const idPrefix = `rev_${Date.now().toString(36)}`
       const issues = Array.isArray(reviewRes && reviewRes.issues)
-        ? reviewRes.issues.map((item, idx) => normalizeIssue(item, idPrefix, idx))
+        ? reviewRes.issues.map((item, idx) => {
+            const norm = normalizeIssue(item, idPrefix, idx)
+            if (!oracleEnabled) delete norm.fingerprint
+            return norm
+          })
         : []
       return {
         success: true,
@@ -207,11 +211,21 @@ function registerReviewHandlers(ipcMain, db, deps = {}) {
     }
   })
 
-  ipcMain.handle('review:dismiss-finding', (_e, { fingerprint, reason } = {}) => {
-    if (!fingerprint || typeof fingerprint !== 'string') {
+  ipcMain.handle('review:dismiss-finding', (_e, payload = {}) => {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      return { ok: false, error: 'invalid_payload' }
+    }
+    const featureFlags = require('../featureFlags')
+    if (!featureFlags.isEnabled(db, 'agent.oracleAndBlindReview')) {
+      return { ok: false, error: 'agent.oracleAndBlindReview feature flag is disabled' }
+    }
+    const fingerprint = typeof payload.fingerprint === 'string' ? payload.fingerprint.trim() : ''
+    if (!fingerprint || fingerprint.length > 256) {
       return { ok: false, error: 'fingerprint_required' }
     }
-    return reviewerMod.dismissFinding(db, fingerprint, reason || 'marked irrelevant')
+    const rawReason = typeof payload.reason === 'string' ? payload.reason.trim() : ''
+    const reason = (rawReason || 'marked irrelevant').slice(0, 240)
+    return reviewerMod.dismissFinding(db, fingerprint, reason)
   })
 
   ipcMain.handle('review:list-background', (_e, opts = {}) => {
