@@ -59,7 +59,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
             <button
               type="button"
               onClick={openModelSettings}
-              className="px-3 py-1.5 text-xs rounded-[6px] font-medium shrink-0 transition-opacity hover:opacity-90 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              className="px-3 py-1.5 text-xs rounded-[6px] font-medium shrink-0 transition-[opacity,transform] duration-[var(--dur-press)] hover:opacity-90 active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
               style={{ backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }}
             >
               {t('empty.no_provider.action')}
@@ -68,7 +68,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
         )}
 
         {/* Single compact row of high-signal actions */}
-        <div className="flex flex-wrap items-center justify-center gap-1.5 mb-4 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
+        <div className="flex flex-wrap items-center justify-center gap-2 mb-4 text-[11px]" style={{ color: 'var(--text-secondary)' }}>
           {[
             { id: 'fix-failing-tests', label: t('empty.recipe.fix_tests'), fallback: '请执行项目测试命令（如 npm test / pytest），定位所有失败或异常的用例，做出最小化修复并重新运行测试直到全部通过。' },
             { id: 'pr-review-audit', label: t('empty.recipe.review_diff'), fallback: '请检查当前分支与基准分支之间的差异文件列表与 diff，逐一审查架构问题、边界异常与安全风险，输出简要评审报告。' },
@@ -77,7 +77,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
               key={item.id}
               type="button"
               onClick={() => startWithRecipe(item.id, item.fallback)}
-              className="px-2.5 py-1.5 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+              className="px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
               style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
             >
               {item.label}
@@ -86,7 +86,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <button
             type="button"
             onClick={() => setCurrentView('arena')}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
           >
             <FlaskConical size={11} />
@@ -95,7 +95,7 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
           <button
             type="button"
             onClick={openModelSettings}
-            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-[6px] border transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-[6px] border transition-[border-color,color,background-color,transform] duration-[var(--dur-fast)] hover:border-[var(--accent)] hover:text-[var(--accent)] hover:bg-[var(--elevated-bg,var(--bg-secondary))] active:scale-[0.98] motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--elevated-bg, var(--content-bg))' }}
           >
             <Server size={11} />
