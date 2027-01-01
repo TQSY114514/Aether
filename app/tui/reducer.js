@@ -44,6 +44,9 @@ export const initialTuiState = Object.freeze({
   // open=true → 渲染实时思考（运行中）; END 后 open=false 块仍保留供 Enter 展开;
   // 下次 THINKING_START 或 RESET 才清除。
   thinking: { open: false, text: '' },
+  // dsh-tui / Claude Code style detail visibility toggle (Ctrl+O):
+  // 'compact' (collapsed 1-line thinking + tool tree) | 'expanded' | 'hidden'
+  detailMode: 'compact',
   // ── 工作台右侧边栏与子代理状态（Ctrl+B / /sidebar / /subagents）────────
   sidebarOpen: false,
   subagents: [], // [{ id, name, role, task, status, currentTool, summary, output, error, startedAt, updatedAt, finishedAt, latencyMs, toolCount, childSessionId }]
@@ -141,7 +144,8 @@ export function tuiReducer(state = initialTuiState, action) {
     }
 
     case 'SUBMIT': {
-      const text = state.input.trim()
+      const raw = typeof action.text === 'string' ? action.text : state.input
+      const text = raw.trim()
       if (!text || state.running) return state
       return {
         ...state,
@@ -160,9 +164,13 @@ export function tuiReducer(state = initialTuiState, action) {
     case 'TEXT_DELTA': {
       if (!state.running) return state
       const messages = [...state.messages]
-      const last = messages[messages.length - 1]
-      if (!last || last.role !== 'assistant') return state
-      messages[messages.length - 1] = { ...last, text: last.text + String(action.delta ?? '') }
+      let targetIdx = -1
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'assistant') { targetIdx = i; break }
+        if (messages[i].role === 'user') break
+      }
+      if (targetIdx < 0) return state
+      messages[targetIdx] = { ...messages[targetIdx], text: messages[targetIdx].text + String(action.delta ?? '') }
       return { ...state, messages }
     }
 
@@ -257,34 +265,51 @@ export function tuiReducer(state = initialTuiState, action) {
       return { ...state, effort: action.level }
     }
 
+    case 'DETAIL_MODE_CYCLE': {
+      const order = ['compact', 'expanded', 'hidden']
+      const i = order.indexOf(state.detailMode || 'compact')
+      return { ...state, detailMode: order[(i + 1) % order.length] }
+    }
+
+    case 'DETAIL_MODE_SET': {
+      if (!['compact', 'expanded', 'hidden'].includes(action.mode)) return state
+      return { ...state, detailMode: action.mode }
+    }
+
     case 'TOOL_START': {
       const entry = action.entry || {}
+      const newCard = {
+        name: entry.name || 'tool',
+        args: entry.args || {},
+        status: 'running',
+        summary: summarizeArgs(entry.args),
+        latencyMs: null,
+        snapshot: entry.snapshot || null,
+        diff: null,
+        rollbackResult: null,
+      }
+      const messages = [...state.messages]
+      let targetIdx = -1
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'assistant') { targetIdx = i; break }
+        if (messages[i].role === 'user') break
+      }
+      if (targetIdx >= 0) {
+        const msg = messages[targetIdx]
+        const nextTools = Array.isArray(msg.toolCalls) ? [...msg.toolCalls, newCard] : [newCard]
+        messages[targetIdx] = { ...msg, toolCalls: nextTools }
+      }
       return {
         ...state,
+        messages,
         currentTool: entry.name || 'tool',
-        toolCalls: [
-          ...state.toolCalls,
-          {
-            name: entry.name || 'tool',
-            args: entry.args || {},
-            status: 'running',
-            summary: summarizeArgs(entry.args),
-            latencyMs: null,
-            snapshot: entry.snapshot || null,
-            diff: null,
-            rollbackResult: null,
-          },
-        ],
+        toolCalls: [...state.toolCalls, newCard],
       }
     }
 
     case 'TOOL_END': {
       const entry = action.entry || {}
       const toolCalls = [...state.toolCalls]
-      // toolLoop 支持并行工具调用（MAX_CONCURRENT_TOOLS），start/end 事件会
-      // 交错（A start → B start → A end → B end）。只匹配最后一个卡会漏更/错更，
-      // 导致卡永远卡在 running。改为：优先找最近一个同名的 running 卡，
-      // 找不到再回退最近一个同名卡。
       const name = entry.name || 'tool'
       let idx = -1
       for (let i = toolCalls.length - 1; i >= 0; i--) {
@@ -305,7 +330,41 @@ export function tuiReducer(state = initialTuiState, action) {
           latencyMs: typeof entry.latencyMs === 'number' ? entry.latencyMs : null,
         }
       }
-      return { ...state, toolCalls, currentTool: null }
+      // Mirror completion into the owning assistant message's inline toolCalls.
+      const messages = [...state.messages]
+      let targetIdx = -1
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'assistant') { targetIdx = i; break }
+        if (messages[i].role === 'user') break
+      }
+      if (targetIdx >= 0 && Array.isArray(messages[targetIdx].toolCalls)) {
+        const mt = [...messages[targetIdx].toolCalls]
+        let mIdx = -1
+        for (let i = mt.length - 1; i >= 0; i--) {
+          if (mt[i].name === name && mt[i].status === 'running') { mIdx = i; break }
+        }
+        if (mIdx === -1) {
+          for (let i = mt.length - 1; i >= 0; i--) {
+            if (mt[i].name === name) { mIdx = i; break }
+          }
+        }
+        if (mIdx >= 0) {
+          mt[mIdx] = {
+            ...mt[mIdx],
+            status: entry.error ? 'error' : 'done',
+            summary: entry.error
+              ? truncateLines(String(entry.error), 5)
+              : truncateLines(entry.result, 80),
+            latencyMs: typeof entry.latencyMs === 'number' ? entry.latencyMs : null,
+          }
+          messages[targetIdx] = { ...messages[targetIdx], toolCalls: mt }
+        }
+      }
+      let nextCurrentTool = null
+      for (let i = toolCalls.length - 1; i >= 0; i--) {
+        if (toolCalls[i].status === 'running') { nextCurrentTool = toolCalls[i].name; break }
+      }
+      return { ...state, messages, toolCalls, currentTool: nextCurrentTool }
     }
 
     // ── 预算 / steering（todo 6）────────────────────────────────────────
@@ -479,9 +538,28 @@ export function tuiReducer(state = initialTuiState, action) {
       if (!Array.isArray(action.todos)) return state
       return { ...state, todos: action.todos }
 
-    // ── W3-t21: 思考过程块（推理模型思考进度; 纯字符串语义, 非字符串忽略）─
-    case 'THINKING_START':
-      return { ...state, thinking: { open: true, text: '' } }
+    // ── W3-t21: 思考过程块（全局态保持兼容 + 同步写入当前 assistant 消息，历史永久保留）─
+    case 'THINKING_START': {
+      const now = Date.now()
+      const messages = [...state.messages]
+      let targetIdx = -1
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'assistant') { targetIdx = i; break }
+        if (messages[i].role === 'user') break
+      }
+      if (targetIdx >= 0 && state.running) {
+        const msg = messages[targetIdx]
+        const prev = typeof msg.thinking === 'string' ? msg.thinking : ''
+        // Multi-round thinking within the same turn is preserved (separated by blank line).
+        messages[targetIdx] = {
+          ...msg,
+          thinking: prev ? `${prev}\n\n` : '',
+          thinkingActive: true,
+          thinkingStartAt: msg.thinkingStartAt || now,
+        }
+      }
+      return { ...state, messages, thinking: { open: true, text: '' } }
+    }
 
     case 'THINKING_DELTA': {
       const delta = action.delta
@@ -489,13 +567,45 @@ export function tuiReducer(state = initialTuiState, action) {
       const text = state.thinking.text + delta
       // 缓冲上限 4000 字符, 保留尾部（头部截断——最新推理最相关）
       const capped = text.length > THINKING_BUFFER_LIMIT ? text.slice(text.length - THINKING_BUFFER_LIMIT) : text
-      return { ...state, thinking: { open: state.thinking.open, text: capped } }
+      const messages = [...state.messages]
+      let targetIdx = -1
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'assistant') { targetIdx = i; break }
+        if (messages[i].role === 'user') break
+      }
+      if (targetIdx >= 0 && state.running) {
+        const msg = messages[targetIdx]
+        const nextMsgThink = (typeof msg.thinking === 'string' ? msg.thinking : '') + delta
+        const cappedMsg = nextMsgThink.length > THINKING_BUFFER_LIMIT
+          ? nextMsgThink.slice(nextMsgThink.length - THINKING_BUFFER_LIMIT)
+          : nextMsgThink
+        messages[targetIdx] = { ...msg, thinking: cappedMsg, thinkingActive: true }
+      }
+      return { ...state, messages, thinking: { open: state.thinking.open, text: capped } }
     }
 
-    case 'THINKING_END':
-      // 思考结束 → 保持展开（用户要求默认展开查看全文）; Enter 可手动折叠;
-      // 不随 AGENT_END 清除（供回顾）
-      return { ...state, thinking: { ...state.thinking, open: true } }
+    case 'THINKING_END': {
+      const messages = [...state.messages]
+      let targetIdx = -1
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === 'assistant') { targetIdx = i; break }
+        if (messages[i].role === 'user') break
+      }
+      if (targetIdx >= 0) {
+        const msg = messages[targetIdx]
+        const started = Number.isFinite(msg.thinkingStartAt) ? msg.thinkingStartAt : null
+        const cleanThink = typeof msg.thinking === 'string' ? msg.thinking.trim() : ''
+        messages[targetIdx] = {
+          ...msg,
+          thinking: cleanThink,
+          thinkingActive: false,
+          thinkingMs: started ? Math.max(0, Date.now() - started) : (msg.thinkingMs ?? null),
+          thinkingStartAt: null,
+        }
+      }
+      // 全局 thinking.open 保持 true（兼容既有 W3-t21 单测语义）
+      return { ...state, messages, thinking: { ...state.thinking, open: true } }
+    }
 
     case 'THINKING_TOGGLE':
       // 展示态切换（折叠 ⇄ 展开）; 无思考内容时 no-op（Enter 回落既有行为）
