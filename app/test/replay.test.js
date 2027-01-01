@@ -21,13 +21,13 @@ function mkDb({ enabled = true, patterns = [] } = {}) {
       if (sql.includes('INSERT INTO skill_patterns')) {
         db._patterns.push({ signature: params[0], tools: params[1], params_json: params[2], count: 1 })
       } else if (sql.includes('UPDATE skill_patterns')) {
-        const row = db._patterns.find(p => p.signature === params[2])
+        const row = db._patterns.find(p => p.signature === params[3])
         if (row) { row.count += 1; row.tools = params[0]; row.params_json = params[1] }
       }
     },
     allRows(sql, params = []) {
-      if (sql.includes('SELECT signature FROM skill_patterns')) {
-        return db._patterns.filter(p => p.signature === params[0]).map(p => ({ signature: p.signature }))
+      if (sql.includes('SELECT signature, count FROM skill_patterns')) {
+        return db._patterns.filter(p => p.signature === params[0]).map(p => ({ signature: p.signature, count: p.count }))
       }
       if (sql.includes('SELECT signature, tools, params_json, count')) {
         return db._patterns.map(p => ({ signature: p.signature, tools: p.tools, params_json: p.params_json, count: p.count }))

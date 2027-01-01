@@ -848,7 +848,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
   undoLastAction: async () => {
     const { currentSessionId } = get()
     try {
-      const cwd = await window.electronAPI.agent.getWorkspace()
+      const cwd = await window.electronAPI.agent.getWorkspace(currentSessionId || undefined)
       if (!cwd) return { ok: false, error: '未配置工作区' }
       const res = await window.electronAPI.git.undo(cwd)
       if (res.success) {

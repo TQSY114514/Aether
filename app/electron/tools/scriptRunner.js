@@ -309,6 +309,7 @@ async function authorizeAndExecuteTool(name, args, ctx, deps, runGuard = null) {
       args: execArgs,
       sessionId: ctx?.sessionId,
       messageId: ctx?.messageId,
+      permissionMode: rawMode,
     }),
     runGuard?.signal
   )
