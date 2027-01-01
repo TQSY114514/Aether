@@ -37,6 +37,9 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
   const [testingLatencyId, setTestingLatencyId] = useState<number | null>(null)
   const [testResults, setTestResults] = useState<Record<number, { success: boolean; errorMessage?: string }>>({})
   const [latencyResults, setLatencyResults] = useState<Record<number, { success: boolean; latencyMs: number; errorMessage?: string; modelName?: string }>>({})
+  const [quotaTicks, setQuotaTicks] = useState<Record<number, number>>({})
+  const bumpQuotaTick = (providerId: number) =>
+    setQuotaTicks((prev) => ({ ...prev, [providerId]: (prev[providerId] ?? 0) + 1 }))
   const [showAdd, setShowAdd] = useState(false)
   const [newProvider, setNewProvider] = useState({ name: '', api_url: '', api_key: '', api_format: 'openai' })
   const [showAddModel, setShowAddModel] = useState<number | null>(null)
@@ -97,6 +100,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
         return next
       })
     }
+    bumpQuotaTick(providerId)
     setTestingId(null)
   }
 
@@ -108,6 +112,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
     } catch (e: any) {
       setLatencyResults((prev) => ({ ...prev, [providerId]: { success: false, latencyMs: -1, errorMessage: e?.message || t('models.test_failed'), modelName } }))
     }
+    bumpQuotaTick(providerId)
     setTestingLatencyId(null)
   }
 
@@ -130,6 +135,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
     } catch {
       setFetchMsg((prev) => ({ ...prev, [providerId]: t('models.fetch_failed') }))
     }
+    bumpQuotaTick(providerId)
     setTestingId(null)
   }
 
@@ -295,7 +301,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
                         </div>
                         <ProviderQuotaRow
                           providerId={provider.id}
-                          refreshKey={`${provider.api_url}|${provider.api_key}|${provider.api_format || ''}|${testResult?.success ?? ''}|${latencyResults[provider.id] ?? ''}`}
+                          refreshKey={`${provider.api_url}|${provider.api_key}|${provider.api_format || ''}|${quotaTicks[provider.id] ?? 0}`}
                         />
                       </>
                     )}
