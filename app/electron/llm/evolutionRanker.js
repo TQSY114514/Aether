@@ -97,10 +97,10 @@ function shouldInterceptPrematureStop({
   retryCount = 0,
   maxRetries = DEFAULT_MAX_PREMATURE_STOP_RETRIES,
 } = {}) {
-  const hasCriteria = Boolean(String(acceptanceCriteria || '').trim())
-  if (!hasCriteria) return { intercept: false, reason: null, nextRetryCount: retryCount }
-  if (verifyPassed) return { intercept: false, reason: null, nextRetryCount: retryCount }
   const count = Math.max(0, Math.floor(_sanitizeNumber(retryCount, 0)))
+  const hasCriteria = Boolean(String(acceptanceCriteria || '').trim())
+  if (!hasCriteria) return { intercept: false, reason: null, nextRetryCount: count }
+  if (verifyPassed) return { intercept: false, reason: null, nextRetryCount: count }
   const cap = Math.max(0, Math.floor(_sanitizeNumber(maxRetries, DEFAULT_MAX_PREMATURE_STOP_RETRIES)))
   if (count >= cap) {
     return { intercept: false, reason: 'watchdog_retries_exhausted', nextRetryCount: count }

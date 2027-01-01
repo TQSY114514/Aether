@@ -72,10 +72,12 @@ describe('evolution loop core (PR #203)', () => {
     const shadowGit = require('../electron/llm/shadowGit')
     if (!shadowGit.isAvailable()) return
     const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-ws-'))
-    const sid = 987654
+    const sid = 900000000 + Math.floor(Math.random() * 999999)
+    let created = false
     try {
       fs.writeFileSync(path.join(tmpWs, 'a.txt'), 'hello\n')
       const ckpt = shadowGit.commitCheckpoint(sid, tmpWs, { message: 'cand-1' })
+      created = Boolean(ckpt.ok)
       expect(ckpt.ok).toBe(true)
       const res = shadowGit.archiveCandidateRef(sid, tmpWs, 'run 1', 'cand-a', ckpt.commitHash)
       expect(res.ok).toBe(true)
@@ -84,7 +86,7 @@ describe('evolution loop core (PR #203)', () => {
       expect(refs.some((r) => r.ref === 'refs/aether/arena/run_1/cand-a')).toBe(true)
       expect(fs.existsSync(path.join(tmpWs, '.git'))).toBe(false)
     } finally {
-      shadowGit.deleteShadowRepo(sid)
+      if (created) shadowGit.deleteShadowRepo(sid)
       fs.rmSync(tmpWs, { recursive: true, force: true })
     }
   })

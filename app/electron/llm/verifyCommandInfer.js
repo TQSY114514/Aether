@@ -10,7 +10,7 @@
 const fs = require('fs')
 const path = require('path')
 
-const UNSAFE_VERIFY_RE = /\b(rm\s+-rf|mkfs|dd\s+if=|shutdown|reboot|git\s+push|curl\s+.*\|\s*(?:sh|bash))\b/i
+const UNSAFE_VERIFY_RE = /\b(?:rm\s+-rf|mkfs|dd\s+if=|shutdown|reboot|git\s+push)\b|(?:curl|wget)\s+[\s\S]*\|\s*(?:sh|bash)/i
 
 function _readJsonSafe(filePath) {
   try {
@@ -79,8 +79,11 @@ function inferVerifyCommands(workspaceRoot, opts = {}) {
   }
 
   // Python
-  if (fs.existsSync(path.join(root, 'pyproject.toml')) || fs.existsSync(path.join(root, 'pytest.ini'))) {
-    candidates.push({ command: 'pytest', source: 'pyproject.toml', kind: 'test', reason: 'Python project detected' })
+  const pySource = fs.existsSync(path.join(root, 'pyproject.toml'))
+    ? 'pyproject.toml'
+    : (fs.existsSync(path.join(root, 'pytest.ini')) ? 'pytest.ini' : null)
+  if (pySource) {
+    candidates.push({ command: 'pytest', source: pySource, kind: 'test', reason: 'Python project detected' })
   }
 
   // Makefile

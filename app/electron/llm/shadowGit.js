@@ -313,7 +313,8 @@ function deleteShadowRepo(sessionId) {
 }
 
 function _sanitizeRefSegment(raw) {
-  return String(raw || '').trim().replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64) || 'default'
+  const cleaned = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 64)
+  return cleaned || 'default'
 }
 
 /**
