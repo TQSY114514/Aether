@@ -50,8 +50,9 @@ moderation decisions when appropriate.
 ## Enforcement
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
-reported to the project maintainers via GitHub Issues or by contacting the
-repository owner directly. All complaints will be reviewed and investigated
+reported privately to the repository maintainer (do NOT file a public GitHub
+Issue for harassment or abuse reports). Use GitHub private reporting or direct
+maintainer contact channels listed on the repository profile. All complaints will be reviewed and investigated
 promptly and fairly.
 
 ## Attribution
