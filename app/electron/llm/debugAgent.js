@@ -50,7 +50,7 @@ function splitCmd(cmd) {
 }
 
 function runCommand(cmd, cwd, timeoutMs) {
-  const { runCommand: spawnRun, runShellCommand, runScriptLauncher, quoteCmdArg } = require('../tools/exec')
+  const { runCommand: spawnRun, runShellCommand, runScriptLauncher, isShellBinary, quoteCmdArg } = require('../tools/exec')
   const [prog, args] = splitCmd(cmd)
   let execPromise
   if (process.platform === 'win32') {
@@ -65,6 +65,8 @@ function runCommand(cmd, cwd, timeoutMs) {
     } else {
       execPromise = spawnRun(plan.directFile, plan.directArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     }
+  } else if (isShellBinary(prog)) {
+    execPromise = runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else {
     execPromise = spawnRun(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }
