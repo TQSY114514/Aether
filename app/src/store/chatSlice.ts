@@ -301,12 +301,14 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     }
   },
 
-  sendMessage: async (content, attachments, overrides?: { agentMode?: AgentMode; targetSessionId?: number; throwOnError?: boolean }) => {
+  sendMessage: async (content, attachments, overrides?: { agentMode?: AgentMode; targetSessionId?: number; throwOnError?: boolean; modelId?: number | null; effortLevel?: any; thinkingEnabled?: boolean | null }) => {
     const { currentSessionId, agentMode, effortLevel, thinkingEnabled, maxTokens, temperature, topP, systemPrefix, chatMode } = get()
     const targetSessionId = overrides?.targetSessionId ?? currentSessionId
     const effMode = overrides?.agentMode ?? agentMode
+    const effEffort = overrides?.effortLevel ?? effortLevel
+    const effThinking = typeof overrides?.thinkingEnabled === 'boolean' ? overrides.thinkingEnabled : thinkingEnabled
     const cfg = targetSessionId ? get().sessionConfigs[targetSessionId] : null
-    let modelId = cfg?.modelId
+    let modelId = overrides?.modelId ?? cfg?.modelId
     if (!modelId) {
       const enabledProviders = (await window.electronAPI.provider.list()).filter(p => p.enabled)
       if (enabledProviders.length > 0 && targetSessionId) {
@@ -401,7 +403,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
         attachments: imageAttachments,
         useTools: effMode !== "off",
         agentMode: effMode === "off" ? "act" : effMode,
-        effortLevel, thinkingEnabled,
+        effortLevel: effEffort, thinkingEnabled: effThinking,
         genParams: { maxTokens, temperature, topP },
         systemPrefix,
         })
@@ -931,15 +933,36 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
     )
     const atts = q.attachments && q.attachments.length > 0 ? q.attachments : undefined
     if (st4.chatMode === "arena") st4.runArena(finalContent)
-    else st4.sendMessage(finalContent, atts)
+    else {
+      const fc = q.frozenConfig
+      const ov = fc
+        ? {
+            ...(fc.modelId != null ? { modelId: fc.modelId } : {}),
+            ...(fc.agentMode ? { agentMode: fc.agentMode as AgentMode } : {}),
+            ...(fc.effortLevel ? { effortLevel: fc.effortLevel as any } : {}),
+            ...(typeof fc.thinkingEnabled === 'boolean' ? { thinkingEnabled: fc.thinkingEnabled } : {}),
+          }
+        : undefined
+      st4.sendMessage(finalContent, atts, ov)
+    }
   },
 
   enqueueMessage: (content, sessionId, extras) => {
-    const targetSid = sessionId ?? get().currentSessionId ?? undefined
+    const st = get()
+    const targetSid = sessionId ?? st.currentSessionId ?? undefined
+    const cfg = targetSid ? st.sessionConfigs?.[targetSid] : null
+    const frozenConfig = extras?.frozenConfig ?? {
+      modelId: cfg?.modelId ?? null,
+      agentMode: st.agentMode ?? null,
+      effortLevel: st.effortLevel ?? null,
+      thinkingEnabled: typeof st.thinkingEnabled === 'boolean' ? st.thinkingEnabled : null,
+    }
     const item = {
       id: Date.now() + Math.random(),
       content,
       sessionId: targetSid,
+      createdAt: Date.now(),
+      frozenConfig,
       ...(extras?.attachments && extras.attachments.length > 0 ? { attachments: extras.attachments } : {}),
       ...(extras?.snippets && extras.snippets.length > 0 ? { snippets: extras.snippets } : {}),
     }

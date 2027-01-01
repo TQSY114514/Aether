@@ -763,11 +763,34 @@ Reply in this format:
       } catch {}
     }
     // Feature B: inject any pending user messages before completeChatMessage.
-    const _pendingInj = steering.getPendingInjections(sessionId)
+    const _steeringInj = steering.getPendingInjections(sessionId) || []
+    let _externalInj = []
+    if (typeof getPendingInjections === 'function') {
+      try {
+        const raw = getPendingInjections()
+        if (Array.isArray(raw) && raw.length > 0) {
+          _externalInj = raw.slice()
+          if (typeof clearPendingInjections === 'function') {
+            try { clearPendingInjections() } catch {}
+          }
+        }
+      } catch {}
+    }
+    const _pendingInj = [..._steeringInj, ..._externalInj]
+      .map((entry) => {
+        if (typeof entry === 'string') return entry
+        if (!entry || typeof entry.content !== 'string') return ''
+        const attNames = Array.isArray(entry.attachments)
+          ? entry.attachments.map((a) => a && a.name).filter(Boolean)
+          : []
+        return attNames.length > 0
+          ? `${entry.content}\n[Attachments: ${attNames.join(', ')}]`
+          : entry.content
+      })
+      .filter(Boolean)
     if (_pendingInj.length) {
       for (const text of _pendingInj) convo.push({ role: 'user', content: text })
       convo.push({ role: 'system', content: '[用户打断:优先回应这条新消息,再决定是否继续原任务]' })
-      // injections already cleared by getPendingInjections
       try { onStatus?.({ text: '📥 已插入你的新消息', kind: 'injection' }) } catch {}
     }
     // Consume pending skip/retry operations from plan step control (interactive checklist)

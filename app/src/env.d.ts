@@ -237,6 +237,19 @@ interface SubagentTranscriptResult {
   error?: string
 }
 
+interface PendingQueueEntry {
+  id: number
+  content: string
+  attachments: { name: string; mime: string; kind: 'text' | 'image' }[]
+  createdAt: number
+  frozenConfig: {
+    modelId: number | null
+    agentMode: string | null
+    effortLevel: string | null
+    thinkingEnabled: boolean | null
+  } | null
+}
+
 interface Window {
   electronAPI: {
     provider: {
@@ -323,8 +336,14 @@ interface Window {
       onHabitSuggestion: (callback: (payload: { key: string; imperative: string; reason: string }[]) => void) => () => void
       onContextBudget: (callback: (payload: { text: string }) => void) => () => void
       stop: (sessionId: number) => Promise<void>
-      inject: (payload: { sessionId: number; content: string }) => Promise<{ queued: boolean }>
-      onInjectionQueued: (callback: (payload: { sessionId: number; content: string }) => void) => () => void
+      inject: (payload: { sessionId: number; content: string; attachments?: { name: string; mime: string; kind: 'text' | 'image' }[]; frozenConfig?: { modelId?: number | null; agentMode?: string | null; effortLevel?: string | null; thinkingEnabled?: boolean | null } }) => Promise<{ queued: boolean; item?: PendingQueueEntry }>
+      onInjectionQueued: (callback: (payload: { sessionId: number; content: string; item?: PendingQueueEntry }) => void) => () => void
+      queueList: (sessionId: number) => Promise<{ items: PendingQueueEntry[] }>
+      queueReorder: (payload: { sessionId: number; fromIndex: number; toIndex: number }) => Promise<{ ok: boolean; items: PendingQueueEntry[] }>
+      queueUpdate: (payload: { sessionId: number; id: number; content: string }) => Promise<{ ok: boolean; items: PendingQueueEntry[] }>
+      queueRemove: (payload: { sessionId: number; id: number }) => Promise<{ ok: boolean; items: PendingQueueEntry[] }>
+      queueSteer: (payload: { sessionId: number; id: number }) => Promise<{ ok: boolean; steered: boolean; items: PendingQueueEntry[] }>
+      onQueueUpdated: (callback: (payload: { sessionId: number; items: PendingQueueEntry[] }) => void) => () => void
       onToolLoopStart: (callback: (payload: { sessionId: number }) => void) => () => void
       onToolLoopEnd: (callback: (payload: { sessionId: number }) => void) => () => void
       onUsage: (callback: (payload: { sessionId: number; messageId: number; inputTokens: number; outputTokens: number; costUsd: number; cacheReadTokens?: number; cacheWriteTokens?: number; tokensPerSec?: number }) => void) => () => void

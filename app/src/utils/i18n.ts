@@ -2118,7 +2118,14 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "settings.flags.desc.task.autoContinueOnce": "Interrupted-turn auto-continuation: retire crashed running tasks without replaying them and enqueue at most one visible continue task",
   "task.continue_title": "Continue: {0}",
   "task.error.interrupted_by_restart": "Interrupted by restart",
-  "task.error.cancelled_by_user_input": "Cancelled by new user input"
+  "task.error.cancelled_by_user_input": "Cancelled by new user input",
+  "queue.steer": "Steer",
+  "queue.steer_tooltip": "Inject immediately into the active turn",
+  "queue.move_top": "Move to top",
+  "queue.config_diff": "Config changed since queued: {0}",
+  "queue.midturn_title": "Buffered Mid-Turn",
+  "queue.midturn_hint": "Will be injected before the next model step",
+  "queue.restore_draft": "Restore previous draft"
 },
 }
 

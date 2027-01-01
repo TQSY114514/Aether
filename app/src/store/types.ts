@@ -10,10 +10,18 @@ export const LANGS_CODES = LANGS.map(l => l.code)
 
 export type QueuedAttachment = { name: string; mime: string; kind: 'text' | 'image'; dataUrl: string }
 export type QueuedSnippet = { id: number; content: string; preview: string }
+export type QueuedFrozenConfig = {
+  modelId?: number | null
+  agentMode?: AgentMode | string | null
+  effortLevel?: EffortLevel | string | null
+  thinkingEnabled?: boolean | null
+}
 export type QueuedMessageItem = {
   id: number
   content: string
   sessionId?: number
+  createdAt?: number
+  frozenConfig?: QueuedFrozenConfig
   attachments?: QueuedAttachment[]
   snippets?: QueuedSnippet[]
 }
@@ -354,7 +362,7 @@ export interface AppState {
   queuePaused: boolean
   setQueuePaused: (paused: boolean) => void
   flushNextQueued: () => Promise<void>
-  enqueueMessage: (content: string, sessionId?: number, extras?: { attachments?: QueuedAttachment[]; snippets?: QueuedSnippet[] }) => void
+  enqueueMessage: (content: string, sessionId?: number, extras?: { attachments?: QueuedAttachment[]; snippets?: QueuedSnippet[]; frozenConfig?: QueuedFrozenConfig }) => void
   removeQueued: (id: number) => void
   reorderQueued: (fromIndex: number, toIndex: number) => void
   updateQueued: (id: number, content: string) => void
@@ -423,7 +431,7 @@ export interface AppState {
   redo: () => void
   editMessage: (messageId: number, newContent: string) => Promise<void>
   editAndForkMessage: (messageId: number, newContent: string) => Promise<void>
-  sendMessage: (content: string, attachments?: { name: string; mime: string; kind: 'text' | 'image'; dataUrl?: string; preview?: string }[], overrides?: { agentMode?: AgentMode; targetSessionId?: number; throwOnError?: boolean }) => Promise<void>
+  sendMessage: (content: string, attachments?: { name: string; mime: string; kind: 'text' | 'image'; dataUrl?: string; preview?: string }[], overrides?: { agentMode?: AgentMode; targetSessionId?: number; throwOnError?: boolean; modelId?: number | null; effortLevel?: EffortLevel | null; thinkingEnabled?: boolean | null }) => Promise<void>
   loadMessages: (sessionId: number, opts?: { silentIfUnchanged?: boolean }) => Promise<void>
 
   // Arena
