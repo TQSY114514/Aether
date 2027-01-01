@@ -157,9 +157,10 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   // iteration instead of starting a new send turn.
   ipcMain.handle('chat:inject', (event, { sessionId, content, attachments, frozenConfig } = {}) => {
     try {
-      if (!sessionId || !content) return { queued: false }
+      const hasAttachments = Array.isArray(attachments) && attachments.length > 0
+      if (!sessionId || (!content && !hasAttachments)) return { queued: false }
       try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db) } catch {}
-      const item = enqueuePendingInjection(sessionId, { content, attachments, frozenConfig })
+      const item = enqueuePendingInjection(sessionId, { content: content || '', attachments, frozenConfig })
       return { queued: Boolean(item), item }
     } catch {
       return { queued: false }
@@ -211,6 +212,9 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   })
 
   ipcMain.handle('chat:queue:steer', (_e, { sessionId, id } = {}) => {
+    if (!activeToolLoops.has(sessionId)) {
+      return { ok: false, steered: false, items: getQueueSnapshot(sessionId) }
+    }
     const list = pendingInjections.get(sessionId)
     if (!Array.isArray(list)) return { ok: false, steered: false, items: [] }
     const idx = list.findIndex((item) => item.id === Number(id))
@@ -218,7 +222,9 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
     const [entry] = list.splice(idx, 1)
     if (list.length === 0) pendingInjections.delete(sessionId)
     const text = Array.isArray(entry.attachments) && entry.attachments.length > 0
-      ? `${entry.content}\n[Attachments: ${entry.attachments.map((a) => a?.name).filter(Boolean).join(', ')}]`
+      ? (entry.content
+          ? `${entry.content}\n[Attachments: ${entry.attachments.map((a) => a?.name).filter(Boolean).join(', ')}]`
+          : `[Attachments: ${entry.attachments.map((a) => a?.name).filter(Boolean).join(', ')}]`)
       : entry.content
     if (text) steering.steer(sessionId, text, 'high')
     emitQueueUpdated(sessionId)
@@ -875,4 +881,4 @@ The user is asking a quick side question about the ongoing conversation.
 // estimateTextTokens is imported from compaction.js in chat-send.handler.js
 // now that the bulk of the logic lives there.
 
-module.exports = { registerChatHandlers, clearAllowRules, registerSessionMessages, cleanupSessionControllers }
+module.exports = { registerChatHandlers, clearAllowRules, registerSessionMessages, cleanupSessionControllers, activeToolLoops }

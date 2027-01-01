@@ -776,20 +776,31 @@ Reply in this format:
         }
       } catch {}
     }
-    const _pendingInj = [..._steeringInj, ..._externalInj]
-      .map((entry) => {
-        if (typeof entry === 'string') return entry
-        if (!entry || typeof entry.content !== 'string') return ''
+    const _seenInj = new Set()
+    const _pendingInj = []
+    for (const entry of [..._steeringInj, ..._externalInj]) {
+      let text = ''
+      if (typeof entry === 'string') {
+        text = entry
+      } else if (entry && typeof entry.content === 'string') {
         const attNames = Array.isArray(entry.attachments)
           ? entry.attachments.map((a) => a && a.name).filter(Boolean)
           : []
-        return attNames.length > 0
-          ? `${entry.content}\n[Attachments: ${attNames.join(', ')}]`
+        text = attNames.length > 0
+          ? (entry.content ? `${entry.content}\n[Attachments: ${attNames.join(', ')}]` : `[Attachments: ${attNames.join(', ')}]`)
           : entry.content
-      })
-      .filter(Boolean)
+      }
+      if (!text || _seenInj.has(text)) continue
+      _seenInj.add(text)
+      _pendingInj.push(text)
+    }
     if (_pendingInj.length) {
-      for (const text of _pendingInj) convo.push({ role: 'user', content: text })
+      for (const text of _pendingInj) {
+        convo.push({ role: 'user', content: text })
+        if (!subagentId && sessionId && db && typeof db.addMessage === 'function') {
+          try { db.addMessage({ session_id: sessionId, role: 'user', content: text }) } catch {}
+        }
+      }
       convo.push({ role: 'system', content: '[用户打断:优先回应这条新消息,再决定是否继续原任务]' })
       try { onStatus?.({ text: '📥 已插入你的新消息', kind: 'injection' }) } catch {}
     }

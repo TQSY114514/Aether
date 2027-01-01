@@ -67,7 +67,7 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
   const flushNextQueued = useStore((s) => s.flushNextQueued)
   const currentSessionId = useStore((s) => s.currentSessionId)
   const isAnyStreaming = useStore((s) => Object.keys(s.streamingBySession).length > 0)
-  const isCurrentStreaming = useStore((s) => Boolean(s.currentSessionId && s.streamingBySession[s.currentSessionId]))
+  const isCurrentLooping = useStore((s) => Boolean(s.currentSessionId && s.loopingSessions?.has?.(s.currentSessionId)))
   const removeQueued = useStore((s) => s.removeQueued)
   const reorderQueued = useStore((s) => s.reorderQueued)
   const clearQueued = useStore((s) => s.clearQueued)
@@ -75,27 +75,29 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
   const agentMode = useStore((s) => s.agentMode)
   const effortLevel = useStore((s) => s.effortLevel)
   const thinkingEnabled = useStore((s) => s.thinkingEnabled)
-  const currentModelId = useStore((s) => (s.currentSessionId ? s.sessionConfigs[s.currentSessionId]?.modelId ?? null : null))
+  const sessionConfigs = useStore((s) => s.sessionConfigs)
   const allModels = useStore((s) => s.allModels)
 
   const [expanded, setExpanded] = useState(true)
   const [midTurnItems, setMidTurnItems] = useState<PendingQueueEntry[]>([])
 
   useEffect(() => {
+    setMidTurnItems([])
     const api = window.electronAPI?.chat
-    if (!currentSessionId || !api?.queueList) {
-      setMidTurnItems([])
-      return
-    }
+    if (!currentSessionId || !api?.queueList) return
     let alive = true
-    api.queueList(currentSessionId)
-      .then((res) => { if (alive && Array.isArray(res?.items)) setMidTurnItems(res.items) })
-      .catch(() => {})
+    let receivedPush = false
     const off = api.onQueueUpdated?.((payload) => {
-      if (payload?.sessionId === currentSessionId && Array.isArray(payload.items)) {
+      if (alive && payload?.sessionId === currentSessionId && Array.isArray(payload.items)) {
+        receivedPush = true
         setMidTurnItems(payload.items)
       }
     })
+    api.queueList(currentSessionId)
+      .then((res) => {
+        if (alive && !receivedPush && Array.isArray(res?.items)) setMidTurnItems(res.items)
+      })
+      .catch(() => {})
     return () => {
       alive = false
       off?.()
@@ -109,7 +111,13 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
   for (const m of allModels || []) {
     modelNameById.set(m.id, m.model_name)
   }
-  const currentCfg = { modelId: currentModelId, agentMode, effortLevel, thinkingEnabled }
+  const getCfgForSession = (sid: number | null | undefined) => ({
+    modelId: sid ? sessionConfigs?.[sid]?.modelId ?? null : null,
+    agentMode,
+    effortLevel,
+    thinkingEnabled,
+  })
+  const currentCfg = getCfgForSession(currentSessionId)
 
   const handleResume = () => {
     setQueuePaused(false)
@@ -119,7 +127,9 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
   }
 
   const handleSteerQueued = (item: QueuedMessageItem) => {
-    if (!currentSessionId || !item.content.trim()) return
+    const hasExtras = ((item.attachments?.length || 0) + (item.snippets?.length || 0)) > 0
+    if (!currentSessionId || !isCurrentLooping || hasExtras || !item.content.trim()) return
+    if (item.sessionId != null && item.sessionId !== currentSessionId) return
     injectMessage(item.content)
     removeQueued(item.id)
   }
@@ -255,16 +265,18 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
                       )}
                     </div>
                     <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => currentSessionId && void window.electronAPI.chat.queueSteer?.({ sessionId: currentSessionId, id: entry.id })}
-                        className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-[4px] border text-[var(--accent)] hover:bg-[var(--border)] active:scale-[0.97] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
-                        style={{ borderColor: 'var(--accent)' }}
-                        title={tr('queue.steer_tooltip', 'Inject immediately into the active turn')}
-                      >
-                        <CornerDownRight size={10} />
-                        <span>{tr('queue.steer', 'Steer')}</span>
-                      </button>
+                      {isCurrentLooping && (
+                        <button
+                          type="button"
+                          onClick={() => currentSessionId && void window.electronAPI.chat.queueSteer?.({ sessionId: currentSessionId, id: entry.id })}
+                          className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-[4px] border text-[var(--accent)] hover:bg-[var(--border)] active:scale-[0.97] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+                          style={{ borderColor: 'var(--accent)' }}
+                          title={tr('queue.steer_tooltip', 'Inject immediately into the active turn')}
+                        >
+                          <CornerDownRight size={10} />
+                          <span>{tr('queue.steer', 'Steer')}</span>
+                        </button>
+                      )}
                       {idx > 0 && (
                         <button
                           type="button"
@@ -295,7 +307,10 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
           {queuedMessages.map((item, idx) => {
             const isFirst = idx === 0
             const isLast = idx === queuedMessages.length - 1
-            const diffText = describeConfigDiff(item.frozenConfig, currentCfg, modelNameById)
+            const hasExtras = ((item.attachments?.length || 0) + (item.snippets?.length || 0)) > 0
+            const sameSession = item.sessionId == null || item.sessionId === currentSessionId
+            const canSteer = isCurrentLooping && sameSession && !hasExtras && Boolean(item.content.trim())
+            const diffText = describeConfigDiff(item.frozenConfig, getCfgForSession(item.sessionId ?? currentSessionId), modelNameById)
 
             return (
               <div
@@ -332,7 +347,7 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
                   <span className="truncate text-[var(--text-primary)] font-mono text-[11px]">
                     {item.content || tr('queue.attachments_only', 'Attachment message')}
                   </span>
-                  {((item.attachments?.length || 0) + (item.snippets?.length || 0)) > 0 && (
+                  {hasExtras && (
                     <span
                       className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-[4px] border text-[10px] font-mono tabular-nums shrink-0"
                       style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--bg-secondary)' }}
@@ -354,11 +369,11 @@ export default function QueueDock({ onEditInComposer }: QueueDockProps) {
 
                 {/* Actions */}
                 <div className="flex items-center gap-0.5 shrink-0">
-                  {isCurrentStreaming && item.content.trim() && (
+                  {canSteer && (
                     <button
                       type="button"
                       onClick={() => handleSteerQueued(item)}
-                      className="flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-[4px] border text-[var(--accent)] hover:bg-[var(--border)] active:scale-[0.97] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer mr-0.5"
+                      className="flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-[4px] border text-[var(--accent)] hover:bg-[var(--border)] active:scale-[0.97] transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer mr-0.5"
                       style={{ borderColor: 'var(--accent)' }}
                       title={tr('queue.steer_tooltip', 'Inject immediately into the active turn')}
                     >

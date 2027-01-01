@@ -190,17 +190,18 @@ ipcMain.handle('chat:complete', handleChatComplete)
     // Backstop guard: if a tool loop is active for this session, buffer the message
     // as an injection instead of starting a new send turn. Prevents race conditions
     // when the renderer's loopingSessions state hasn't caught up with main-process reality.
-    if (activeToolLoops.has(sessionId) && content && !regenerate) {
+    const _hasAtts = Array.isArray(attachments) && attachments.length > 0
+    if (activeToolLoops.has(sessionId) && (content || _hasAtts) && !regenerate) {
       if (typeof enqueuePendingInjection === 'function') {
         enqueuePendingInjection(sessionId, {
-          content,
+          content: content || '',
           attachments,
           frozenConfig: { modelId, agentMode, effortLevel, thinkingEnabled },
         })
       } else {
         if (!pendingInjections.has(sessionId)) pendingInjections.set(sessionId, [])
-        pendingInjections.get(sessionId).push({ id: Date.now(), content, attachments: [], createdAt: Date.now(), frozenConfig: { modelId, agentMode, effortLevel, thinkingEnabled } })
-        try { getWebContents()?.send('chat:injection-queued', { sessionId, content }) } catch {}
+        pendingInjections.get(sessionId).push({ id: Date.now(), content: content || '', attachments: [], createdAt: Date.now(), frozenConfig: { modelId, agentMode, effortLevel, thinkingEnabled } })
+        try { getWebContents()?.send('chat:injection-queued', { sessionId, content: content || '' }) } catch {}
       }
       return { messageId: 0, queued: true }
     }
