@@ -51,15 +51,15 @@ function computeSimplicityPenalty(candidate = {}) {
  * 5. `latencyMs` (lower wins)
  */
 function rankEvolutionCandidates(candidates = []) {
-  const list = Array.isArray(candidates) ? candidates.slice() : []
+  const list = Array.isArray(candidates) ? candidates.filter((c) => c && typeof c === 'object') : []
   return list
     .map((c) => ({
       ...c,
-      verifyPassed: Boolean(c && c.verifyPassed),
-      blindReviewBlocked: Boolean(c && c.blindReviewBlocked),
+      verifyPassed: c.verifyPassed === true,
+      blindReviewBlocked: c.blindReviewBlocked === true,
       simplicityPenalty: computeSimplicityPenalty(c),
-      costUsd: Math.max(0, _sanitizeNumber(c && c.costUsd, 0)),
-      latencyMs: Math.max(0, _sanitizeNumber(c && c.latencyMs, 0)),
+      costUsd: Math.max(0, _sanitizeNumber(c.costUsd, 0)),
+      latencyMs: Math.max(0, _sanitizeNumber(c.latencyMs, 0)),
     }))
     .sort((a, b) => {
       if (a.verifyPassed !== b.verifyPassed) return a.verifyPassed ? -1 : 1

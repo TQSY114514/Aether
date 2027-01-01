@@ -174,6 +174,9 @@ disk. It is a chat client, an agent workbench, and an extensibility platform
 - Before reviewing any change (自审或评审别人的改动) → read `docs/review-checklist.md`. The checklist lists the complexity
   in this repo that is deliberate, so a generic reviewer does not propose
   deleting it.
+- Before changing subagents / nesting / supervision → read `docs/subagents.md`.
+- Before changing compaction / spills / FindingsLedger → read `docs/context-management.md`.
+- Full doc index → `docs/README.md`; release & tagging gate → `docs/releasing.md`.
 
 ## Verification
 

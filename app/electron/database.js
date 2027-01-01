@@ -514,6 +514,7 @@ function initDatabase() {
   addCol("session", "parent_session_id", "INTEGER");
   addCol("session", "session_kind", "TEXT NOT NULL DEFAULT 'chat'");
   addCol("agent_task", "parent_session_id", "INTEGER");
+  addCol("agent_task", "owner_id", "TEXT");
   if (!hasStartupBackfill) {
     try { db.prepare("UPDATE agent_task SET parent_session_id = session_id WHERE parent_session_id IS NULL AND session_id IS NOT NULL").run() } catch {}
     // Migrate pre-2.0 internal child sessions out of the normal chat list.
@@ -549,6 +550,7 @@ function initDatabase() {
       !/'(queued|plan|paused)'/.test(agentTaskSql.sql)
     ) {
       const hasJournal = /tool_journal/.test(agentTaskSql.sql);
+      const hasOwnerId = /owner_id/.test(agentTaskSql.sql);
       db.exec(`
         CREATE TABLE agent_task_new (
           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -564,15 +566,17 @@ function initDatabase() {
           error TEXT,
           result TEXT,
           tool_journal TEXT,
+          owner_id TEXT,
           created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
           updated_at DATETIME
         );
-        INSERT INTO agent_task_new (id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, tool_journal, created_at, updated_at)
-          SELECT id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, ${hasJournal ? 'tool_journal' : 'NULL'}, created_at, updated_at FROM agent_task;
+        INSERT INTO agent_task_new (id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, tool_journal, owner_id, created_at, updated_at)
+          SELECT id, session_id, title, content, model_id, agent_mode, status, priority, attempts, max_retry, error, result, ${hasJournal ? 'tool_journal' : 'NULL'}, ${hasOwnerId ? 'owner_id' : 'NULL'}, created_at, updated_at FROM agent_task;
         DROP TABLE agent_task;
         ALTER TABLE agent_task_new RENAME TO agent_task;
       `);
       addCol("agent_task", "tool_journal", "TEXT");
+      addCol("agent_task", "owner_id", "TEXT");
     }
   } catch {}
 

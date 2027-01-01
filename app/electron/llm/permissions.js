@@ -413,6 +413,68 @@ function _sessionRuleSpec(toolName, input) {
   return `${toolName}(${_escapeRuleContent(subject)})`
 }
 
+/**
+ * Dry-run a shell command against an ordered list of rules without executing it.
+ * Rules may be `{ action: 'allow'|'ask'|'deny'|'block', pattern: string|RegExp, hint?: string, reason?: string }`.
+ * Returns `{ decision: 'allow'|'ask'|'block', matchedRule, reason, hint }`.
+ */
+function dryRunEvaluateCommand(command, rules = [], ctx = {}) {
+  const cmd = String(command || '').trim()
+  if (!cmd) {
+    return { decision: 'block', matchedRule: null, reason: 'command is empty', hint: 'Provide a non-empty command string to evaluate.' }
+  }
+  const mode = String(ctx?.agentMode || 'act').toLowerCase()
+  const list = Array.isArray(rules) ? rules : []
+  for (const rule of list) {
+    if (!rule || !rule.pattern) continue
+    const action = String(rule.action || 'ask').toLowerCase()
+    const decision = action === 'deny' || action === 'block' ? 'block' : (action === 'allow' ? 'allow' : 'ask')
+    let matched = false
+    try {
+      if (rule.pattern instanceof RegExp) {
+        rule.pattern.lastIndex = 0
+        matched = rule.pattern.test(cmd)
+      } else {
+        const pat = String(rule.pattern)
+        const glob = pat
+          .replace(/[.+^${}()|[\]\\]/g, '\\$&')
+          .replace(/\*/g, '.*')
+          .replace(/\?/g, '.')
+        const exactGlobMatch = new RegExp(`^${glob}$`, 'i').test(cmd)
+        // Conservative: allow rules require full command match so "npm test" never allows "npm test && rm -rf /".
+        matched = decision === 'allow'
+          ? exactGlobMatch
+          : (exactGlobMatch || cmd.toLowerCase().includes(pat.toLowerCase()))
+      }
+    } catch {
+      continue
+    }
+    if (matched) {
+      if (decision === 'allow' && mode === 'plan') {
+        return {
+          decision: 'block',
+          matchedRule: String(rule.pattern),
+          reason: 'commands are blocked in plan mode',
+          hint: 'Switch to Act mode or request approval first.',
+        }
+      }
+      return {
+        decision,
+        matchedRule: String(rule.pattern),
+        reason: rule.reason || `matched ${decision} rule: ${rule.pattern}`,
+        hint: rule.hint || (decision === 'block' ? 'Choose a safer alternative or adjust your permission rules.' : null),
+      }
+    }
+  }
+  if (mode === 'plan') {
+    return { decision: 'block', matchedRule: null, reason: 'commands are blocked in plan mode', hint: 'Switch to Act mode or request approval first.' }
+  }
+  if (mode === 'yolo') {
+    return { decision: 'allow', matchedRule: null, reason: 'yolo mode auto-allows non-blocked commands', hint: null }
+  }
+  return { decision: 'ask', matchedRule: null, reason: `no explicit rule matched in ${mode} mode`, hint: null }
+}
+
 // ── Exports ───────────────────────────────────────────────────────────────
 
 module.exports = {
@@ -425,4 +487,5 @@ module.exports = {
   PermissionPrompter,
   PermissionPromptDecision,
   PermissionPolicy,
+  dryRunEvaluateCommand,
 }

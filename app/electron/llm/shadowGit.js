@@ -323,7 +323,7 @@ function _sanitizeRefSegment(raw) {
  */
 function archiveCandidateRef(sessionId, workspaceRoot, runId, candidateId, commitHash) {
   const hash = typeof commitHash === 'string' ? commitHash.trim() : ''
-  if (!isAvailable() || !/^[0-9a-f]{7,40}$/i.test(hash)) {
+  if (!isAvailable() || !/^[0-9a-f]{7,64}$/i.test(hash)) {
     return { ok: false, ref: null, error: 'invalid_args_or_git_unavailable' }
   }
   const initRes = ensureShadowRepo(sessionId, workspaceRoot)

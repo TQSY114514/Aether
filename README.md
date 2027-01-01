@@ -264,5 +264,5 @@ Aether stands on the shoulders of these open-source projects, developer tools, a
 ## Contributing & License
 
 - **Bug Reports & Feature Requests**: Submit via [GitHub Issues](https://github.com/TQSY114514/Aether/issues/new).
-- **Development Guidelines**: Review [CONTRIBUTING.md](./CONTRIBUTING.md), [AGENTS.md](./AGENTS.md), and [docs/roadmap.md](./docs/roadmap.md) before submitting pull requests.
+- **Development Guidelines**: Review [CONTRIBUTING.md](./CONTRIBUTING.md), [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md), [AGENTS.md](./AGENTS.md), [docs/README.md](./docs/README.md), and [docs/roadmap.md](./docs/roadmap.md) before submitting pull requests.
 - **License**: [MIT](./LICENSE) (see [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) for third-party attributions) © 2025-2026 Aether

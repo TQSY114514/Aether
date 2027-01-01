@@ -264,5 +264,5 @@ Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以�
 ## 参与贡献与许可
 
 - **问题反馈与功能建议**：请提交至 [GitHub Issues](https://github.com/TQSY114514/Aether/issues/new)。
-- **开发规范**：提交代码前请查阅 [CONTRIBUTING.md](./CONTRIBUTING.md)、[AGENTS.md](./AGENTS.md) 与 [docs/roadmap.md](./docs/roadmap.md)。
+- **开发规范**：提交代码前请查阅 [CONTRIBUTING.md](./CONTRIBUTING.md)、[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)、[AGENTS.md](./AGENTS.md)、[docs/README.md](./docs/README.md) 与 [docs/roadmap.md](./docs/roadmap.md)。
 - **开源协议**：[MIT](./LICENSE)（第三方开源组件声明见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)） © 2025-2026 Aether
