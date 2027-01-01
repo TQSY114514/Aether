@@ -169,6 +169,9 @@ function buildHookPayload(type, ctx) {
   if (ctx.taskId !== undefined) payload.task_id = ctx.taskId
   if (ctx.output !== undefined) payload.output = ctx.output
   if (ctx.iterations !== undefined) payload.iterations = ctx.iterations
+  if (ctx.permissionMode !== undefined || ctx.agentMode !== undefined) {
+    payload.permission_mode = String(ctx.permissionMode ?? ctx.agentMode)
+  }
 
   return payload
 }

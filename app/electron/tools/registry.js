@@ -1885,7 +1885,7 @@ const TOOLS = [
       const reports = supervisor.peekSubagentStream({
         subagentIds: args?.subagentIds || [],
         fromSeq: args?.fromSeq || 0,
-        tailCount: args?.tailCount != null ? Number(args.tailCount) : 40,
+        tailCount: args?.tailCount != null ? Number(args.tailCount) : 12,
         callerSessionId,
       })
 
