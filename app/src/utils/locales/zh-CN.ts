@@ -1658,6 +1658,7 @@ const strings: Record<string, string> = {
   "settings.flags.desc.git.prePushGuard": "推送前密钥门禁：扫描即将推送的内容中的凭证与敏感文件，命中则阻止推送",
   "settings.flags.desc.agent.runtimeGuardrails": "运行期硬护栏：子代理垂直汇报、紧凑读取（默认末 12 条）、硬费用上限、模型白名单、原子任务认领与防早停看门狗",
   "settings.flags.desc.agent.oracleAndBlindReview": "跨模型家族 Oracle 第二意见与无笔记盲审复核，支持误报持久抑制",
+  "settings.flags.desc.arena.evolutionLoop": "演化循环：自动推导验证命令、影子仓库并行试错、盲审与简洁度双裁判排序并归档引用",
   "settings.flags.collapse": "收起明细",
   "settings.flags.expand": "展开逐项开关",
   "settings.providers.defaults_tab": "默认配置、人设与推理",

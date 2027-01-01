@@ -1751,6 +1751,7 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "settings.flags.desc.git.prePushGuard": "Pre-push secret gate: scans what is about to be pushed for credentials and sensitive files, and blocks the push if any are found",
   "settings.flags.desc.agent.runtimeGuardrails": "Runtime hard guardrails: vertical subagent reporting, compact reads (12 tail), hard spend cap, allowed models, atomic claims, and premature-stop watchdog",
   "settings.flags.desc.agent.oracleAndBlindReview": "Cross-family Oracle second opinion and blind independent diff verification with persistent irrelevant suppression",
+  "settings.flags.desc.arena.evolutionLoop": "Evolution Loop: infer verify commands, run parallel shadow candidates with dual-judge blind review + simplicity ranking, and archive refs",
   "settings.flags.collapse": "Collapse",
   "settings.flags.expand": "Show all flags",
   "settings.providers.defaults_tab": "Defaults, Personas & Reasoning",
