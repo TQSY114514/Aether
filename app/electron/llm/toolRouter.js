@@ -32,7 +32,7 @@ const CATEGORY_TOOLS = {
   agent: [
     'delegate_task', 'run_agent', 'task',
     'run_workflow', 'run_arena', 'run_script',
-    'debug_loop', 'test_first', 'review_code',
+    'debug_loop', 'review_code',
   ],
   memory: ['memory_save', 'memory_list', 'memory_search'],
   git: ['git_status', 'git_diff', 'git_log', 'git_commit', 'git_push', 'git_create_branch'],

@@ -32,7 +32,7 @@ const TOOL_AXIS = {
   sandbox_init: AXES.FILESYSTEM, sandbox_apply: AXES.FILESYSTEM, generate_repo_map: AXES.FILESYSTEM,
   inspect_app_bundle: AXES.FILESYSTEM, extract_asar: AXES.FILESYSTEM, audit_agent_bundle: AXES.FILESYSTEM,
   // shell: 命令执行
-  run_command: AXES.SHELL, debug_loop: AXES.SHELL, test_first: AXES.SHELL,
+  run_command: AXES.SHELL, debug_loop: AXES.SHELL,
   python_exec: AXES.SHELL, wasm_plugin_run: AXES.SHELL,
   // network: 网络访问
   web_search: AXES.NETWORK, web_fetch: AXES.NETWORK, web_visualize: AXES.NETWORK, agent_browser: AXES.NETWORK, gateway: AXES.NETWORK, gateway_sidecar: AXES.NETWORK,

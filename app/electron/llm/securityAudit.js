@@ -34,13 +34,9 @@ function resolveAuditCapabilities({ mode = 'guidance', db = null, dockerAvailabl
   if (typeof dockerAvailable === 'boolean') {
     hasDocker = dockerAvailable
   } else {
-    try {
-      const { dockerBackend } = require('../exec/dockerBackend')
-      const flagOn = featureFlags ? (featureFlags.isEnabled(db, 'exec.docker') || featureFlags.isEnabled(db, 'exec.docker.defaultForAuto')) : false
-      hasDocker = Boolean(flagOn && dockerBackend && typeof dockerBackend.isAvailable === 'function' && dockerBackend.isAvailable())
-    } catch {
-      hasDocker = false
-    }
+    // Async probing via dockerBackend.isDockerAvailable() happens in runSecurityAudit;
+    // synchronous callers fail closed unless dockerAvailable is explicitly passed.
+    hasDocker = false
   }
   let hasWinJob = false
   if (typeof winSandboxAvailable === 'boolean') {
@@ -343,7 +339,23 @@ async function runSecurityAudit({
     throw new Error('runSecurityAudit: finder_id and verifier_id must be distinct isolated identities')
   }
 
-  const capProfile = resolveAuditCapabilities({ mode, db, dockerAvailable, winSandboxAvailable })
+  let resolvedDockerAvailable = dockerAvailable
+  if (typeof resolvedDockerAvailable !== 'boolean') {
+    try {
+      const featureFlags = require('../featureFlags')
+      const flagOn = featureFlags.isEnabled(db, 'exec.docker') || featureFlags.isEnabled(db, 'exec.docker.defaultForAuto')
+      if (flagOn) {
+        const { isDockerAvailable } = require('../exec/dockerBackend')
+        resolvedDockerAvailable = typeof isDockerAvailable === 'function' ? Boolean(await isDockerAvailable()) : false
+      } else {
+        resolvedDockerAvailable = false
+      }
+    } catch {
+      resolvedDockerAvailable = false
+    }
+  }
+
+  const capProfile = resolveAuditCapabilities({ mode, db, dockerAvailable: resolvedDockerAvailable, winSandboxAvailable })
   const ledger = buildCoverageLedger(workspaceDir, {
     mode: capProfile.mode,
     capabilities: capProfile.capabilities,

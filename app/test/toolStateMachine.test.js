@@ -2,11 +2,8 @@
 // Tests for StepScheduler, state transitions, and ToolStateMachine.
 
 import { describe, it, expect, vi } from 'vitest'
-import {
-  StepScheduler,
-  LoopPhase,
-  ToolStateMachine,
-} from '../electron/llm/toolLoop/index'
+import { StepScheduler, LoopPhase } from '../electron/llm/toolLoop/scheduler'
+import { ToolStateMachine } from '../electron/llm/toolLoop/stateMachine'
 
 describe('StepScheduler', () => {
   it('initializes to ACT phase for normal agent execution', () => {
