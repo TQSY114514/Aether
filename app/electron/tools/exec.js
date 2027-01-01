@@ -71,8 +71,11 @@ function _attachProcessHandlers(child, { timeout, maxBuffer, signal }, resolve) 
     if (signal) signal.removeEventListener('abort', onAbort)
   }
 
+  let timer = null
   const onAbort = () => {
+    if (settled) return
     aborted = true
+    if (timer) { clearTimeout(timer); timer = null }
     killTree(child.pid)
   }
   if (signal) {
@@ -97,7 +100,8 @@ function _attachProcessHandlers(child, { timeout, maxBuffer, signal }, resolve) 
   child.stdout.on('data', (d) => handleChunk(stdoutParts, false, d))
   child.stderr.on('data', (d) => handleChunk(stderrParts, true, d))
 
-  const timer = setTimeout(() => {
+  timer = setTimeout(() => {
+    if (settled || aborted) return
     timedOut = true
     killTree(child.pid)
   }, timeout)
@@ -105,7 +109,7 @@ function _attachProcessHandlers(child, { timeout, maxBuffer, signal }, resolve) 
   child.on('close', (code) => {
     if (settled) return
     settled = true
-    clearTimeout(timer)
+    if (timer) { clearTimeout(timer); timer = null }
     cleanupSignal()
     resolve({
       stdout: Buffer.concat(stdoutParts).toString('utf-8'),
@@ -119,10 +123,22 @@ function _attachProcessHandlers(child, { timeout, maxBuffer, signal }, resolve) 
   child.on('error', (err) => {
     if (settled) return
     settled = true
-    clearTimeout(timer)
+    if (timer) { clearTimeout(timer); timer = null }
     cleanupSignal()
     resolve({ stdout: '', stderr: err.message, exitCode: null, timedOut: false, aborted })
   })
+}
+
+/**
+ * Quote a single argument for Windows cmd.exe /c while preserving argument boundaries.
+ */
+function quoteCmdArg(arg) {
+  const s = String(arg ?? '').replace(/[\r\n\0]/g, '')
+  if (!s) return '""'
+  if (/[\s"&|<>^()%!]/.test(s)) {
+    return `"${s.replace(/"/g, '""')}"`
+  }
+  return s
 }
 
 /**
@@ -288,4 +304,4 @@ function runCommandSync(command, args, opts = {}) {
   }
 }
 
-module.exports = { runCommand, runShellCommand, runCommandSync, isShellBinary, killTree }
+module.exports = { runCommand, runShellCommand, runCommandSync, isShellBinary, quoteCmdArg, killTree }

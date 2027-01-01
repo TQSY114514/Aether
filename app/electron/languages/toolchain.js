@@ -147,8 +147,9 @@ function detectPackageManagerForPack(rootDir, pack) {
 
 function findCsharpTarget(rootDir) {
   try {
+    const safeNameRe = /^[A-Za-z0-9_.\- ]+\.(?:sln|csproj)$/i
     const entries = fs.readdirSync(rootDir, { withFileTypes: true })
-      .filter((e) => e.isFile())
+      .filter((e) => e.isFile() && safeNameRe.test(e.name))
       .map((e) => e.name)
     const slns = entries.filter((n) => n.toLowerCase().endsWith('.sln'))
     const csprojs = entries.filter((n) => n.toLowerCase().endsWith('.csproj'))

@@ -18,7 +18,7 @@
 
 const path = require('path')
 const { getWorkspaceRoot, checkCommand, isWorkspaceTrusted } = require('../tools/sandbox')
-const { runCommand, runShellCommand, isShellBinary } = require('../tools/exec')
+const { runCommand, runShellCommand, isShellBinary, quoteCmdArg } = require('../tools/exec')
 const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
 const { resolveToolchain } = require('../languages/toolchain')
 const { parseDiagnostics } = require('../languages/outputParsers')
@@ -110,9 +110,15 @@ async function runOne(cmd, cwd, timeoutMs) {
     result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else if (isWin) {
     const inv = resolveWindowsInvocation(prog, args)
-    result = isShellBinary(inv.file)
-      ? await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
-      : await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    if (isShellBinary(inv.file)) {
+      const rawArgs = (inv.args || []).slice(inv.args?.[0]?.toLowerCase() === '/c' || inv.args?.[0] === '-c' ? 1 : 0)
+      const cmdLine = rawArgs.length > 0 ? rawArgs.map(quoteCmdArg).join(' ') : cmd
+      result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else {
+      result = await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    }
+  } else if (isShellBinary(prog)) {
+    result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else {
     result = await runCommand(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }
