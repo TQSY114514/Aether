@@ -1654,6 +1654,7 @@
   "settings.flags.desc.composer.nextPromptPrediction": "Predict next user prompt in composer when idle",
   "settings.flags.desc.arena.objectiveArena": "Objective Sandbox Arena: run candidate models against a verifiable task and rank by pass/fail + ELO",
   "settings.flags.desc.git.prePushGuard": "Pre-push secret gate: scans what is about to be pushed for credentials and sensitive files, and blocks the push if any are found",
+  "settings.flags.desc.ux.sessionInsights": "Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions",
   "settings.flags.collapse": "Collapse",
   "settings.flags.expand": "Show all flags",
   "settings.providers.defaults_tab": "Defaults, Personas & Reasoning",

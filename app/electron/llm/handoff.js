@@ -613,9 +613,25 @@ function commitHandoff({ db, parentSessionId, prompt, title = null, modelId = nu
   return runTx()
 }
 
+/**
+ * Build a compact, bounded digest of another session suitable for `@session`
+ * mentions (never injects full raw transcripts).
+ */
+function buildCompactSessionDigest(db, sessionId, opts = {}) {
+  const maxChars = Math.max(200, Math.min(Number(opts.maxChars) || 1200, 4000))
+  const draftRes = generateHandoffDraft({ db, sessionId, goal: opts.goal || '' })
+  const raw = typeof draftRes === 'string' ? draftRes : (draftRes?.draft || draftRes?.prompt || '')
+  const trimmed = String(raw || '').trim()
+  if (!trimmed) return ''
+  const header = `[Referenced Session #${sessionId} Digest]`
+  const body = trimmed.length > maxChars ? `${trimmed.slice(0, maxChars)}\n...(truncated)` : trimmed
+  return `${header}\n${body}`
+}
+
 module.exports = {
   generateHandoffDraft,
   commitHandoff,
   deriveHandoffTitle,
   buildFallbackDraft,
+  buildCompactSessionDigest,
 }

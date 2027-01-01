@@ -85,6 +85,7 @@ const FLAG_DEFS = [
   // Branch policy is GitHub's job and build verification is CI's; neither is
   // done here (see docs/superpowers/specs/2026-09-26-prepush-guard-redesign-design.md).
   { key: 'git.prePushGuard',             default: true,  category: 'agent', description: 'Pre-push secret gate: scans what is about to be pushed for credentials and sensitive files, and blocks the push if any are found' },
+  { key: 'ux.sessionInsights',           default: false, category: 'ux',    description: 'Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions' },
 ]
 
 const DEFS = Object.freeze(FLAG_DEFS.map(d => Object.freeze({ ...d })))
