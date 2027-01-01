@@ -279,7 +279,11 @@ async function runAgent({
           requestPermission,
           onToolCall: (entry) => { emit(entry); if (onToolCall) onToolCall(entry) },
           onAskUser,
-          onStream: (chunk) => { if (chunk?.text && onText) onText({ text: chunk.text, done: chunk.type === 'done' }) },
+          onStream: (chunk) => {
+            if (onText && (chunk?.text || chunk?.type === 'done')) {
+              onText({ text: chunk?.text || '', done: chunk?.type === 'done' })
+            }
+          },
           onStatus, onPlanStep, onTodoUpdate, onSubagentEvent, onThinkingStart, onThinkingDelta, onThinkingEnd,
         },
       })

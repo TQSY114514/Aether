@@ -168,26 +168,26 @@ async function orchestrate(opts = {}) {
     const plan = await planProvider(opts.provider, opts.model, request, opts.signal, { max_tokens: 1024, temperature: 0.1 })
     if (!plan || !plan.tasks || plan.tasks.length === 0) {
       // planning failed — degrade to a single run.
-      const single = await runner([request], { provider: opts.provider, model: opts.model, signal: opts.signal, agentMode: opts.agentMode, callbacks: childCallbacks })
+      const single = await runner([request], { db, provider: opts.provider, model: opts.model, signal: opts.signal, agentMode: opts.agentMode, parentSessionId, callbacks: childCallbacks })
       emitAggregatedSummary()
       return { ok: true, plan: null, results: single, summary: single[0] ? (single[0].output || single[0].error) : '' }
     }
 
     const batches = batchTasks(plan.tasks)
     const results = []
+    const orderedTasks = []
     const shared = { db, provider: opts.provider, model: opts.model, signal: opts.signal, agentMode: opts.agentMode, parentSessionId, callbacks: childCallbacks }
 
     for (const batch of batches) {
-      const prompts = batch.map(id => {
-        const t = plan.tasks.find(x => String(x.id) === String(id))
-        return `Task: ${t.description}${opts.context ? '\n\n' + opts.context.slice(0, 2000) : ''}`
-      })
+      const batchTasksList = batch.map(id => plan.tasks.find(x => String(x.id) === String(id))).filter(Boolean)
+      const prompts = batchTasksList.map(t => `Task: ${t.description}${opts.context ? '\n\n' + opts.context.slice(0, 2000) : ''}`)
       const batchResults = await runner(prompts, shared)
+      orderedTasks.push(...batchTasksList)
       results.push(...batchResults)
     }
 
     emitAggregatedSummary()
-    const summary = summarizeResults(results, plan)
+    const summary = summarizeResults(results, { ...plan, tasks: orderedTasks })
     return { ok: true, plan, results, summary }
   } catch (e) {
     emitAggregatedSummary()

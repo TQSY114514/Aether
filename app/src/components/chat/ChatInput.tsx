@@ -1,4 +1,5 @@
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
+import { createPortal } from 'react-dom'
 import { m } from 'motion/react'
 import { SPRING_SNAPPY } from '@/utils/motion'
 import { useStore } from '@/store'
@@ -698,13 +699,14 @@ export default function ChatInput() {
       onDrop={handleDrop}
     >
       <div className="max-w-3xl mx-auto">
-        {dragOver && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 pointer-events-none">
+        {dragOver && createPortal(
+          <div className="fixed inset-0 flex items-center justify-center bg-black/50 pointer-events-none" style={{ zIndex: 'var(--z-modal, 200)' }}>
             <div className="rounded-lg border-2 border-dashed border-[var(--border)] bg-[var(--bg-secondary)] px-8 py-6 text-center">
               <Paperclip size={32} className="text-[var(--accent)] mx-auto mb-2" />
               <p className="text-sm font-medium text-[var(--text-primary)]">{t('chat.drag_drop_hint')}</p>
             </div>
-          </div>
+          </div>,
+          document.body
         )}
 
         <QueueDock onEditInComposer={handleEditQueuedInComposer} />

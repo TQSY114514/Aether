@@ -236,10 +236,9 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
     stageState.fullPayload = toolPayload
     if (!Array.isArray(tools)) {
       try {
-        const flag = db && typeof db.getSetting === 'function'
-          ? db.getSetting('feature_flag.agent.toolRouter')
-          : null
-        const routerOn = flag == null ? true : flag === '1'
+        const routerOn = db
+          ? require('../featureFlags').isEnabled(db, 'agent.toolRouter')
+          : true
         if (routerOn) {
           const { getFixedCorePayload, buildExtendedToolIndex, routerEnabled } = require('./toolRouter')
           if (routerEnabled(routerOn)) {
@@ -460,16 +459,20 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
   // Dynamic per-turn context (repoMap + experience replay) goes at the END of
   // the leading system block so it never invalidates the static prefix cache.
   try {
-    const lastUserRaw = [...convo].reverse().find(m => m.role === 'user')?.content || ''
-    const lastUserMsg = Array.isArray(lastUserRaw)
-      ? lastUserRaw.map(p => typeof p === 'string' ? p : (p.text || '')).join(' ')
-      : String(lastUserRaw)
-    const repoMapMsg = await buildRepoMapMessage({
-      userMessage: lastUserMsg,
-      maxTokens: isPoorMode ? 512 : 1024,
-    })
-    if (repoMapMsg) {
-      convo.splice(getLeadingSystemEnd(), 0, { ...repoMapMsg, cacheHint: 'dynamic' })
+    const repoMapOn = !db || require('../featureFlags').isEnabled(db, 'repoMap.enabled')
+    if (repoMapOn) {
+      const lastUserRaw = [...convo].reverse().find(m => m.role === 'user')?.content || ''
+      const lastUserMsg = Array.isArray(lastUserRaw)
+        ? lastUserRaw.map(p => typeof p === 'string' ? p : (p.text || '')).join(' ')
+        : String(lastUserRaw)
+      const repoMapMsg = await buildRepoMapMessage({
+        userMessage: lastUserMsg,
+        rootDir: getWorkspaceRoot(sessionId),
+        maxTokens: isPoorMode ? 512 : 1024,
+      })
+      if (repoMapMsg) {
+        convo.splice(getLeadingSystemEnd(), 0, { ...repoMapMsg, cacheHint: 'dynamic' })
+      }
     }
   } catch {}
 
@@ -1982,8 +1985,11 @@ Reply ONLY with JSON:
     let needsVisualCheck = false
     if (!visualVerified && budget.remaining > 1) {
       try {
-        const visualVerifier = require('./visualVerifier')
-        needsVisualCheck = visualVerifier.hasFrontendChanges(auditTrail)
+        const vizEnabled = Boolean(db && require('../featureFlags').isEnabled(db, 'agent.visualVerification'))
+        if (vizEnabled) {
+          const visualVerifier = require('./visualVerifier')
+          needsVisualCheck = visualVerifier.hasFrontendChanges(auditTrail)
+        }
       } catch {}
     }
     if (needsVisualCheck) {

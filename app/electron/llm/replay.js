@@ -90,25 +90,24 @@ function recordPattern({ db, signature, tools = [], params = {}, sessionId = nul
     recordedAt: new Date().toISOString(),
   })
 
+  const localNowStr = (() => {
+    const d = new Date()
+    const pad = (n) => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+  })()
+
   try {
     // Row already exists → bump count, refresh last_seen.
     const existing = db.allRows
-      ? (db.allRows('SELECT signature FROM skill_patterns WHERE signature = ? LIMIT 1', [sig])[0] || null)
-      : (db.prepare('SELECT signature FROM skill_patterns WHERE signature = ? LIMIT 1').get(sig) || null)
+      ? (db.allRows('SELECT signature, count FROM skill_patterns WHERE signature = ? LIMIT 1', [sig])[0] || null)
+      : (db.prepare('SELECT signature, count FROM skill_patterns WHERE signature = ? LIMIT 1').get(sig) || null)
     if (existing) {
-      if (db.run) {
-        db.run('UPDATE skill_patterns SET count = count + 1, tools = ?, params_json = ?, last_seen = CURRENT_TIMESTAMP WHERE signature = ?', [toolsJson, paramsJson, sig])
-      } else {
-        db.prepare('UPDATE skill_patterns SET count = count + 1, tools = ?, params_json = ?, last_seen = CURRENT_TIMESTAMP WHERE signature = ?').run(toolsJson, paramsJson, sig)
-      }
+      db.run('UPDATE skill_patterns SET count = count + 1, tools = ?, params_json = ?, last_seen = ? WHERE signature = ?', [toolsJson, paramsJson, localNowStr, sig])
     } else {
-      if (db.run) {
-        db.run('INSERT INTO skill_patterns (signature, tools, params_json, count) VALUES (?, ?, ?, 1)', [sig, toolsJson, paramsJson])
-      } else {
-        db.prepare('INSERT INTO skill_patterns (signature, tools, params_json, count) VALUES (?, ?, ?, 1)').run(sig, toolsJson, paramsJson)
-      }
+      db.run('INSERT INTO skill_patterns (signature, tools, params_json, count, last_seen) VALUES (?, ?, ?, 1, ?)', [sig, toolsJson, paramsJson, localNowStr])
     }
-    const row = { signature: sig, tools: toolsJson, params_json: paramsJson, count: existing ? existing.count + 1 : 1 }
+    const prevCount = Number(existing && existing.count) || 0
+    const row = { signature: sig, tools: toolsJson, params_json: paramsJson, count: existing ? prevCount + 1 : 1 }
     log.debug('replay: recorded pattern', sig)
     return row
   } catch (e) {

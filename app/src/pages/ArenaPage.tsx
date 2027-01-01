@@ -61,6 +61,7 @@ export default function ArenaPage() {
   const [votedWinner, setVotedWinner] = useState<'a' | 'b' | 'tie' | 'bad' | null>(null)
   const [copiedSlot, setCopiedSlot] = useState<'a' | 'b' | null>(null)
   const activeRunIdRef = useRef<number | null>(null)
+  const unsubModelDoneRef = useRef<(() => void) | null>(null)
 
   // Benchmarks list
   const [templates, setTemplates] = useState<BenchmarkTemplate[]>([])
@@ -70,6 +71,8 @@ export default function ArenaPage() {
     loadAllModels()
     loadScores()
     return () => {
+      unsubModelDoneRef.current?.()
+      unsubModelDoneRef.current = null
       if (activeRunIdRef.current != null) {
         window.electronAPI.arena.stop(activeRunIdRef.current).catch(() => {})
         activeRunIdRef.current = null
@@ -125,6 +128,7 @@ export default function ArenaPage() {
 
     const startA = Date.now()
     const startB = Date.now()
+    unsubModelDoneRef.current?.()
     const unsubModelDone = window.electronAPI.arena.onModelDone?.((payload) => {
       if (payload?.sessionId !== runId || activeRunIdRef.current !== runId) return
       const r = payload.result
@@ -139,6 +143,7 @@ export default function ArenaPage() {
         return prev
       })
     })
+    unsubModelDoneRef.current = unsubModelDone || null
 
     try {
       const arenaRes = await window.electronAPI.arena.send({
@@ -157,6 +162,7 @@ export default function ArenaPage() {
       useStore.getState().triggerToast(t('arena.exec_failed', msg), 'warning')
     } finally {
       unsubModelDone?.()
+      if (unsubModelDoneRef.current === unsubModelDone) unsubModelDoneRef.current = null
       if (activeRunIdRef.current === runId) activeRunIdRef.current = null
       setRunning(false)
     }

@@ -1614,8 +1614,15 @@ const TOOLS = [
     } catch (e) { return `error: ${e?.message}` }
   }},
   { name: 'review_code', description: 'Review code for bugs, security, performance.', risk: 'safe', parameters: { type: 'object', properties: { files: { type: 'array', items: { type: 'string' } } } }, run: async (args, ctx) => {
-    const { reviewFiles } = require('./reviewer')
-    const ftr = (Array.isArray(args.files) ? args.files : []).slice(0, 5).map(f => { try { return { path: f, content: fs.readFileSync(f, 'utf-8') } } catch { return null } }).filter(Boolean)
+    const { reviewFiles } = require('../llm/reviewer')
+    const ftr = (Array.isArray(args.files) ? args.files : []).slice(0, 5).map(f => {
+      try {
+        guardWorkspaceRead(String(f), ctx, 'file')
+        return { path: f, content: fs.readFileSync(f, 'utf-8') }
+      } catch {
+        return null
+      }
+    }).filter(Boolean)
     return (await reviewFiles({ provider: ctx.provider, model: ctx.model, files: ftr, signal: ctx.signal })).summary
   }},
   { name: 'run_arena', description: 'Multi-agent arena: plan ->cross-review ->judge ->execute. Modes: plan_only, full. Optional: maxRounds>1 enables Evaluator-Optimizer refine loop with judgeThreshold; roles can be [{role, model}] for role-model mapping; executeModel overrides executor model; supervise=true lets an LLM supervisor pick roles dynamically; checkpointKey persists phase state for resume.', risk: 'dangerous', parameters: { type: 'object', properties: { mode: { type: 'string', enum: ['plan_only', 'full'] }, request: { type: 'string' }, roles: { type: 'array', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, model: { type: 'object' } } }] } }, maxRounds: { type: 'number', minimum: 1 }, judgeThreshold: { type: 'number', minimum: 0 }, maxSubagentCalls: { type: 'number', minimum: 1 }, executeModel: { type: 'object' }, supervise: { type: 'boolean' }, checkpointKey: { type: 'string' } }, required: ['request'] }, run: async (args, ctx) => {
@@ -2193,10 +2200,10 @@ const TOOLS = [
 
   // ── Debug tools ─────────────────────────────────────────────────────
   { name: 'debug_loop', description: 'Run test -> analyze -> fix loop until tests pass or max cycles.', risk: 'dangerous', parameters: { type: 'object', properties: { maxCycles: { type: 'number' } } }, run: async (args, ctx) => {
-    const da = require('./debugAgent'); const maxC = Math.min(Number(args.maxCycles) || 5, 10)
-    const r = await da.runDebugLoop({ provider: ctx.provider, model: ctx.model, signal: ctx.signal, sessionId: ctx.sessionId })
+    const da = require('../llm/debugAgent'); const maxC = Math.min(Number(args.maxCycles) || 5, 10)
+    const r = await da.runDebugLoop({ provider: ctx.provider, model: ctx.model, signal: ctx.signal, sessionId: ctx.sessionId, maxCycles: maxC })
     if (r.success) return `[PASS] ${r.summary} (${r.cycles} cycles)`
-    const lines = [r.analysis ? r.analysis.description : `[FAIL] Failed (${r.cycles}/${maxC})`]; return lines.join('\n')
+    const lines = [r.analysis ? r.analysis.description : (r.error ? `[FAIL] ${r.error} (${r.cycles}/${maxC})` : `[FAIL] Failed (${r.cycles}/${maxC})`)]; return lines.join('\n')
   }},
 ]
 
