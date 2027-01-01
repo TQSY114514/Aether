@@ -66,6 +66,10 @@ if (rebuildCli) {
     console.warn('[Aether] electron-rebuild failed; existing build/ better_sqlite3.node may be stale or ABI-mismatched (delete it to use the prebuild)')
     process.exit(0)
   }
+  if (prebuildPath) {
+    console.warn(`[Aether] electron-rebuild failed after clearing build/ - falling back to prebuilt better-sqlite3 (${path.basename(prebuildPath)})`)
+    process.exit(0)
+  }
   console.error('[Aether] electron-rebuild failed and no compatible better-sqlite3 prebuild or local addon was found')
   process.exit(res.status || 1)
 }
