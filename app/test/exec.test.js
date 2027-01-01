@@ -5,7 +5,7 @@
 // runCommand 超时/缓冲溢出时调用 killTree 而非裸 child.kill。
 // ─────────────────────────────────────────────────────────────────────────────
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { runCommand, killTree } from '../electron/tools/exec'
+import { runCommand, runShellCommand, killTree } from '../electron/tools/exec'
 
 describe('killTree', () => {
   it('is exported and callable without throwing on invalid pid', () => {
@@ -44,5 +44,20 @@ describe('runCommand', () => {
     expect(r.exitCode).toBeNull()
     expect(r.stderr).toContain('disallowed')
     expect(r.stdout).toBe('')
+  })
+
+  it('rejects shell binaries so CodeQL does not conflate non-shell callers', async () => {
+    for (const sh of ['cmd.exe', '/bin/sh', 'bash']) {
+      const r = await runCommand(sh, ['-c', 'echo nope'], { timeout: 5000 })
+      expect(r.exitCode).toBeNull()
+      expect(r.stderr).toContain('disallowed')
+      expect(r.stdout).toBe('')
+    }
+  })
+
+  it('executes explicit shell strings through runShellCommand', async () => {
+    const r = await runShellCommand('echo ok', { timeout: 10000 })
+    expect(r.exitCode).toBe(0)
+    expect(r.stdout.trim()).toBe('ok')
   })
 })

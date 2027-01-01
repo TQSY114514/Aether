@@ -51,12 +51,15 @@ function splitCmd(cmd) {
 }
 
 function runCommand(cmd, cwd, timeoutMs) {
-  const { runCommand: spawnRun } = require('../tools/exec')
+  const { runCommand: spawnRun, runShellCommand, isShellBinary } = require('../tools/exec')
   const [prog, args] = splitCmd(cmd)
   const inv = process.platform === 'win32'
     ? resolveWindowsInvocation(prog, args)
     : { file: prog, args }
-  return spawnRun(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+  const execPromise = isShellBinary(inv.file)
+    ? runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    : spawnRun(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+  return execPromise
     .then(({ stdout, stderr, exitCode, timedOut }) => ({
       exitCode: exitCode ?? -1,
       stdout: (stdout || '').slice(0, MAX_ERROR_OUTPUT),

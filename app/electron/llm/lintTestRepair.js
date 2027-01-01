@@ -18,7 +18,7 @@
 
 const path = require('path')
 const { getWorkspaceRoot, checkCommand, isWorkspaceTrusted } = require('../tools/sandbox')
-const { runCommand } = require('../tools/exec')
+const { runCommand, runShellCommand, isShellBinary } = require('../tools/exec')
 const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
 const { resolveToolchain } = require('../languages/toolchain')
 const { parseDiagnostics } = require('../languages/outputParsers')
@@ -107,10 +107,12 @@ async function runOne(cmd, cwd, timeoutMs) {
 
   let result
   if (needsShell) {
-    result = await runCommand(isWin ? 'cmd.exe' : '/bin/sh', [isWin ? '/c' : '-c', cmd], { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else if (isWin) {
     const inv = resolveWindowsInvocation(prog, args)
-    result = await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    result = isShellBinary(inv.file)
+      ? await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      : await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else {
     result = await runCommand(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }
