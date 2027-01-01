@@ -11,7 +11,7 @@
 //
 //   // Shell features required (pipes, redirects, &&):
 //   const result = await runCommand('cmd.exe', ['/c', 'echo hello | find "hel"'], {
-//     shell: true, cwd, windowsHide: true
+//     cwd, windowsHide: true
 //   })
 //
 // Returns { stdout, stderr, exitCode, timedOut } or throws on spawn failure.
@@ -45,7 +45,7 @@ function killTree(pid) {
  * @param {object} [opts.env] - Environment variables
  * @param {number} [opts.timeout=30000] - Kill timeout in ms
  * @param {number} [opts.maxBuffer=32*1024] - Max stdout+stderr buffer
- * @param {boolean} [opts.shell=false] - Run via shell (cmd.exe on Windows)
+ * @param {boolean} [opts.shell=false] - Disallowed (always executed with shell: false; invoke shell binary explicitly if needed)
  * @param {boolean} [opts.windowsHide=true] - Hide console window on Windows
  * @returns {Promise<{stdout: string, stderr: string, exitCode: number|null, timedOut: boolean}>}
  */
@@ -60,6 +60,17 @@ function runCommand(command, args, opts = {}) {
       windowsHide = true,
       signal = null,
     } = opts
+
+    if (shell) {
+      resolve({
+        stdout: '',
+        stderr: 'opts.shell is disallowed in runCommand; invoke cmd.exe /c or /bin/sh -c explicitly with shell: false',
+        exitCode: null,
+        timedOut: false,
+        aborted: false,
+      })
+      return
+    }
 
     if (signal?.aborted) {
       resolve({ stdout: '', stderr: 'aborted', exitCode: null, timedOut: false, aborted: true })
@@ -77,7 +88,7 @@ function runCommand(command, args, opts = {}) {
     const child = spawn(command, args, {
       cwd,
       env: sanitizeProcessEnv(process.env, { ...nonInteractiveEnv, ...(env || {}) }),
-      shell,
+      shell: false,
       detached: process.platform !== 'win32',
       windowsHide,
       stdio: ['pipe', 'pipe', 'pipe'],
