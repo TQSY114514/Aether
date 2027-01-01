@@ -51,16 +51,23 @@ function splitCmd(cmd) {
 }
 
 function runCommand(cmd, cwd, timeoutMs) {
-  const { runCommand: spawnRun, runShellCommand, isShellBinary, quoteCmdArg } = require('../tools/exec')
+  const { runCommand: spawnRun, runShellCommand, runScriptLauncher, isShellBinary, quoteCmdArg } = require('../tools/exec')
   const [prog, args] = splitCmd(cmd)
   const inv = process.platform === 'win32'
     ? resolveWindowsInvocation(prog, args)
     : { file: prog, args }
   let execPromise
   if (isShellBinary(inv.file)) {
-    const rawArgs = (inv.args || []).slice(inv.args?.[0]?.toLowerCase() === '/c' || inv.args?.[0] === '-c' ? 1 : 0)
-    const cmdLine = rawArgs.length > 0 ? rawArgs.map(quoteCmdArg).join(' ') : cmd
-    execPromise = runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    const firstArg = String(inv.args?.[0] || '').toLowerCase()
+    if (firstArg === '/c' || firstArg === '-c') {
+      const rawArgs = (inv.args || []).slice(1)
+      const cmdLine = rawArgs.length > 0 ? rawArgs.map(quoteCmdArg).join(' ') : cmd
+      execPromise = runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else if (/powershell|pwsh/i.test(String(inv.file || ''))) {
+      execPromise = runScriptLauncher(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    } else {
+      execPromise = runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    }
   } else {
     execPromise = spawnRun(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }

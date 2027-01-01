@@ -10,7 +10,7 @@
 //   const result = await runCommand('git', ['status', '--short'], { cwd })
 //
 //   // Shell features required (pipes, redirects, &&):
-//   const result = await runCommand('cmd.exe', ['/c', 'echo hello | find "hel"'], {
+//   const result = await runShellCommand('echo hello | find "hel"', {
 //     cwd, windowsHide: true
 //   })
 //
@@ -235,18 +235,66 @@ function runShellCommand(cmdString, opts = {}) {
     }
 
     const isWin = process.platform === 'win32'
+    const rawCmd = String(cmdString ?? '')
     const child = spawn(
       isWin ? 'cmd.exe' : '/bin/sh',
-      isWin ? ['/c', String(cmdString ?? '')] : ['-c', String(cmdString ?? '')],
+      isWin ? ['/d', '/s', '/c', `"${rawCmd}"`] : ['-c', rawCmd],
       {
         cwd,
         env: sanitizeProcessEnv(process.env, { ...NON_INTERACTIVE_ENV, ...(env || {}) }),
         shell: false,
+        windowsVerbatimArguments: isWin,
         detached: !isWin,
         windowsHide,
         stdio: ['pipe', 'pipe', 'pipe'],
       }
     )
+
+    _attachProcessHandlers(child, { timeout, maxBuffer, signal }, resolve)
+  })
+}
+
+/**
+ * Direct launcher for interpreter-based script invocations returned by
+ * resolveWindowsInvocation (e.g. powershell.exe -File <script>).
+ * Rejects cmd/sh/bash with /c or -c to preserve CodeQL isolation.
+ */
+function runScriptLauncher(file, args, opts = {}) {
+  return new Promise((resolve) => {
+    const {
+      cwd,
+      env,
+      timeout = 30000,
+      maxBuffer = 32 * 1024,
+      windowsHide = true,
+      signal = null,
+    } = opts
+
+    const base = path.basename(String(file || '').replace(/\\/g, '/')).toLowerCase()
+    if (!['powershell', 'powershell.exe', 'pwsh', 'pwsh.exe'].includes(base)) {
+      resolve({
+        stdout: '',
+        stderr: `disallowed launcher "${file}" in runScriptLauncher`,
+        exitCode: null,
+        timedOut: false,
+        aborted: false,
+      })
+      return
+    }
+
+    if (signal?.aborted) {
+      resolve({ stdout: '', stderr: 'aborted', exitCode: null, timedOut: false, aborted: true })
+      return
+    }
+
+    const child = spawn(file, Array.isArray(args) ? args : [], {
+      cwd,
+      env: sanitizeProcessEnv(process.env, { ...NON_INTERACTIVE_ENV, ...(env || {}) }),
+      shell: false,
+      detached: process.platform !== 'win32',
+      windowsHide,
+      stdio: ['pipe', 'pipe', 'pipe'],
+    })
 
     _attachProcessHandlers(child, { timeout, maxBuffer, signal }, resolve)
   })
@@ -304,4 +352,4 @@ function runCommandSync(command, args, opts = {}) {
   }
 }
 
-module.exports = { runCommand, runShellCommand, runCommandSync, isShellBinary, quoteCmdArg, killTree }
+module.exports = { runCommand, runShellCommand, runScriptLauncher, runCommandSync, isShellBinary, quoteCmdArg, killTree }
