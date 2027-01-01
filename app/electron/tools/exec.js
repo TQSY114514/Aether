@@ -256,7 +256,7 @@ function runShellCommand(cmdString, opts = {}) {
 
 /**
  * Direct launcher for interpreter-based script invocations returned by
- * resolveWindowsInvocation (e.g. powershell.exe -File <script>).
+ * resolveWindowsPlan (e.g. powershell.exe -File <script>).
  * Rejects cmd/sh/bash with /c or -c to preserve CodeQL isolation.
  */
 function runScriptLauncher(file, args, opts = {}) {

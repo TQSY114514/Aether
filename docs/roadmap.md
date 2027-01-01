@@ -42,7 +42,7 @@
 
 ### 2. 权限系统做成品牌特色（最能打的卖点） ✅ 已完成
 
-- 现状：已实现基于 Capability 的 6 轴独立控制（READ, WRITE, EXECUTE, NETWORK, GIT, EXTERNAL）。
+- 现状：已实现基于 Capability 的 3 轴独立控制（`filesystem` / `shell` / `network`，未知工具默认 `unknown` 兜底；见 `app/electron/llm/capabilityPolicy.js`）。
 - 升级：动态风险拦截，对于高危命令（如 `npm install`, 删文件）强制返回 `ALWAYS_ASK`，绕过会话级授权，严格保护。
 - TUI 与 GUI 权限门统一。
 
