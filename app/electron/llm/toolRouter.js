@@ -32,7 +32,7 @@ const CATEGORY_TOOLS = {
   agent: [
     'delegate_task', 'run_agent', 'task',
     'run_workflow', 'run_arena', 'run_script',
-    'debug_loop', 'test_first', 'review_code',
+    'debug_loop', 'review_code',
   ],
   memory: ['memory_save', 'memory_list', 'memory_search'],
   git: ['git_status', 'git_diff', 'git_log', 'git_commit', 'git_push', 'git_create_branch'],
@@ -52,7 +52,7 @@ const CORE_TOOLS = new Set([
 const CATEGORY_PATTERNS = [
   { category: 'github', re: /\b(pr|pull\s*request|github|issue|release|actions)\b/i },
   { category: 'lsp', re: /\b(symbol|definition|references|diagnostic|refactor|rename|定位|定义|引用|重构|重命名)\b/i },
-  { category: 'agent', re: /\b(delegate|sub.?agent|parallel|run.?agent|workflow|arena|background.?task|debug|test.first|review|agent)\b|子代理|并行|编排|竞技场|后台任务|调试|审查|测试/i },
+  { category: 'agent', re: /\b(delegate|sub.?agent|parallel|run.?agent|workflow|arena|background.?task|debug|review|agent)\b|子代理|并行|编排|竞技场|后台任务|调试|审查|测试/i },
   { category: 'memory', re: /\b(memory|remember|recall|记住|回忆|记忆)\b/i },
   { category: 'git', re: /\b(git|commit|push|branch|diff|提交|分支|推送)\b/i },
   { category: 'browser', re: /\b(browser|webpage|page|navigate|click|snapshot|dom|localhost|html|ui|url)\b|网页|页面|浏览器|点击|前端|打开网页|访问网站|查看页面/i },
@@ -85,7 +85,7 @@ const GIT_SIGNAL_TOOLS = new Set([
 const STAGE_CATEGORIES = {
   explore: [],
   build: ['lsp'],            // 动手改代码：定义/引用/重命名辅助
-  verify: ['lsp', 'agent', 'browser'],  // 验证修复：diagnostics + test_first/debug_loop/review_code + browser
+  verify: ['lsp', 'agent', 'browser'],  // 验证修复：diagnostics + debug_loop/review_code + browser
   deliver: ['git'],          // 收尾：提交/分支/推送
 }
 
