@@ -8,8 +8,9 @@ export default function WorkbenchMark() {
     <div
       className="wm-frame mx-auto mb-4 rounded-[6px] border overflow-hidden select-none"
       style={{
-        width: 168,
-        height: 98,
+        width: '100%',
+        maxWidth: 168,
+        aspectRatio: '168 / 98',
         borderColor: 'var(--border)',
         backgroundColor: 'var(--elevated-bg, var(--bg-primary))',
         boxShadow: 'var(--shadow-card)',
@@ -18,8 +19,6 @@ export default function WorkbenchMark() {
     >
       <svg
         viewBox="0 0 168 98"
-        width="168"
-        height="98"
         fill="none"
         xmlns="http://www.w3.org/2000/svg"
         className="block w-full h-full"

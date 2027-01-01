@@ -1158,13 +1158,13 @@ pre.code-block.mc-copy-sweep::after {
   transform-box: fill-box;
   transform-origin: left center;
 }
-.wm-line-1 { animation: wmLineWrite 9s var(--ease-out) -0.0s infinite; }
-.wm-line-2 { animation: wmLineWrite 9s var(--ease-out) 0.18s infinite; }
-.wm-line-3 { animation: wmLineWrite 9s var(--ease-out) 0.36s infinite; }
-.wm-line-4 { animation: wmLineWrite 9s var(--ease-out) 0.54s infinite; }
-.wm-line-5 { animation: wmLineWrite 9s var(--ease-out) 0.72s infinite; }
-.wm-line-6 { animation: wmLineWrite 9s var(--ease-out) 0.9s infinite; }
-.wm-line-7 { animation: wmLineWrite 9s var(--ease-out) 1.08s infinite; }
+.wm-line-1 { animation: wmLineWrite 9s var(--ease-out) -0.0s infinite both; }
+.wm-line-2 { animation: wmLineWrite 9s var(--ease-out) 0.18s infinite both; }
+.wm-line-3 { animation: wmLineWrite 9s var(--ease-out) 0.36s infinite both; }
+.wm-line-4 { animation: wmLineWrite 9s var(--ease-out) 0.54s infinite both; }
+.wm-line-5 { animation: wmLineWrite 9s var(--ease-out) 0.72s infinite both; }
+.wm-line-6 { animation: wmLineWrite 9s var(--ease-out) 0.9s infinite both; }
+.wm-line-7 { animation: wmLineWrite 9s var(--ease-out) 1.08s infinite both; }
 
 [data-window-blurred="true"] .wm-frame * {
   animation-play-state: paused !important;
@@ -1179,6 +1179,7 @@ pre.code-block.mc-copy-sweep::after {
   }
   .wm-scene-a,
   .wm-caret,
+  .wm-caret-b,
   .wm-line {
     animation: none !important;
     opacity: 1 !important;
