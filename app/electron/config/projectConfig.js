@@ -193,7 +193,7 @@ function normalizeConfig(raw = {}) {
  * Load project configuration for the given workspace root with caching.
  * Searches candidate locations: .aether/config.json, .aether.json, opencode.json.
  * @param {string} workspaceRoot - Absolute workspace root path
- * @returns {object} Loaded and normalized project config
+ * @returns {ReturnType<typeof normalizeConfig>} Loaded and normalized project config
  */
 function loadProjectConfig(workspaceRoot) {
   if (!workspaceRoot || typeof workspaceRoot !== 'string') {

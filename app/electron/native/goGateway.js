@@ -304,7 +304,7 @@ async function startGateway(opts = {}) {
   const url = `http://${addr}`
 
   let stopped = false
-  const stop = () => new Promise((resolve) => {
+  const stop = () => /** @type {Promise<void>} */ (new Promise((resolve) => {
     if (stopped || child.exitCode !== null || child.signalCode !== null || child.killed) {
       stopped = true
       resolve()
@@ -327,7 +327,7 @@ async function startGateway(opts = {}) {
     try {
       child.kill('SIGTERM')
     } catch {}
-  })
+  }))
 
   // Readiness probe via /healthz — always stop the spawned child on probe failure.
   try {
