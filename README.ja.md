@@ -139,7 +139,7 @@ Aether は、以下のオープンソースプロジェクト、開発ツール�
 貢献を歓迎します！問題の発見やアイデアがあれば、Issue や Pull Request をお寄せください。
 
 - **バグの報告**: [GitHub Issues](https://github.com/TQSY114514/Aether/issues/new) から送信してください。
-- **コントリビューション**: 大きなアーキテクチャ変更を行う前に [CONTRIBUTING.md](./CONTRIBUTING.md) および [docs/roadmap.md](./docs/roadmap.md) をご確認ください。
+- **コントリビューション**: 大きなアーキテクチャ変更を行う前に [CONTRIBUTING.md](./CONTRIBUTING.md)、[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)、[docs/README.md](./docs/README.md) および [docs/roadmap.md](./docs/roadmap.md) をご確認ください。
 
 ---
 
