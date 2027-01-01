@@ -44,6 +44,7 @@ if "%NEED_INSTALL%"=="1" (
     echo [1/2] Installing dependencies...
     call npm install --no-audit --no-fund
     if errorlevel 1 (
+        if exist "node_modules\.package-lock.json" del /q "node_modules\.package-lock.json"
         echo [!] npm install failed
         pause & exit /b 1
     )
