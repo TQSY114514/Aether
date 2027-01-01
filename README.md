@@ -33,7 +33,7 @@ Most coding agents ask you to pick one model and trust it blindly. Aether treats
 - **Compare models on real tasks (Arena 2.0)**: Run the same prompt concurrently across 2–4 models, vote blindly to update per-intent local ELO (`Coding`, `Reasoning`, `Translation`), run built-in benchmark suites, and apply the winning diff straight to disk (`arena:apply-patch`).
 - **Edit fast, revert cleanly (`Plan / Act / YOLO`)**: `Plan` stays strictly read-only. `Act` runs normal workspace and user-directory edits (Soft-CWD) without constant modal prompts, captures pre-write Git-tree/incremental snapshots before modifying files, renders inline red/green Diff cards with 1-click `[Revert]`, and still asks before touching secrets (`.env*`, `*.pem`, `*.key`) or running destructive shell commands. `YOLO` skips confirmation prompts while keeping system-wipe and pre-push guards.
 - **Zero-roundtrip local memory (AutoMemory)**: SQLite WAL + FTS5 + knowledge graph prefetch injects relevant context in `<2ms` with no extra LLM tool call. A compact `[Memory · X hits]` capsule exposes *Why Injected* provenance, 1-click removal, `AGENTS.md` pinning (realpath/symlink-safe), `<untrusted_memory>` sandboxing, and inline `SKILL.md` distillation.
-- **Cache-friendly agent runtime across GUI, TUI & SDK**: 10 fixed top-level tool schemas keep API prompt prefix caches stable across turns (`~100%` prefix-cache reuse), backed by role-scoped subagent pools, `call_extended_tool`, 5-tier thinking depth, hash-anchored edits, live cost/iteration circuit breakers, MCP stdio servers, and Local / Docker / SSH execution backends.
+- **Cache-friendly agent runtime across GUI, TUI & SDK**: 10 fixed top-level tool schemas keep API prompt prefix caches stable across turns (`~100%` prefix-cache reuse), backed by role-scoped subagent pools, `call_extended_tool`, 5-tier thinking depth, hash-anchored edits, live cost/iteration circuit breakers, MCP stdio servers, and Local / Docker execution backends (with an SSH backend module under `app/electron/exec/`).
 
 ---
 
@@ -65,24 +65,28 @@ Download from [GitHub Releases](https://github.com/TQSY114514/Aether/releases):
 ### 2. Terminal TUI, Headless CLI & SDK (Node.js ≥ 22)
 
 ```bash
-# Install CLI and TUI globally
+# Install CLI and Electron-free SDK globally
 npm install -g aetherai
 
-# Launch the interactive Ink v5 terminal TUI
-aether tui
-
-# Resume an existing session in the terminal
-aether tui --session 42
+# List configured models
+aether --list-models
 
 # Run a one-shot task
 aether "run test suite and fix failing unit tests" --model deepseek
 
-# Evaluate a prompt across models
-aether eval "write a binary search in rust" --models claude-3-7-sonnet,deepseek-reasoner
+# Inspect sandbox permission decision for a command
+aether rules check "npm test" --mode plan
 
 # Start the headless JSONL RPC server
 aether --mode rpc
+
+# From a source checkout (install app/tui deps once first):
+cd app/tui && npm install && cd ..
+node cli.js tui
+node cli.js tui --session 42
 ```
+
+> **Note**: The interactive Ink 7 terminal TUI (`app/tui/`) currently runs from a source checkout after installing `app/tui` dependencies; the published `aetherai` npm tarball ships the headless CLI and Electron-free SDK (`aetherai/sdk`).
 
 ### 3. Configure Providers
 
@@ -103,7 +107,8 @@ cd Aether
 # Windows: installs deps, builds frontend, launches Electron
 .\start.bat          # PowerShell (auto-rebuilds when git HEAD changes; pass --build to force)
 
-# macOS / Linux: launches Terminal TUI by default; add --desktop for Electron GUI
+# macOS / Linux: install TUI deps once, then launch Terminal TUI (add --desktop for Electron GUI)
+(cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
 ```
@@ -124,7 +129,7 @@ flowchart LR
   RiskCheck -- "High Risk Detected" --> Confirm["Manual Confirmation Card"]
   RiskCheck -- "Safe / Soft-CWD" --> Snap
   Confirm -- "Approved" --> Snap
-  Snap --> Exec["Execution Backend<br/>(Local / Docker / SSH)"]
+  Snap --> Exec["Execution Backend<br/>(Local / Docker)"]
   Exec --> InlineDiff["Inline Diff Preview<br/>+ 1-Click [Revert] Button"]
   InlineDiff --> Sanitize["toolResultMiddleware<br/>(Secret Redaction + Disk Spill)"]
   Sanitize --> Loop["Next Turn Loop"]
@@ -205,7 +210,7 @@ Additional runtime capabilities:
 
 - **Skills (`SKILL.md`)**: Declarative `permissions:` frontmatter (`filesystem`, `network`, `shell`) enforced by the permission engine.
 - **MCP**: Stdio MCP servers with automatic `server__tool` namespacing; all outputs flow through `toolResultMiddleware`.
-- **Execution Backends**: Switch between **Local (`local`)**, **Docker (`docker`)**, and **Remote SSH (`ssh`)**.
+- **Execution Backends**: Switch between **Local (`local`)** and **Docker (`docker`)** for `run_command` (an `ssh` backend module also exists under `app/electron/exec/`).
 - **Multimodal Attachments**: Clipboard paste & drag-and-drop images persisted in SQLite `message.attachment`, preserved across session switches, forks, and restarts without third-party image hosts.
 
 </details>

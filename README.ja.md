@@ -33,7 +33,7 @@ Windows デスクトップ・ターミナル TUI・ヘッドレス CLI・Electro
 - **実タスクでモデルを比較（Arena 2.0）**：同じプロンプトを 2〜4 モデルに並行送信して盲検投票し、意図別（`Coding` / `Reasoning` / `Translation`）のローカル ELO を更新。内蔵ベンチマークスイートと、勝者モデルの差分をワンクリックで実ディスクへ反映する `arena:apply-patch` に対応。
 - **安心して編集・即座に復元（`Plan / Act / YOLO` + 書き込み前スナップショット）**：`Plan` は読み取り専用。`Act` はワークスペースおよび通常ディレクトリ（Soft-CWD）で中断なく自動実行し、書き込み前に Git ツリー / 増分スナップショットを保存してインライン Diff とワンクリック `[Revert]` を提供（機密ファイル `.env*` / `*.pem` / `*.key` と破壊的コマンドのみ確認）。`YOLO` は確認を省略しつつシステム破壊保護とプッシュ前ガードを維持。
 - **邪魔にならないローカル記憶（AutoMemory）**：SQLite WAL + FTS5 + ナレッジグラフで `<2ms` のゼロラウンドトリップ先読みを実現。`[Memory · X hits]` カプセルから注入理由（*Why Injected*）を確認でき、削除・`AGENTS.md` ピン留め（realpath 検証付き）・`<untrusted_memory>` 隔離・`SKILL.md` 蒸留に対応。
-- **キャッシュ安全・マルチクライアント統一ランタイム**：固定 10 個のトップレベル Schema でプロンプトキャッシュを安定化（ヒット率 `~100%`）。サブエージェント専用ツールプール、`call_extended_tool`、5 段階思考予算、Hashline 編集、コスト上限サーキットブレーカー、MCP stdio、Local / Docker / SSH 実行バックエンドを GUI・`aether tui`・CLI・`aetherai/sdk` で共有。
+- **キャッシュ安全・マルチクライアント統一ランタイム**：固定 10 個のトップレベル Schema でプロンプトキャッシュを安定化（ヒット率 `~100%`）。サブエージェント専用ツールプール、`call_extended_tool`、5 段階思考予算、Hashline 編集、コスト上限サーキットブレーカー、MCP stdio、Local / Docker 実行バックエンド（`app/electron/exec/` に SSH バックエンドモジュールも同梱）を GUI・`aether tui`・CLI・`aetherai/sdk` で共有。
 
 ---
 
@@ -65,26 +65,40 @@ Aether はローカルファースト設計です。セッション・メモリ�
 ### 2. ターミナル TUI・ヘッドレス CLI・SDK（Node.js ≥ 22）
 
 ```bash
-# グローバルインストール
+# ヘッドレス CLI と Electron 非依存 SDK をグローバルインストール
 npm install -g aetherai
 
-# インタラクティブ Ink v5 ターミナル TUI を起動
-aether tui
-
-# 既存セッションを再開
-aether tui --session 42
+# 設定済みモデル一覧を表示
+aether --list-models
 
 # ワンショットタスク
 aether "テストスイートを実行して失敗したテストを修正" --model deepseek
 
-# モデル間評価
-aether eval "Rust で二分探索を実装" --models claude-3-7-sonnet,deepseek-reasoner
+# コマンドのサンドボックス権限判定を確認
+aether rules check "npm test" --mode plan
 
 # 自動化向けヘッドレス JSONL RPC サーバー
 aether --mode rpc
+
+# ソースコードからインタラクティブ Ink 7 ターミナル TUI を起動（初回のみ app/tui 依存をインストール）：
+cd app/tui && npm install && cd ..
+node cli.js tui
+node cli.js tui --session 42
 ```
 
-### 3. ソースコードからビルド・ローカル Demo
+> **補足**：インタラクティブ Ink 7 ターミナル TUI（`app/tui/`）は現在ソースチェックアウトから `app/tui` の依存関係をインストールして起動します。公開中の `aetherai` npm パッケージにはヘッドレス CLI と Electron 非依存 SDK（`aetherai/sdk`）が同梱されます。
+
+### 3. モデルプロバイダの設定
+
+初回起動後、**設定 → プロバイダ (Providers)** から 1 つ以上のエンドポイントを追加してください（OpenAI・Anthropic・Gemini 形式をネイティブサポート）：
+
+| プロバイダ | 通信形式 | Base URL 例 | 主な用途 |
+| :--- | :--- | :--- | :--- |
+| **DeepSeek API** | OpenAI 互換 | `https://api.deepseek.com/v1` | 低コストで安定した日常コーディング・デバッグ |
+| **OpenRouter** | OpenAI 互換 | `https://openrouter.ai/api/v1` | 単一キーで Claude / GPT / Gemini / Qwen を利用（**Arena** 比較に最適） |
+| **Ollama / LM Studio** | OpenAI 互換 | `http://127.0.0.1:11434/v1` | API コストゼロの完全オフラインローカル推論 |
+
+### 4. ソースコードからビルド・ローカル Demo
 
 ```bash
 git clone https://github.com/TQSY114514/Aether.git
@@ -93,7 +107,8 @@ cd Aether
 # Windows：依存インストール・ビルド・Electron 起動
 .\start.bat          # PowerShell（git HEAD 変更時に自動再ビルド、--build で強制）
 
-# macOS / Linux：デフォルトはターミナル TUI、--desktop でデスクトップ GUI
+# macOS / Linux：初回に TUI 依存をインストールしてからターミナル TUI を起動（--desktop でデスクトップ GUI）
+(cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
 ```
@@ -114,7 +129,7 @@ flowchart LR
   RiskCheck -- "高リスク検知" --> Confirm["手動確認カード"]
   RiskCheck -- "安全 / Soft-CWD" --> Snap
   Confirm -- "承認" --> Snap
-  Snap --> Exec["実行バックエンド<br/>(Local / Docker / SSH)"]
+  Snap --> Exec["実行バックエンド<br/>(Local / Docker)"]
   Exec --> InlineDiff["インライン Diff プレビュー<br/>+ ワンクリック [Revert]"]
   InlineDiff --> Sanitize["toolResultMiddleware<br/>(機密マスク + 出力退避)"]
   Sanitize --> Loop["次ターンループ"]
@@ -143,7 +158,7 @@ flowchart LR
 - **AutoMemory**：`project` / `preference` / `fact` / `context` / `review` の 5 種別、ルート `AGENTS.md` / `AETHER.md` 自動検出、ワークスペース隔離（`getMemoriesScoped`）、`<untrusted_memory>` 隔離、`SKILL.md` 自動蒸留。
 - **Arena 2.0**：2〜4 モデル並行盲検、`Coding` / `Reasoning` / `Translation` 別 ELO、`objectiveArena.js` / `agentArena.js` 自動評価、`arena:apply-patch`、Markdown レポート出力。
 - **適応型思考予算・Hashline 編集・自愈**：`minimal 1k`〜`max 32k tokens` の 5 段階思考制御、`patchEngine.js` ハッシュアンカー編集、孤立 `tool_calls` の自動修復、リアルタイムコスト上限停止。
-- **Skills・MCP・マルチモーダル**：権限宣言付き `SKILL.md`、名前空間分離 MCP stdio、Local / Docker / SSH 実行バックエンド、SQLite `message.attachment` 画像永続化。
+- **Skills・MCP・マルチモーダル**：権限宣言付き `SKILL.md`、名前空間分離 MCP stdio、Local / Docker 実行バックエンド（`app/electron/exec/` に SSH バックエンドモジュールあり）、SQLite `message.attachment` 画像永続化。
 
 </details>
 

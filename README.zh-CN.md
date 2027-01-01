@@ -65,24 +65,28 @@ Aether 采用本地优先存储：会话、记忆、评测数据与加密后的�
 ### 2. 终端 TUI、无头 CLI 与 Node SDK（Node.js ≥ 22）
 
 ```bash
-# 全局安装 CLI 与 TUI
+# 全局安装无头 CLI 与 Node SDK
 npm install -g aetherai
 
-# 启动交互式 Ink v5 终端 TUI 工作台
-aether tui
-
-# 在终端中续接已有会话
-aether tui --session 42
+# 列出已配置模型
+aether --list-models
 
 # 单次命令执行任务
 aether "运行测试套件并修复失败的单元测试" --model deepseek
 
-# 跨模型快速评测
-aether eval "用 Rust 写一个二分查找" --models claude-3-7-sonnet,deepseek-reasoner
+# 检查命令的沙箱权限判定
+aether rules check "npm test" --mode plan
 
 # 启动无头 JSONL RPC 服务
 aether --mode rpc
+
+# 从源码启动交互式 Ink 7 终端 TUI（首次需先安装 app/tui 依赖）：
+cd app/tui && npm install && cd ..
+node cli.js tui
+node cli.js tui --session 42
 ```
+
+> **说明**：交互式 Ink 7 终端 TUI（`app/tui/`）目前通过源码检出并安装 `app/tui` 依赖后运行；已发布的 `aetherai` npm 包包含无头 CLI 与无 Electron 依赖的 SDK（`aetherai/sdk`）。
 
 ### 3. 配置模型提供商
 
@@ -103,7 +107,8 @@ cd Aether
 # Windows：自动安装依赖、编译前端并启动 Electron
 .\start.bat          # PowerShell（检测到 git HEAD 变更自动重编前端；加 --build 强制重编）
 
-# macOS / Linux：默认进入终端 TUI；加 --desktop 启动桌面 GUI
+# macOS / Linux：首次安装 TUI 依赖后启动终端 TUI；加 --desktop 启动桌面 GUI
+(cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
 ```
@@ -124,7 +129,7 @@ flowchart LR
   RiskCheck -- "存在高危操作" --> Confirm["人工确认卡片"]
   RiskCheck -- "安全 / Soft-CWD" --> Snap
   Confirm -- "批准执行" --> Snap
-  Snap --> Exec["执行后端<br/>(Local / Docker / SSH)"]
+  Snap --> Exec["执行后端<br/>(Local / Docker)"]
   Exec --> InlineDiff["内联红绿 Diff 卡片<br/>+ 一键 [Revert] 撤回"]
   InlineDiff --> Sanitize["toolResultMiddleware<br/>(脱敏 + 大输出溢出落盘)"]
   Sanitize --> Loop["下一轮循环"]
@@ -205,7 +210,7 @@ flowchart LR
 
 - **Skills（`SKILL.md`）**：通过 `permissions:` 声明所需权限（`filesystem` / `network` / `shell`）并与权限引擎联动。
 - **MCP**：挂载外部 stdio MCP 服务器，自动添加 `server__tool` 命名空间前缀，结果统一经过 `toolResultMiddleware` 脱敏。
-- **多执行后端**：支持在 **本地 (`local`)**、**Docker 容器 (`docker`)** 与 **远程 SSH (`ssh`)** 间切换。
+- **多执行后端**：`run_command` 支持在 **本地 (`local`)** 与 **Docker 容器 (`docker`)** 间切换（`app/electron/exec/` 另提供 `ssh` 后端模块）。
 - **多模态原生持久化**：剪贴板粘贴或拖拽多图直接落盘 SQLite `message.attachment`，会话切换、分叉与重启不丢失，无需第三方图床。
 
 </details>
