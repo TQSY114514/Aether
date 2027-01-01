@@ -191,6 +191,7 @@ async function runAgent({
   onStatus,
   onPlanStep,
   onText,
+  onStreamDelta,
   onUsage,
   onAskUser,
   onTodoUpdate,
@@ -253,6 +254,8 @@ async function runAgent({
         onText({ text: chunk?.text || '', done: chunk?.type === 'done' })
       }
     },
+    // Relay live assistant text deltas from every LLM round (consumed by TUI).
+    onStreamDelta,
     agentMode,
     maxIterations,
     options: { ...options },
@@ -285,6 +288,7 @@ async function runAgent({
           onStream: (chunk) => {
             if (chunk?.text && onText) onText({ text: chunk.text, done: false })
           },
+          onStreamDelta,
           onStatus, onPlanStep, onTodoUpdate, onSubagentEvent, onThinkingStart, onThinkingDelta, onThinkingEnd,
         },
       })

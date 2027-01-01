@@ -11,6 +11,7 @@
 import { createElement as h } from 'react'
 import { Box, Text } from 'ink'
 import { estimateMessagesTokens } from './contextInfo.js'
+import { T } from './theme.js'
 
 // 侧边栏展示的最小终端宽度（列）
 export const SIDEBAR_MIN_COLUMNS = 100
@@ -18,16 +19,16 @@ export const SIDEBAR_MIN_WIDTH = 30
 export const SIDEBAR_MAX_WIDTH = 42
 export const SUBAGENT_OUTPUT_WINDOW = 18
 
-// 与 App.mjs 一致的 Tokyo Night 语义配色 tokens
+// Shared design tokens from theme.js
 const C = {
-  primary: '#7aa2f7',
-  assistant: '#c0caf5',
-  tool: '#e0af68',
-  error: '#f7768e',
-  dim: '#565f89',
-  bgHighlight: '#24283b',
-  warning: '#e0af68',
-  success: '#9ece6a',
+  primary: T.accent,
+  assistant: T.text,
+  tool: T.amber,
+  error: T.red,
+  dim: T.muted,
+  bgHighlight: T.surfaceActive,
+  warning: T.amber,
+  success: T.green,
 }
 
 // 子代理状态视觉映射（克制终端符号，无 emoji）
@@ -570,8 +571,8 @@ export function SidebarPanel({ state = {}, columns = 80, contextLimit = null, es
     width: layout.sidebarWidth,
     flexShrink: 0,
     flexDirection: 'column',
-    borderStyle: 'single',
-    borderColor: C.dim,
+    borderStyle: 'round',
+    borderColor: T.subtle,
     paddingX: 1,
     marginLeft: 1,
   },

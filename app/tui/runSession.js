@@ -11,6 +11,7 @@
 //   态，App 捕获 y/n/a 键后调 decidePermission 完成 Promise。
 //   （无回调时 runToolLoop 默认拒绝 toolLoop.js:872-880）
 // ─────────────────────────────────────────────────────────────────────────────
+import { createRequire } from 'node:module'
 import { openDatabase, resolveProviderModel, runAgent, isEncryptedKey, defaultDbPath } from '../electron/llm/agentCore.js'
 import { createEmptyDatabase } from '../electron/database.js'
 import { taskDbAdapter } from '../electron/llm/taskDbAdapter.js'
@@ -18,6 +19,8 @@ import { captureFileSnapshot } from './rollback.js'
 import { isToolStart } from './toolCards.js'
 import { connectMcpServers, disconnectMcpServers, runSessionHooks } from '../electron/llm/headlessMcp.js'
 import { loadAuthKeys } from './authStore.js'
+
+const cjsRequire = createRequire(import.meta.url)
 
 // ── 流式节流常量（模块级: 参数默认值引用, 不能定义在函数体内）──────────────
 // TEXT_DELTA 节流: 模型每 token 一个 chunk, 逐 chunk dispatch 会高频全量
@@ -152,7 +155,7 @@ export function decidePermission({ decision, remember = false, allowRules, sessi
  * @param {string} text
  */
 export function injectSteering(sessionId, text) {
-  const steering = require('../electron/llm/steering')
+  const steering = cjsRequire('../electron/llm/steering')
   return steering.steer(sessionId || 'tui', String(text || '').trim())
 }
 
@@ -224,6 +227,7 @@ export async function runSession({
   apiUrl,
   apiFormat,
   effort,
+  signal,
   dispatch,
   onEnd,
   requestPermission,
@@ -328,7 +332,8 @@ export async function runSession({
   }
   const queueText = (s) => {
     textBuf += s
-    if (textThrottleMs <= 0) { flushText(); return }
+    // Flush the first non-empty chunk immediately for instant TTFT.
+    if (textThrottleMs <= 0 || !hasAppendedText) { flushText(); return }
     if (!textTimer) {
       textTimer = setTimeout(() => {
         textTimer = null
@@ -353,7 +358,7 @@ export async function runSession({
     if (payload) dispatch({ type: 'THINKING_DELTA', delta: payload })
   }
   // todo 14：MCP 连接 + SessionStart/SessionEnd hooks（best-effort，不阻塞 agent）。
-  try { require('../electron/tools/sandbox').setWorkspaceRoot(ws) } catch {}
+  try { cjsRequire('../electron/tools/sandbox').setWorkspaceRoot(ws) } catch {}
   try { await connectMcpServers({ db }) } catch {}
   try { await runSessionHooks('SessionStart', { sessionId, timestamp: new Date().toISOString() }) } catch {}
   let effectiveBudget = Number(model?.context_window) > 0 ? Number(model.context_window) : 0
@@ -448,6 +453,54 @@ export async function runSession({
   let result
   let hasAppendedText = false
   let hasAppendedError = false
+  let roundStreamedText = false
+  let sawToolSinceText = false
+  let errorTagHold = ''
+
+  // Filter live assistant stream chunks: route `[agent error: ...]` to system error rows
+  // instead of polluting the assistant prose. Hold a short prefix until we know whether
+  // a streamed chunk starts with `[agent error:`.
+  const AGENT_ERR_PREFIX = '[agent error:'
+  const handleStreamDelta = (rawDelta) => {
+    if (typeof rawDelta !== 'string' || rawDelta.length === 0) return
+    let s = errorTagHold + rawDelta
+    errorTagHold = ''
+    if (!roundStreamedText && !hasAppendedText) {
+      const trimmedLeft = s.trimStart()
+      if (trimmedLeft.length > 0 && trimmedLeft.length < AGENT_ERR_PREFIX.length && AGENT_ERR_PREFIX.startsWith(trimmedLeft.toLowerCase())) {
+        errorTagHold = s
+        return
+      }
+      if (isAgentErrorText(s)) {
+        if (!hasAppendedError) {
+          dispatch({ type: 'APPEND_SYSTEM', text: s.trim() })
+          hasAppendedError = true
+        }
+        return
+      }
+    }
+    if (sawToolSinceText && hasAppendedText && !s.startsWith('\n')) {
+      s = `\n\n${s}`
+    }
+    sawToolSinceText = false
+    roundStreamedText = true
+    queueText(s)
+  }
+  const flushErrorTagHold = () => {
+    if (!errorTagHold) return
+    const s = errorTagHold
+    errorTagHold = ''
+    if (isAgentErrorText(s)) {
+      if (!hasAppendedError) {
+        dispatch({ type: 'APPEND_SYSTEM', text: s.trim() })
+        hasAppendedError = true
+      }
+    } else {
+      roundStreamedText = true
+      queueText(s)
+    }
+  }
+
   try {
     result = await runAgentImpl({
       prompt: String(prompt || ''),
@@ -457,11 +510,13 @@ export async function runSession({
       db,
       personaId,
       workspace: ws,
+      signal,
     agentMode,
     maxIterations,
     sessionId,
     requestPermission,
     options: effort ? { reasoning_effort: effort } : {},
+    onStreamDelta: (delta) => handleStreamDelta(delta),
     onText: (chunk) => {
       // 空串也算"收到文本"会让 hasAppendedText 误置位 → 兜底提示被跳过。
       // 只有非空 content 才算真实输出（部分中转站开头发空 content chunk）。
@@ -488,6 +543,12 @@ export async function runSession({
         const snap = requestPermission.takeSnapshot(entry.name)
         if (snap) enriched = { ...enriched, snapshot: snap }
       }
+      if (isStart) {
+        flushErrorTagHold()
+        if (textTimer) { clearTimeout(textTimer); textTimer = null }
+        flushText()
+        sawToolSinceText = true
+      }
       dispatch({ type: isStart ? 'TOOL_START' : 'TOOL_END', entry: enriched })
     },
     onStatus: (s) => {
@@ -502,10 +563,9 @@ export async function runSession({
       if (step && Number.isFinite(step.depth)) {
         dispatch({ type: 'BUDGET', used: step.depth + 1 })
       }
-      // assistant 回复文本经 onPlanStep.assistantText 传递（toolLoop.js:451）——
-      // 不转发就是"agent 跑完但界面无回复"的根因。
-      // 节流: 与 onText 共用 textBuf/textTimer 合并 dispatch, 防 ConPTY 抽搐。
+      // 仅在本轮尚未通过 onStreamDelta 流出文本时兜底转发 assistantText（避免重复）
       if (step && typeof step.assistantText === 'string' && step.assistantText) {
+        if (step.kind !== 'plan' && roundStreamedText) return
         if (isAgentErrorText(step.assistantText)) {
           if (!hasAppendedError) {
             dispatch({ type: 'APPEND_SYSTEM', text: step.assistantText.trim() })
@@ -513,11 +573,11 @@ export async function runSession({
           }
           return
         }
-        // 节流: 与 onText 共用 textBuf/textTimer 合并 dispatch, 防 ConPTY 抽搐。
-        queueText(step.assistantText)
+        queueText(step.kind === 'plan' && hasAppendedText ? `\n${step.assistantText}\n` : step.assistantText)
       }
     },
     onThinkingStart: () => {
+      roundStreamedText = false
       // W3-t21: 思考开始 → 新块（清空旧块; 运行中实时渲染 open=true）
       dispatch({ type: 'THINKING_START' })
       if (onThinkingStart && typeof onThinkingStart === 'function') onThinkingStart()
@@ -568,15 +628,22 @@ export async function runSession({
     },
     })
   } finally {
+    if (textTimer) { clearTimeout(textTimer); textTimer = null }
+    if (thinkTimer) { clearTimeout(thinkTimer); thinkTimer = null }
+    // Flush reply & thinking BEFORE awaiting slow SessionEnd hooks / MCP disconnect
+    // so the user never sees a frozen thinking-only screen waiting on teardown.
+    flushErrorTagHold()
+    flushText()
+    flushThink()
     try { await runSessionHooks('SessionEnd', { sessionId, timestamp: new Date().toISOString() }) } catch {}
     try { await disconnectMcpServers() } catch {}
   }
-  // 兜底: 若回复文本未经 onPlanStep/onText 送达(纯工具循环等路径), 把 result.text 追加到
+  // 兜底: 若回复文本未经 onPlanStep/onStreamDelta/onText 送达(纯工具循环等路径), 把 result.text 追加到
   // assistant 消息(TEXT_DELTA 需 running, 故放在 AGENT_END 之前)。
   // 若连 result.text 都为空且全程无输出 → 明确提示(推理模型仅思考/空回复不再静默)。
-  // flush 流式节流缓冲（<textThrottleMs 的短回复不丢尾部）。
-  if (textTimer) { clearTimeout(textTimer); textTimer = null }
+  flushErrorTagHold()
   flushText()
+  flushThink()
   if (!hasAppendedText) {
     const finalText = result && result.text ? String(result.text) : ''
     if (finalText && !isAgentErrorText(finalText)) {
