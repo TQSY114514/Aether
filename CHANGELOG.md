@@ -2,6 +2,38 @@
 
 All notable changes to AetherAI are documented here.
 
+## [Unreleased]
+
+### Added
+
+- **Alma Inbox, FileSummaryDeck Fold & External Sessions (#194):**
+  - Added Alma-inspired inbox interactions, collapsible `FileSummaryDeck`, and external session viewing.
+- **Polyglot Bridge & Expanded `checkJs` (#197):**
+  - Added `localGateway.getSidecarStatus(db)` (gated by `gateway.sidecar`), expanded `tsconfig.electron.json` coverage (`toolCache`, `findingsLedger`, `microcompact`, `toolResultMiddleware`), and added `app/test/polyglotBridge.test.js`.
+- **Native Binaries & Startup Polish (#188, #191):**
+  - Bundled native binaries, lazy-loaded i18n locale chunks, and added `powerSaveBlocker` integration.
+- **Documentation & Governance (#200):**
+  - Added `CODE_OF_CONDUCT.md`, `docs/README.md`, `docs/subagents.md`, `docs/context-management.md`, and `docs/releasing.md`.
+
+### Changed
+
+- **Context Horizon & Prompt Cleanup (#196):**
+  - Added local microcompact at 78% before LLM compaction at 90% and wrap-up budget nudge at 95% (`budget:wrap_up`).
+  - Wrapped background task notifications in `<external_task_result>`, injected before user steering, and sanitized `content_filter` retry stubs.
+  - Isolated disk spills under `os.tmpdir()/aether-spills/<sessionId>/` with 24h TTL and symlink-safe cleanup.
+  - Hardened `FindingsLedger` (cap 30, `realpathSync.native`, line-boundary truncation) and removed dead modules (`llm/cleanup.js`, `evolution/schemas/capsule.js`, `evolution/schemas/gene.js`).
+- **UI Tokens & Motion Cleanup (#198):**
+  - Unified `--z-*` layering tokens, aliased legacy motion tokens to canonical `--dur-*`/`--ease-out`, removed duplicate hardcoded blue focus ring, dropped redundant `!important`, and added `motion-reduce:` fallbacks in `EmptyState.tsx`.
+
+### Fixed & Hardened
+
+- **Subagent Isolation, Nesting & CI Fixes (#195):**
+  - Enforced `MAX_SUBAGENT_DEPTH = 2`, `MAX_ACTIVE_PER_ROOT = 8`, fail-closed `callerSessionId = null` across peek/transcript/intervene IPC and registry tools, `canAccessSubagent` ownership checks, per-loop cwd-scoped `toolCache`, and `PermissionDialog` focus handling.
+- **Security Audit & Dependency Fixes (#192, #193):**
+  - Applied security audit hardening and fixed `asar3` / `glob7` / `brace-expansion` dependency issues.
+- **Live Wiring & Dead-Feature Audit Fixes (#199):**
+  - Fixed broken requires in `review_code` (with `guardWorkspaceRead`) and `debug_loop`, restored `visualVerifier` project allowlist & `applyMiddleware`, fixed `toolLoop` flag checks & session-scoped `repoMap`, fixed `replay.recordPattern` `NaN` count, `agentCore` empty `done` event, `orchestrator` topological labels, `FeatureFlagsCard` `t()` placeholder clobbering, `MemoryEvolutionDomain` `pendingTraces`, `undoLastAction` `sessionId`, `ChatInput` drag-overlay portal, and `ArenaPage` listener cleanup.
+
 ## [1.2.1] - 2026-11-29
 
 ### Fixed & Hardened

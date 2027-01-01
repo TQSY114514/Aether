@@ -80,6 +80,31 @@ cannot stall the loop.
 Windows path defenses (long-path `\\?\`, UNC, reparse-point/junction escapes,
 dangerous extensions) live in the exec layer — see README "Windows Native".
 
+## Subagent isolation & fail-closed access
+
+- `app/electron/llm/subagentSupervisor.js` enforces `MAX_SUBAGENT_DEPTH = 2` and
+  `MAX_ACTIVE_PER_ROOT = 8` across all spawn entry points (`spawn_subagent`,
+  `dispatch_subagent`, `delegate_task`, `run_agent`, `run_workflow`,
+  `run_arena`, and `call_extended_tool`).
+- `callerSessionId` defaults to `null` (fail-closed) in `subagent.handler.js`
+  and registry tools; transcript reads validate ownership via
+  `canAccessSubagent` (including persisted `parent_session_id`).
+- Shadow bare Git repositories are keyed by a composite
+  `(sessionId, workspaceRoot)` hash so concurrent workspaces never contaminate
+  each other's index.
+
+## Session-isolated disk spills & citation checks
+
+- Oversized tool results spill to `os.tmpdir()/aether-spills/<sessionId>/`
+  (`aether-output-<8hex>.log`) with a 24h TTL and `lstat`/symlink-safe cleanup
+  on session deletion and subagent auto-deletion.
+- `app/electron/llm/findingsLedger.js` resolves paths with
+  `fs.realpathSync.native` and counts EOF-newline-safe line bounds before
+  accepting citations.
+- `review_code` enforces `guardWorkspaceRead` before reading target files, and
+  `visualVerifier.js` checks `isToolAllowed` via `tools/sandbox.js` and passes
+  output through `applyMiddleware`.
+
 ## Feature flags default conservative
 
 Every capability gate is declared in `app/electron/featureFlags.js`; unknown
