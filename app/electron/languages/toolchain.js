@@ -147,15 +147,18 @@ function detectPackageManagerForPack(rootDir, pack) {
 
 function findCsharpTarget(rootDir) {
   try {
+    const safeNameRe = /^[\p{L}\p{N}_.\- ]+\.(?:sln|csproj)$/iu
     const entries = fs.readdirSync(rootDir, { withFileTypes: true })
       .filter((e) => e.isFile())
       .map((e) => e.name)
     const slns = entries.filter((n) => n.toLowerCase().endsWith('.sln'))
     const csprojs = entries.filter((n) => n.toLowerCase().endsWith('.csproj'))
     // Only pass an explicit target when both .sln and .csproj coexist (avoids MSB1011).
-    if (slns.length > 0 && csprojs.length > 0) return slns[0]
-    if (slns.length > 1) return slns[0]
-    if (csprojs.length > 1) return csprojs[0]
+    let picked = null
+    if (slns.length > 0 && csprojs.length > 0) picked = slns.find((n) => safeNameRe.test(n)) || null
+    else if (slns.length > 1) picked = slns.find((n) => safeNameRe.test(n)) || null
+    else if (csprojs.length > 1) picked = csprojs.find((n) => safeNameRe.test(n)) || null
+    return picked
   } catch {}
   return null
 }

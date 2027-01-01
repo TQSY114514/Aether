@@ -103,7 +103,7 @@ dangerous extensions) live in the exec layer — see README "Windows Native".
   accepting citations.
 - `app/electron/tools/registry.js` (`review_code`) resolves paths against the session workspace root, enforces `isSensitivePath` and workspace containment on both lexical and `realpathSync`-resolved paths, and redacts contents via `app/electron/llm/toolResultMiddleware.js` (`applyMiddleware`) before sending them to the model (#199).
 - `app/electron/llm/visualVerifier.js` checks `isToolAllowed` via `app/electron/tools/sandbox.js` and passes output through `applyMiddleware` with session `workspaceRoot` (#199).
-- `app/electron/tools/exec.js` (`runCommand`) explicitly rejects truthy `opts.shell` and hardcodes `shell: false` in `child_process.spawn()` (#205, resolving CodeQL #167).
+- `app/electron/tools/exec.js`: `runCommand` rejects truthy `opts.shell` and shell binaries (`isShellBinary`), hardcoding `shell: false` in `child_process.spawn()`; `runCommandSync` uses `child_process.execFileSync()` (never invokes a shell) and rejects invalid/shell binary names (`isShellBinary`). Explicit shell-string execution lives at a separate `spawn()` site in `runShellCommand`, and Windows non-`cmd` launchers (e.g. `powershell.exe -File`) use `runScriptLauncher` (#205, #214). `app/electron/languages/toolchain.js` (`findCsharpTarget`) filters `.sln`/`.csproj` names against a Unicode-safe character whitelist before appending them to `dotnet` commands.
 
 ## Feature flags default conservative
 

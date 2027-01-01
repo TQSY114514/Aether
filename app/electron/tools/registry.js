@@ -2,7 +2,7 @@
 const fs = require('fs')
 const path = require('path')
 const { spawn, spawnSync } = require('child_process')
-const { runCommand, runCommandSync, killTree } = require('./exec')
+const { runCommand, runShellCommand, runCommandSync, isShellBinary, killTree } = require('./exec')
 const {
   checkWritePath,
   checkCommand,
@@ -1158,10 +1158,9 @@ const TOOLS = [
             return tapWrap(stdout, stderr, exitCode, timedOut)
           })
         }
-        const shellExe = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
-        const shellArgs = process.platform === 'win32' ? ['/c', cmd] : ['-c', cmd]
-        return (/[|&;`$(){}!\\]/.test(cmd)
-          ? runCommand(shellExe, shellArgs, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, shell: false, signal: ctx?.signal })
+        const firstToken = String(cmd || '').trim().split(/\s+/)[0] || ''
+        return (/[|&;`$(){}!\\]/.test(cmd) || isShellBinary(firstToken)
+          ? runShellCommand(cmd, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal })
           : runCommand(cmd, [], { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal }))
           .then(({ stdout, stderr, exitCode, timedOut, aborted }) => {
             if (aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })

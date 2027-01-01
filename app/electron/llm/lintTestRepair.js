@@ -12,13 +12,14 @@
 // the model then edits the affected files and the next round re-checks.
 //
 // Safety: commands run in the workspace root, with a timeout, buffered output,
-// and the sandbox command guard. Non-zero exit = error. Commands are never run
-// through a shell unless shell metacharacters require it.
+// and the sandbox command guard. Non-zero exit = error. Direct binaries use
+// runCommand; shell metacharacters, POSIX shell scripts (sh/bash), and Windows
+// .cmd shims route through runShellCommand, while PowerShell launchers use runScriptLauncher.
 // ───────────────────────────────────────────────────────────────────────────
 
 const path = require('path')
 const { getWorkspaceRoot, checkCommand, isWorkspaceTrusted } = require('../tools/sandbox')
-const { runCommand } = require('../tools/exec')
+const { runCommand, runShellCommand, runScriptLauncher, isShellBinary, quoteCmdArg } = require('../tools/exec')
 const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
 const { resolveToolchain } = require('../languages/toolchain')
 const { parseDiagnostics } = require('../languages/outputParsers')
@@ -107,10 +108,25 @@ async function runOne(cmd, cwd, timeoutMs) {
 
   let result
   if (needsShell) {
-    result = await runCommand(isWin ? 'cmd.exe' : '/bin/sh', [isWin ? '/c' : '-c', cmd], { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else if (isWin) {
     const inv = resolveWindowsInvocation(prog, args)
-    result = await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    if (isShellBinary(inv.file)) {
+      const firstArg = String(inv.args?.[0] || '').toLowerCase()
+      if (firstArg === '/c' || firstArg === '-c') {
+        const rawArgs = (inv.args || []).slice(1)
+        const cmdLine = rawArgs.length > 0 ? rawArgs.map(quoteCmdArg).join(' ') : cmd
+        result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      } else if (/powershell|pwsh/i.test(String(inv.file || ''))) {
+        result = await runScriptLauncher(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      } else {
+        result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      }
+    } else {
+      result = await runCommand(inv.file, inv.args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    }
+  } else if (isShellBinary(prog)) {
+    result = await runShellCommand(cmd, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   } else {
     result = await runCommand(prog, args, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
   }
