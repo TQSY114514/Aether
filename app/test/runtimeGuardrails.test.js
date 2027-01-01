@@ -28,6 +28,16 @@ describe('runtime guardrails (PR #201)', () => {
 
     const planBlocked = dryRunEvaluateCommand('echo hi', [], { agentMode: 'plan' })
     expect(planBlocked.decision).toBe('block')
+
+    const planOverridesAllow = dryRunEvaluateCommand('npm test', rules, { agentMode: 'plan' })
+    expect(planOverridesAllow.decision).toBe('block')
+
+    const compoundRejected = dryRunEvaluateCommand('npm test && rm -rf /tmp/data', [{ action: 'allow', pattern: 'npm test' }], { agentMode: 'act' })
+    expect(compoundRejected.decision).toBe('ask')
+
+    const globalRe = [{ action: 'block', pattern: /curl/g }]
+    expect(dryRunEvaluateCommand('curl http://example.com', globalRe, { agentMode: 'act' }).decision).toBe('block')
+    expect(dryRunEvaluateCommand('curl http://example.com', globalRe, { agentMode: 'act' }).decision).toBe('block')
   })
 
   it('parseRoleMarkdown rejects tools: all on read-only roles and privileged meta-tools', () => {

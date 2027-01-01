@@ -719,6 +719,9 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   const record = {
     subagentId,
     db: db || null,
+    allowedModels: Array.isArray(opts.allowedModels) && opts.allowedModels.length > 0
+      ? opts.allowedModels.slice()
+      : (Array.isArray(parentSubRecord?.allowedModels) ? parentSubRecord.allowedModels.slice() : null),
     parentSessionId: parentSessionId || null,
     parentSubagentId: parentSubRecord?.subagentId ?? null,
     rootSessionId,
@@ -1131,6 +1134,10 @@ async function controlSubagent(opts = {}) {
       opts.newProvider,
       opts.newModel
     )
+    const swapModelName = resolved?.model?.model_name || resolved?.model?.id || newModelId
+    if (Array.isArray(record.allowedModels) && record.allowedModels.length > 0 && !isModelAllowed(swapModelName, record.allowedModels)) {
+      return { ok: false, error: `model_not_allowed (model=${swapModelName})` }
+    }
 
     const myOpGen = (record._controlGeneration = (record._controlGeneration || 0) + 1)
     const oldProvider = record.providerId

@@ -427,9 +427,12 @@ function dryRunEvaluateCommand(command, rules = [], ctx = {}) {
   const list = Array.isArray(rules) ? rules : []
   for (const rule of list) {
     if (!rule || !rule.pattern) continue
+    const action = String(rule.action || 'ask').toLowerCase()
+    const decision = action === 'deny' || action === 'block' ? 'block' : (action === 'allow' ? 'allow' : 'ask')
     let matched = false
     try {
       if (rule.pattern instanceof RegExp) {
+        rule.pattern.lastIndex = 0
         matched = rule.pattern.test(cmd)
       } else {
         const pat = String(rule.pattern)
@@ -437,14 +440,24 @@ function dryRunEvaluateCommand(command, rules = [], ctx = {}) {
           .replace(/[.+^${}()|[\]\\]/g, '\\$&')
           .replace(/\*/g, '.*')
           .replace(/\?/g, '.')
-        matched = new RegExp(`^${glob}$`, 'i').test(cmd) || cmd.toLowerCase().includes(pat.toLowerCase())
+        const exactGlobMatch = new RegExp(`^${glob}$`, 'i').test(cmd)
+        // Conservative: allow rules require full command match so "npm test" never allows "npm test && rm -rf /".
+        matched = decision === 'allow'
+          ? exactGlobMatch
+          : (exactGlobMatch || cmd.toLowerCase().includes(pat.toLowerCase()))
       }
     } catch {
       continue
     }
     if (matched) {
-      const action = String(rule.action || 'ask').toLowerCase()
-      const decision = action === 'deny' || action === 'block' ? 'block' : (action === 'allow' ? 'allow' : 'ask')
+      if (decision === 'allow' && mode === 'plan') {
+        return {
+          decision: 'block',
+          matchedRule: String(rule.pattern),
+          reason: 'commands are blocked in plan mode',
+          hint: 'Switch to Act mode or request approval first.',
+        }
+      }
       return {
         decision,
         matchedRule: String(rule.pattern),

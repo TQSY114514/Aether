@@ -146,7 +146,7 @@ function claimTaskAtomic(db, taskId, ownerId) {
   const owner = String(ownerId)
   try {
     const res = db.prepare(
-      "UPDATE agent_task SET status = 'running', owner_id = ?, updated_at = datetime('now','localtime') WHERE id = ? AND status = 'queued'"
+      "UPDATE agent_task SET status = 'running', owner_id = ?, updated_at = datetime('now','localtime') WHERE id = ? AND status IN ('queued', 'pending')"
     ).run(owner, taskId)
     if (res && Number(res.changes) === 1) {
       return { ok: true, owner, taskId }
