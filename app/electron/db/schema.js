@@ -79,6 +79,8 @@ function createEmptyDatabase(dbPath) {
     result TEXT,
     tool_journal TEXT,
     kind TEXT NOT NULL DEFAULT 'task',
+    continuation_of INTEGER,
+    continuation_count INTEGER NOT NULL DEFAULT 0,
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME
   )`);

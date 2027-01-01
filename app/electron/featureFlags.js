@@ -89,6 +89,7 @@ const FLAG_DEFS = [
   { key: 'agent.oracleAndBlindReview',   default: false, category: 'agent', description: 'Cross-family Oracle second opinion and blind independent diff verification with persistent irrelevant suppression' },
   { key: 'arena.evolutionLoop',          default: false, category: 'agent', description: 'Evolution Loop: infer verify commands, run parallel shadow candidates with dual-judge blind review + simplicity ranking, and archive refs' },
   { key: 'ux.sessionInsights',           default: false, category: 'ux',    description: 'Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions' },
+  { key: 'task.autoContinueOnce',        default: false, category: 'agent', description: 'Interrupted-turn auto-continuation: retire crashed running tasks without replaying them and enqueue at most one visible continue task' },
 ]
 
 const DEFS = Object.freeze(FLAG_DEFS.map(d => Object.freeze({ ...d })))

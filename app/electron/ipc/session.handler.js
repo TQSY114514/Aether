@@ -15,6 +15,9 @@ function registerSessionHandlers(ipcMain, db) {
   ipcMain.handle('session:archive', (_e, id, archived) => {
     const sid = Number(id)
     if (!Number.isInteger(sid) || sid <= 0) return { ok: false, error: 'invalid session id' }
+    if (archived) {
+      try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sid, db) } catch {}
+    }
     return db.archiveSession(sid, archived ? 1 : 0)
   })
   ipcMain.handle('session:fork', (_e, { sessionId, title }) => {
@@ -36,6 +39,7 @@ function registerSessionHandlers(ipcMain, db) {
     }
     const allIds = [sid, ...(delRes?.childIds || [])]
     for (const targetId of allIds) {
+      try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(targetId, db) } catch {}
       try { require('../llm/backgroundTasks').bumpBranchGeneration(targetId) } catch {}
       try { require('../llm/compaction').clearCompactionState(targetId) } catch {}
       try { require('../llm/toolResultMiddleware').cleanupSessionSpills(targetId) } catch {}

@@ -89,6 +89,9 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
     // signal to the renderer. DO NOT clear the map here — the abort handlers in
     // chat:send will delete their own entry after saving content.
     if (sessionId) {
+      try {
+        require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db)
+      } catch {}
       const msgIds = sessionMessagesMap.get(sessionId)
       if (msgIds) {
         for (const mid of msgIds) {
@@ -105,6 +108,7 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   ipcMain.handle('chat:inject', (event, { sessionId, content }) => {
     try {
       if (!sessionId || !content) return { queued: false }
+      try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db) } catch {}
       if (!pendingInjections.has(sessionId)) pendingInjections.set(sessionId, [])
       pendingInjections.get(sessionId).push(content)
       try { getWebContents()?.send('chat:injection-queued', { sessionId, content }) } catch {}

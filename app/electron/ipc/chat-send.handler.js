@@ -153,6 +153,7 @@ function registerChatSendHandler({ ipcMain, db, getWebContents, ctx }) {
         sid = db.createSession({ title: quickTitleOf(text) }).lastInsertRowid
       } else {
         db.touchSession(sid)
+        try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sid, db) } catch {}
       }
 
       const messages = []
@@ -180,6 +181,10 @@ ipcMain.handle('chat:complete', handleChatComplete)
 
   ipcMain.handle('chat:send', async (event, { sessionId, content, modelId, mode = 'normal', regenerate = false, personaId = null, attachments = [], useTools = false, agentMode = 'act', effortLevel = 'medium', thinkingEnabled = true, genParams = {}, systemPrefix = '' }) => {
     try { require('../cron/scheduler').noteUserActivity() } catch {}
+    // User input wins: cancel pending/running auto-continuations even on the early-return inject path.
+    if (!regenerate && sessionId != null) {
+      try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db) } catch {}
+    }
     // Backstop guard: if a tool loop is active for this session, buffer the message
     // as an injection instead of starting a new send turn. Prevents race conditions
     // when the renderer's loopingSessions state hasn't caught up with main-process reality.
@@ -213,6 +218,11 @@ ipcMain.handle('chat:complete', handleChatComplete)
       db.deleteAssistantAfterLastUser(sessionId)
     }
     db.touchSession(sessionId)
+    if (!regenerate && sessionId != null) {
+      try {
+        require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db)
+      } catch {}
+    }
 
     // Expand up to 2 @session:<id> digest mentions as explicitly untrusted data (never elevated into systemPrefix)
     if (typeof content === 'string' && /@session:\d+/.test(content)) {

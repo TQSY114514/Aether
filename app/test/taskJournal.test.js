@@ -19,7 +19,7 @@ describe('P1-4: Task Journaling & Idempotent Crash Recovery', () => {
     const agentTasks = new Map()
     let nextId = 1
     const fakeDb = {
-      getSetting: () => '1',
+      getSetting: (k) => (k === 'feature_flag.scheduler.queue' ? '1' : null),
       createSession: () => ({ lastInsertRowid: nextId++ }),
       addMessage: () => ({ lastInsertRowid: 100 + nextId }),
       updateMessage: () => {},

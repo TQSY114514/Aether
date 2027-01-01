@@ -18,7 +18,7 @@ function localNow() {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
 }
 
-const AGENT_TASK_PATCH_COLS = new Set(['kind', 'status', 'error', 'result', 'attempts', 'priority', 'max_retry', 'tool_journal'])
+const AGENT_TASK_PATCH_COLS = new Set(['kind', 'status', 'error', 'result', 'attempts', 'priority', 'max_retry', 'tool_journal', 'continuation_of', 'continuation_count'])
 
 function taskDbAdapter(raw) {
   return {
@@ -159,16 +159,36 @@ function taskDbAdapter(raw) {
     },
 
     // ── Agent task CRUD ─────────────────────────────────────────────────────
-    createAgentTask({ session_id = null, title, content, model_id = null, agent_mode = 'ask', priority = 0, max_retry = 2 }) {
-      const info = raw.prepare('INSERT INTO agent_task (session_id, title, content, model_id, agent_mode, priority, max_retry) VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run(session_id, title, content, model_id, agent_mode, priority, max_retry)
-      return Number(info.lastInsertRowid)
+    createAgentTask({ session_id = null, parent_session_id = null, title, content, model_id = null, agent_mode = 'ask', priority = 0, max_retry = 2, kind = 'task', status = 'pending', continuation_of = null, continuation_count = 0 }) {
+      try {
+        const info = raw.prepare('INSERT INTO agent_task (session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, continuation_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .run(session_id, parent_session_id, title, content, model_id, agent_mode, priority, max_retry, kind, status, continuation_of, Number(continuation_count) || 0)
+        return Number(info.lastInsertRowid)
+      } catch (err) {
+        const msg = String(err?.message || '')
+        if (msg.includes('no column named continuation_') || msg.includes('no column named parent_session_id') || msg.includes('no column named kind')) {
+          const info = raw.prepare('INSERT INTO agent_task (session_id, title, content, model_id, agent_mode, priority, max_retry) VALUES (?, ?, ?, ?, ?, ?, ?)')
+            .run(session_id, title, content, model_id, agent_mode, priority, max_retry)
+          return Number(info.lastInsertRowid)
+        }
+        throw err
+      }
     },
 
     getAgentTask(id) {
       const row = raw.prepare('SELECT * FROM agent_task WHERE id = ?').get(id)
       if (!row) return null
-      return { ...row, id: Number(row.id), session_id: row.session_id ? Number(row.session_id) : null, model_id: row.model_id ? Number(row.model_id) : null, priority: Number(row.priority), attempts: Number(row.attempts), max_retry: Number(row.max_retry) }
+      return {
+        ...row,
+        id: Number(row.id),
+        session_id: row.session_id ? Number(row.session_id) : null,
+        model_id: row.model_id ? Number(row.model_id) : null,
+        priority: Number(row.priority),
+        attempts: Number(row.attempts),
+        max_retry: Number(row.max_retry),
+        continuation_of: row.continuation_of != null ? Number(row.continuation_of) : null,
+        continuation_count: Number(row.continuation_count) || 0,
+      }
     },
 
     updateAgentTask(id, patch) {
@@ -182,7 +202,17 @@ function taskDbAdapter(raw) {
     listAgentTasks(limit = 100) {
       return raw.prepare('SELECT * FROM agent_task ORDER BY priority DESC, id DESC LIMIT ?')
         .all(limit)
-        .map((r) => ({ ...r, id: Number(r.id), session_id: r.session_id ? Number(r.session_id) : null, model_id: r.model_id ? Number(r.model_id) : null, priority: Number(r.priority), attempts: Number(r.attempts), max_retry: Number(r.max_retry) }))
+        .map((r) => ({
+          ...r,
+          id: Number(r.id),
+          session_id: r.session_id ? Number(r.session_id) : null,
+          model_id: r.model_id ? Number(r.model_id) : null,
+          priority: Number(r.priority),
+          attempts: Number(r.attempts),
+          max_retry: Number(r.max_retry),
+          continuation_of: r.continuation_of != null ? Number(r.continuation_of) : null,
+          continuation_count: Number(r.continuation_count) || 0,
+        }))
     },
   }
 }

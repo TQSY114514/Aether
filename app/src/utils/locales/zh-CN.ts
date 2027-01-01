@@ -2021,6 +2021,10 @@ const strings: Record<string, string> = {
   "evolve.flag_disabled": "请在 设置 > 功能开关 中启用「Evolution Loop」。",
   "evolve.failed": "进化循环执行失败。",
   "evolve.running": "运行中...",
-  "evolve.launch": "启动"
+  "evolve.launch": "启动",
+  "settings.flags.desc.task.autoContinueOnce": "中断轮次自动续跑：重启时将崩溃前运行中的任务标记为中断（不重放），并最多自动入队 1 条可见的 continue 续跑任务",
+  "task.continue_title": "继续：{0}",
+  "task.error.interrupted_by_restart": "因重启中断",
+  "task.error.cancelled_by_user_input": "已因新输入取消"
 }
 export default strings

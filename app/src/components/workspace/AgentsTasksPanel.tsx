@@ -467,12 +467,24 @@ export default function AgentsTasksPanel({
                       <div key={task.id} className="rounded-[10px] border border-[var(--border)] bg-[var(--bg-primary)] p-2.5 space-y-2">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0 space-y-0.5">
-                            <div className="text-xs font-medium text-[var(--text-primary)] truncate" title={task.title}>{task.title || tl(t, 'task.untitled', 'Untitled task')}</div>
+                            <div className="text-xs font-medium text-[var(--text-primary)] truncate" title={task.title}>
+                              {task.title?.startsWith('Continue: ')
+                                ? tl(t, 'task.continue_title', 'Continue: {0}').replace('{0}', task.title.slice('Continue: '.length))
+                                : (task.title || tl(t, 'task.untitled', 'Untitled task'))}
+                            </div>
                             {task.lastProgress && <div className="text-[10.5px] text-[var(--text-muted)] truncate">{task.lastProgress}</div>}
                           </div>
                           <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-md border shrink-0" style={toneBadgeStyle(meta.tone)}>{meta.label}</span>
                         </div>
-                        {task.error && <div className="rounded-md border px-2 py-1 font-mono text-[10.5px] whitespace-pre-wrap break-words" style={toneBadgeStyle('error')}>{task.error}</div>}
+                        {task.error && (
+                          <div className="rounded-md border px-2 py-1 font-mono text-[10.5px] whitespace-pre-wrap break-words" style={toneBadgeStyle('error')}>
+                            {task.error === 'interrupted_by_restart'
+                              ? tl(t, 'task.error.interrupted_by_restart', 'Interrupted by restart')
+                              : task.error === 'cancelled_by_user_input'
+                                ? tl(t, 'task.error.cancelled_by_user_input', 'Cancelled by new user input')
+                                : task.error}
+                          </div>
+                        )}
                         <div className="flex flex-wrap items-center gap-1.5">
                           {canPause && <button type="button" disabled={busy} onClick={() => void handleTaskAction(task, 'pause')} className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium ${BTN_SURFACE}`}><Pause size={10} /><span>{tl(t, 'task.pause', 'Pause')}</span></button>}
                           {canResume && <button type="button" disabled={busy} onClick={() => void handleTaskAction(task, 'resume')} className={`inline-flex items-center gap-1 px-2 py-0.5 text-[10.5px] font-medium ${BTN_SURFACE}`}><Play size={10} /><span>{tl(t, 'task.resume', 'Resume')}</span></button>}
