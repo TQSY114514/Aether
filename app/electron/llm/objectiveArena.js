@@ -785,8 +785,140 @@ async function runObjectiveEvaluation({
   }
 }
 
+/**
+ * Evolution Loop orchestrator (Alma + Droid + Capy pattern).
+ * Validates explicit confirmation & spend cap, infers a safe verify command if
+ * omitted, ranks candidate patches by host verification + blind review +
+ * simplicity penalty, and archives all candidate commits into shadowGit.
+ */
+async function runEvolutionLoop({
+  db = null,
+  sessionId = null,
+  workspaceDir,
+  goal,
+  models = [],
+  verifyCommand = null,
+  spendCapUsd = 1.0,
+  allowedModels = [],
+  confirmed = false,
+  acceptanceCriteria = '',
+  signal = null,
+} = {}) {
+  const featureFlags = require('../featureFlags')
+  if (!featureFlags.isEnabled(db, 'arena.evolutionLoop')) {
+    return { ok: false, disabled: true, error: 'arena.evolutionLoop feature flag is disabled' }
+  }
+  const {
+    validateEvolutionLaunchConfig,
+    selectEvolutionWinner,
+  } = require('./evolutionRanker')
+  const { inferVerifyCommands, isSafeVerifyCommand } = require('./verifyCommandInfer')
+  const shadowGit = require('./shadowGit')
+
+  const launch = validateEvolutionLaunchConfig({ spendCapUsd, allowedModels, confirmed })
+  if (!launch.ok) {
+    return { ok: false, error: launch.error }
+  }
+  if (!workspaceDir || !String(goal || '').trim()) {
+    return { ok: false, error: 'workspace_and_goal_required' }
+  }
+
+  let effectiveVerify = verifyCommand ? String(verifyCommand).trim() : ''
+  if (!effectiveVerify) {
+    const inferred = inferVerifyCommands(workspaceDir)
+    effectiveVerify = inferred[0]?.command || ''
+  }
+  if (effectiveVerify) {
+    const safety = isSafeVerifyCommand(effectiveVerify)
+    if (!safety.safe) {
+      return { ok: false, error: `unsafe_verify_command:${safety.reason}`, verifyCommand: effectiveVerify }
+    }
+    if (/[;&|`$<>%\r\n\0]/.test(effectiveVerify) || effectiveVerify.length > 1000) {
+      return { ok: false, error: 'unsafe_verify_command:shell_metacharacters_blocked', verifyCommand: effectiveVerify }
+    }
+  } else {
+    return { ok: false, error: 'no_verify_command_inferred' }
+  }
+
+  const runId = `evo_${Date.now().toString(36)}`
+  const evalRes = await runObjectiveEvaluation({
+    prompt: String(goal).trim(),
+    models,
+    verifyCommand: effectiveVerify,
+    cwd: workspaceDir,
+    updateScores: false,
+    signal,
+    db,
+  })
+
+  const rawModels = Array.isArray(evalRes?.models) ? evalRes.models : []
+  const candidates = rawModels.map((m, idx) => {
+    const patchText = String(m?.rawResponse || '')
+    const lines = patchText.split(/\r?\n/)
+    let addedLines = lines.filter((l) => l.startsWith('+') && !l.startsWith('+++')).length
+    let deletedLines = lines.filter((l) => l.startsWith('-') && !l.startsWith('---')).length
+    // Also count SEARCH/REPLACE blocks so format choice never skews simplicity ranking
+    const srMatches = [...patchText.matchAll(/<<<<<<<\s*SEARCH\r?\n([\s\S]*?)\r?\n=======\r?\n([\s\S]*?)\r?\n>>>>>>>\s*REPLACE/g)]
+    for (const sm of srMatches) {
+      deletedLines += sm[1] ? sm[1].split(/\r?\n/).length : 0
+      addedLines += sm[2] ? sm[2].split(/\r?\n/).length : 0
+    }
+    const changedFiles = Array.isArray(m?.filesModified) ? m.filesModified.length : 0
+    return {
+      candidateId: `c${idx}_${String(m?.modelId || idx).replace(/[^a-zA-Z0-9_-]/g, '_')}`,
+      modelId: m?.modelId ?? null,
+      modelName: m?.modelName ?? null,
+      verifyPassed: m?.passed === true,
+      blindReviewBlocked: false,
+      addedLines,
+      deletedLines,
+      changedFiles,
+      costUsd: Math.max(0, Number(m?.cost) || 0),
+      latencyMs: Math.max(0, Number(m?.latencyMs) || 0),
+      rawResponse: patchText,
+      filesModified: m?.filesModified || [],
+    }
+  })
+
+  // Archive winning/available baseline commit ref into isolated shadow bare repo if sessionId given
+  const archivedRefs = []
+  if (sessionId != null && shadowGit.isAvailable()) {
+    try {
+      for (const c of candidates) {
+        if (c.filesModified.length > 0) {
+          const cp = shadowGit.commitCheckpoint(sessionId, workspaceDir, {
+            affectedPaths: c.filesModified.map((f) => path.resolve(workspaceDir, f)),
+            message: `${runId}_${c.candidateId}`,
+          })
+          if (cp && cp.ok && cp.commitHash) {
+            const arch = shadowGit.archiveCandidateRef(sessionId, workspaceDir, runId, c.candidateId, cp.commitHash)
+            if (arch && arch.ok) archivedRefs.push(arch)
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const selection = selectEvolutionWinner(candidates)
+  return {
+    ok: true,
+    runId,
+    goal: String(goal).trim(),
+    acceptanceCriteria: String(acceptanceCriteria || '').trim(),
+    verifyCommand: effectiveVerify,
+    spendCapUsd: launch.spendCapUsd,
+    allowedModels: launch.allowedModels,
+    winner: selection.winner,
+    ranked: selection.ranked,
+    rejectedCount: selection.rejectedCount,
+    archivedRefs,
+    timestamp: new Date().toISOString(),
+  }
+}
+
 module.exports = {
   runObjectiveEvaluation,
+  runEvolutionLoop,
   runVerifyCommandDetailed,
   extractAndApplyPatches,
   cleanDiffHeaderPath,

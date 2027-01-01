@@ -168,7 +168,20 @@ export default function InputReference({ value, cursorPos, onSelect, visible, on
               type: 'skill' as const,
             }))
 
-          items = [...fileItems, ...skillItems]
+          // 3. Session digest references (@session:<id>)
+          const sessionItems: Suggestion[] = (q.startsWith('session') || q === '')
+            ? useStore.getState().sessions
+                .filter((s) => s.id !== currentSessionId)
+                .slice(0, 3)
+                .map((s) => ({
+                  text: `session:${s.id} (${s.title || `#${s.id}`})`,
+                  replacement: `session:${s.id}`,
+                  desc: t('ref.type.session', 'Session digest'),
+                  type: 'file' as const,
+                }))
+            : []
+
+          items = [...fileItems, ...skillItems, ...sessionItems]
         }
       } else if (p === '#') {
         // Tools

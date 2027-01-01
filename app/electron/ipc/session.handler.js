@@ -142,6 +142,80 @@ function registerSessionHandlers(ipcMain, db) {
     const messages = db.getMessages(sid)
     return { session: result.session, config: cfg, messages }
   })
+
+  ipcMain.handle('session:insights', (_e, sessionId) => {
+    try {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(db, 'ux.sessionInsights')) {
+        return { ok: false, disabled: true, error: 'ux.sessionInsights feature flag is disabled' }
+      }
+      const sId = Number(sessionId)
+      if (!Number.isInteger(sId) || sId <= 0) {
+        return { ok: false, error: 'invalid_session_id' }
+      }
+      const messages = typeof db.getMessages === 'function' ? (db.getMessages(sId) || []) : []
+      let toolEvents = []
+      if (typeof db.getAuditLog === 'function') {
+        try {
+          const rows = db.getAuditLog(sId, 200) || []
+          for (const r of rows) {
+            const p = r?.payload && typeof r.payload === 'object' ? r.payload : {}
+            const nested = Array.isArray(p.toolCalls) ? p.toolCalls : (Array.isArray(p.tools) ? p.tools : null)
+            if (nested && nested.length > 0) {
+              for (const tc of nested) {
+                toolEvents.push({
+                  name: tc?.tool || tc?.name || 'unknown',
+                  args: tc?.args || tc?.input || null,
+                  error: tc?.error || (tc?.status === 'error' || tc?.ok === false ? (tc?.error || 'error') : null),
+                  status: tc?.status || (tc?.ok === false || tc?.error ? 'error' : 'ok'),
+                  ok: tc?.ok !== false && tc?.status !== 'error' && !tc?.error,
+                })
+              }
+            } else if (p.tool || p.name) {
+              toolEvents.push({
+                name: p.tool || p.name,
+                args: p.args || p.input || null,
+                error: p.error || (r.status === 'error' || p.ok === false ? (p.message || 'error') : null),
+                status: r.status || p.status || (p.ok === false || p.error ? 'error' : 'ok'),
+                ok: p.ok !== false && r.status !== 'error' && p.status !== 'error' && !p.error,
+              })
+            }
+          }
+        } catch {
+          toolEvents = []
+        }
+      }
+      let totalTokens = 0
+      let costUsd = 0
+      if (typeof db.prepare === 'function') {
+        try {
+          const u = db.prepare('SELECT COALESCE(SUM(total_tokens), 0) AS total_tokens, COALESCE(SUM(cost), 0) AS cost FROM usage_log WHERE session_id = ?').get(sId)
+          if (u) {
+            totalTokens = Number(u.total_tokens || 0)
+            costUsd = Number(u.cost || 0)
+          }
+        } catch {}
+      }
+      const { analyzeSessionInsights } = require('../llm/sessionInsights')
+      return { ok: true, ...analyzeSessionInsights({ messages, toolEvents, totalTokens, costUsd }) }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('session:digest', async (_e, { sessionId, goal, maxChars } = {}) => {
+    try {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(db, 'ux.sessionInsights')) {
+        return { ok: false, disabled: true, digest: '', error: 'ux.sessionInsights feature flag is disabled' }
+      }
+      const { buildCompactSessionDigest } = require('../llm/handoff')
+      const digest = await buildCompactSessionDigest(db, sessionId, { goal, maxChars })
+      return { ok: Boolean(digest), digest }
+    } catch (err) {
+      return { ok: false, digest: '', error: err?.message || String(err) }
+    }
+  })
 }
 
 module.exports = { registerSessionHandlers }

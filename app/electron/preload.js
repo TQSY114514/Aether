@@ -96,6 +96,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     getConfig: (id) => ipcRenderer.invoke('session:get-config', id),
     setConfig: (id, config) => ipcRenderer.invoke('session:set-config', id, config),
     setCwd: (id, cwd) => ipcRenderer.invoke('session:set-cwd', id, cwd),
+    insights: (id) => ipcRenderer.invoke('session:insights', id),
+    digest: (opts) => ipcRenderer.invoke('session:digest', opts),
     onCwdChanged: (cb) => subscribe('session:cwd-changed', cb),
   },
   message: {
@@ -125,6 +127,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     savePermissionRule: (name, ruleKey, decision, sessionIds) => ipcRenderer.invoke('chat:permissions:save', { name, ruleKey, decision, sessionIds }),
     removePermissionRule: (name, ruleKey, opts) => ipcRenderer.invoke('chat:permissions:remove', { name, ruleKey, ...(opts || {}) }),
     applyPermissionPreset: (preset) => ipcRenderer.invoke('chat:permissions:applyPreset', { preset }),
+    dryRunPermission: (opts) => ipcRenderer.invoke('chat:permissions:dry-run', opts),
     onToolStream: (cb) => subscribe('chat:tool-stream', cb),
     onHabitProposed: (cb) => subscribe('chat:habit-proposed', cb),
     confirmHabit: (key) => ipcRenderer.invoke('chat:habit-confirm', key),
@@ -172,6 +175,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     objectiveStop: (data) => ipcRenderer.invoke('arena:objective-stop', data),
     autoRoute: (params) => ipcRenderer.invoke('arena:auto-route', params),
     applyPatch: (data) => ipcRenderer.invoke('arena:apply-patch', data),
+    inferVerify: (data) => ipcRenderer.invoke('arena:infer-verify', data),
+    runEvolution: (data) => ipcRenderer.invoke('arena:run-evolution', data),
+    listEvolutionRefs: (data) => ipcRenderer.invoke('arena:list-evolution-refs', data),
     onModelDone: (cb) => subscribe('arena:model-done', cb),
   },
   mcp: {
@@ -219,6 +225,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     pinToAgentsMd: (args) => ipcRenderer.invoke('memory:pin-to-agents-md', args),
     distillSkill: (args) => ipcRenderer.invoke('memory:distill-skill', args),
     consolidate: (opts) => ipcRenderer.invoke('memory:consolidate', opts),
+    dreamHistory: () => ipcRenderer.invoke('memory:dream-history'),
+    dreamRollback: (runId) => ipcRenderer.invoke('memory:dream-rollback', runId),
   },
   kg: {
     graph: (opts) => ipcRenderer.invoke('kg:graph', opts),
@@ -391,6 +399,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   review: {
     run: (opts) => ipcRenderer.invoke('review:run', opts),
     listBackground: (opts) => ipcRenderer.invoke('review:list-background', opts),
+    dismissFinding: (opts) => ipcRenderer.invoke('review:dismiss-finding', opts),
   },
   subagent: {
     list: (opts) => ipcRenderer.invoke('subagent:list', opts),

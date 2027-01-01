@@ -1215,7 +1215,10 @@ async function _consolidateInner(db, opts = {}) {
         type: r.type ?? null,
         origin: r.origin ?? null,
         workspace: r.workspace ? String(r.workspace) : null,
+        confidence: r.confidence != null ? Number(r.confidence) : 1.0,
+        accessCount: r.access_count != null ? Number(r.access_count) : 0,
         lastAccessedAt: r.last_accessed_at ?? null,
+        createdAt: r.created_at ?? null,
       }))
 
       try {
@@ -1288,6 +1291,14 @@ async function _consolidateInner(db, opts = {}) {
         digestIds.push(savedId)
         consolidatedCount += snapshotCandidates.length
         workspacesUpdated++
+        _recordDreamSnapshot(db, {
+          digestId: savedId,
+          createdDigest: expectedDigestId == null,
+          prevDigestContent: expectedDigestContent,
+          workspace: wsKey,
+          candidates: snapshotCandidates,
+          nowMs,
+        })
         break
       } catch (err) {
         if (err?.code === 'STALE_SNAPSHOT' && attempt === 0) {
@@ -1321,6 +1332,125 @@ async function _consolidateInner(db, opts = {}) {
   }
 }
 
+const DREAM_HISTORY_KEY = 'memory.dream_history'
+const MAX_DREAM_HISTORY = 10
+
+function _readDreamHistory(db) {
+  if (!db || typeof db.getSetting !== 'function') return []
+  try {
+    const raw = db.getSetting(DREAM_HISTORY_KEY)
+    const parsed = raw ? JSON.parse(raw) : []
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function _recordDreamSnapshot(db, { digestId, createdDigest, prevDigestContent, workspace, candidates, nowMs }) {
+  if (!db || typeof db.setSetting !== 'function' || !Array.isArray(candidates) || candidates.length === 0) return
+  try {
+    const history = _readDreamHistory(db)
+    const entry = {
+      id: `dream_${nowMs}_${Math.random().toString(36).slice(2, 6)}`,
+      timestamp: new Date(nowMs).toISOString(),
+      workspace: workspace ?? null,
+      digestId: digestId != null ? Number(digestId) : null,
+      createdDigest: Boolean(createdDigest),
+      prevDigestContent: prevDigestContent != null ? String(prevDigestContent) : null,
+      count: candidates.length,
+      rolledBack: false,
+      candidates: candidates.slice(0, 50).map((c) => ({
+        content: String(c.content ?? ''),
+        type: c.type ?? 'fact',
+        origin: c.origin ?? null,
+        workspace: c.workspace ?? null,
+        confidence: c.confidence != null ? Number(c.confidence) : 1.0,
+        accessCount: c.accessCount != null ? Number(c.accessCount) : 0,
+        lastAccessedAt: c.lastAccessedAt ?? null,
+        createdAt: c.createdAt ?? null,
+      })),
+    }
+    const next = [entry, ...history].slice(0, MAX_DREAM_HISTORY)
+    db.setSetting(DREAM_HISTORY_KEY, JSON.stringify(next))
+  } catch {}
+}
+
+function listDreamHistory(db) {
+  return _readDreamHistory(db).map(({ candidates, prevDigestContent, ...meta }) => ({
+    ...meta,
+    candidateCount: Array.isArray(candidates) ? candidates.length : (meta.count || 0),
+  }))
+}
+
+function rollbackDreamRun(db, runId) {
+  if (!db || typeof db.getSetting !== 'function' || typeof db.setSetting !== 'function') {
+    return { ok: false, error: 'db_unavailable' }
+  }
+  const id = String(runId || '').trim()
+  if (!id) return { ok: false, error: 'run_id_required' }
+  const history = _readDreamHistory(db)
+  const targetIdx = history.findIndex((h) => h && h.id === id)
+  if (targetIdx === -1) return { ok: false, error: 'dream_run_not_found' }
+  const target = history[targetIdx]
+  if (target.rolledBack) return { ok: false, error: 'already_rolled_back' }
+  // Prevent out-of-order rollback from clobbering a newer consolidation sharing the same digest row.
+  const newerShared = history.slice(0, targetIdx).some((h) => h && !h.rolledBack && h.digestId != null && h.digestId === target.digestId)
+  if (newerShared) {
+    return { ok: false, error: 'newer_dream_run_exists' }
+  }
+  if (typeof db.transaction !== 'function' || typeof db.prepare !== 'function') {
+    return { ok: false, error: 'db_no_transaction_support' }
+  }
+  try {
+    const txn = db.transaction(() => {
+      let restored = 0
+      const ins = db.prepare('INSERT INTO memory (content, type, origin, workspace, content_norm, confidence, access_count, last_accessed_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, COALESCE(?, datetime(\'now\', \'localtime\')))')
+      const ftsIns = db.prepare('INSERT INTO memories_fts (content, type, memory_id) VALUES (?, ?, ?)')
+      for (const c of Array.isArray(target.candidates) ? target.candidates : []) {
+        const content = String(c.content ?? '')
+        const type = c.type ?? 'fact'
+        const info = ins.run(
+          content,
+          type,
+          c.origin ?? null,
+          c.workspace ?? null,
+          normalizeContent(content),
+          c.confidence != null ? Number(c.confidence) : 1.0,
+          c.accessCount != null ? Number(c.accessCount) : 0,
+          c.lastAccessedAt ?? null,
+          c.createdAt ?? null
+        )
+        const newId = Number(info?.lastInsertRowid)
+        if (Number.isFinite(newId) && newId > 0) {
+          try { ftsIns.run(content, type, newId) } catch {}
+        }
+        restored++
+      }
+      if (target.digestId != null) {
+        const dId = Number(target.digestId)
+        if (target.createdDigest) {
+          try { db.prepare("DELETE FROM memory WHERE id = ? AND type = 'digest'").run(dId) } catch {}
+          try { db.prepare('DELETE FROM memories_fts WHERE memory_id = ?').run(dId) } catch {}
+        } else if (target.prevDigestContent != null) {
+          const prevContent = String(target.prevDigestContent)
+          try { db.prepare("UPDATE memory SET content = ?, content_norm = ? WHERE id = ? AND type = 'digest'").run(prevContent, normalizeContent(prevContent), dId) } catch {}
+          try { db.prepare('UPDATE memories_fts SET content = ? WHERE memory_id = ?').run(prevContent, dId) } catch {}
+        }
+      }
+      target.rolledBack = true
+      target.rolledBackAt = new Date().toISOString()
+      db.setSetting(DREAM_HISTORY_KEY, JSON.stringify(history))
+      return restored
+    })
+    const restored = txn()
+    _memCache = null
+    _memV++
+    return { ok: true, id, restored }
+  } catch (err) {
+    return { ok: false, error: err?.message || 'rollback_failed' }
+  }
+}
+
 module.exports = {
   prefetch,
   prefetchWithDetails,
@@ -1338,5 +1468,7 @@ module.exports = {
   reinforceEchoes,
   validateDigestBody,
   consolidate,
+  listDreamHistory,
+  rollbackDreamRun,
   DIGEST_CHAR_BUDGET,
 }

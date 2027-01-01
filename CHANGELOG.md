@@ -14,6 +14,11 @@ All notable changes to AetherAI are documented here.
   - Bundled native binaries, lazy-loaded i18n locale chunks, and added `powerSaveBlocker` integration.
 - **Documentation & Governance (#200):**
   - Added `CODE_OF_CONDUCT.md`, `docs/README.md`, `docs/subagents.md`, `docs/context-management.md`, and `docs/releasing.md`.
+- **Harness Evolution & Guardrails (#201–#204, #206):**
+  - Added `agent.runtimeGuardrails` (vertical subagent reporting, `tailCount=12` compact reads, `$1.00` hard spend cap, allowed models, atomic task claims via `claimTaskAtomic`, `chat:permissions:dry-run`, `PermissionRulesDryRun`, and `aether rules check` CLI).
+  - Added `agent.oracleAndBlindReview` (`consult_oracle` extended tool gated across all 4 surfaces, cross-family ELO resolver with removed-pin fallback, blind diff review, persistent finding dismissal via `review:dismiss-finding`).
+  - Added `arena.evolutionLoop` (`inferVerifyCommands`, `runEvolutionLoop`, dual-judge simplicity ranking, shadow bare-repo candidate ref archiving, `EvolutionLoopModal`, and `/evolve`).
+  - Added `ux.sessionInsights` (`session:insights`, `session:digest`, `SessionInsightsModal`, `/insights`, `@session:<id>` digest expansion, `DiffChaptersView` Guided Diff chapter view, and Dream consolidation snapshot history/rollback in SQLite `settings`).
 
 ### Changed
 
@@ -29,9 +34,10 @@ All notable changes to AetherAI are documented here.
 
 - **Subagent Isolation, Nesting & CI Fixes (#195):**
   - Enforced `MAX_SUBAGENT_DEPTH = 2`, `MAX_ACTIVE_PER_ROOT = 8`, fail-closed `callerSessionId = null` across peek/transcript/intervene IPC and registry tools, `canAccessSubagent` ownership checks, per-loop cwd-scoped `toolCache`, and `PermissionDialog` focus handling.
-- **Security Audit & Dependency Fixes (#192, #193):**
+- **Security Audit & Dependency Fixes (#192, #193, #205):**
   - Applied security audit hardening and fixed `asar3` / `glob7` / `brace-expansion` dependency issues.
-- **Live Wiring & Dead-Feature Audit Fixes (pending #199):**
+  - Hardcoded `shell: false` in `app/electron/tools/exec.js` (`runCommand`), rejected truthy `opts.shell` (resolving CodeQL #167), and upgraded `github/codeql-action` to `@v4` in `.github/workflows/codeql.yml`.
+- **Live Wiring & Dead-Feature Audit Fixes (#199):**
   - Fixed broken requires in `app/electron/tools/registry.js` (`review_code` with `realpathSync`, workspace/sensitive checks, and `applyMiddleware` redaction; `debug_loop` capped to 1 cycle until inter-cycle edits exist), restored `visualVerifier` project allowlist & `applyMiddleware`, fixed `toolLoop` flag checks & `wsRoot`-scoped `repoMap`, fixed `replay.recordPattern` `NaN` count & ISO UTC ordering, `agentCore` single-loop empty `done` event (while suppressing premature child `done`), `orchestrator` topological labels, `FeatureFlagsCard` `t()` placeholder clobbering, `MemoryEvolutionDomain` `pendingTraces`, `undoLastAction` `sessionId`, `ChatInput` drag-overlay portal, and `ArenaPage` listener cleanup.
 
 ## [1.2.1] - 2026-11-29

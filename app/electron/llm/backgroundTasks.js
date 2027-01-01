@@ -360,6 +360,22 @@ async function maybeDispatch() {
       // Higher priority first; ties go to the older task.
       pending.sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt)
       const t = pending[0]
+      let guardrailsOn = false
+      try {
+        guardrailsOn = require('../featureFlags').isEnabled(_db, 'agent.runtimeGuardrails')
+      } catch { guardrailsOn = false }
+      if (guardrailsOn && _db && typeof _db.prepare === 'function' && t.rowId != null) {
+        const ownerId = `pid:${process.pid}`
+        const claim = claimTaskAtomic(_db, t.rowId, ownerId)
+        if (!claim.ok && claim.error === 'already_claimed') {
+          t.status = claim.status || 'running'
+          persist(t)
+          continue
+        }
+        if (claim.ok) {
+          t.ownerId = ownerId
+        }
+      }
       t.status = 'running'
       persist(t)
       runTask(t)
@@ -1046,7 +1062,10 @@ function restorePendingTasks(db) {
     if (tasks.has(r.id)) continue
     const record = rowToRecord(r)
     // running 恢复成 queued（进程已死，原运行中断——按队列重排重跑）
-    if (st === 'running') record.status = 'queued'
+    if (st === 'running') {
+      record.status = 'queued'
+      persist(record)
+    }
     tasks.set(r.id, record)
     resumed++
   }

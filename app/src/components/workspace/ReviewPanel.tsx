@@ -19,6 +19,7 @@ import {
   type ReviewScope, type ReviewFileItem, type GitDiffResponse, type ReviewRunResponse,
 } from '@/utils/diffHunks'
 import ReviewDiffView, { tr, SEVERITY_COLOR } from './ReviewDiffView'
+import DiffChaptersView from './DiffChaptersView'
 import {
   Search, X, RefreshCw, UnfoldVertical, FoldVertical, GitCommit, Check,
   RotateCcw, Columns2, Rows2, GitBranch, ShieldCheck, ChevronLeft,
@@ -72,6 +73,7 @@ export default function ReviewPanel({
   const [review, setReview] = useState(INIT_REVIEW)
   const [bgReviews, setBgReviews] = useState<BackgroundReviewEntry[]>([])
   const [bgOpen, setBgOpen] = useState(false)
+  const [chaptersOpen, setChaptersOpen] = useState(false)
   const [comments, setComments] = useState<InlineComment[]>([])
 
   const panelRef = useRef<HTMLDivElement>(null)
@@ -360,6 +362,9 @@ export default function ReviewPanel({
             {viewMode === 'unified' ? <Rows2 size={12} /> : <Columns2 size={12} />}
             <span>{viewMode === 'unified' ? tr('review.unified', 'Unified') : tr('review.split', 'Split')}</span>
           </button>
+          <button type="button" onClick={() => setChaptersOpen((v) => !v)} aria-pressed={chaptersOpen} className={TOOL_BTN}>
+            <span>{tr('review.chapters', 'Chapters')}</span>
+          </button>
           <button type="button" onClick={() => { loadGitDiff(scope, false); loadBackgroundReviews() }} disabled={diff.loading} title={tr('review.refresh', 'Refresh diff')} aria-label={tr('review.refresh', 'Refresh diff')} className={`${TOOL_BTN} w-7 px-0`}>
             <RefreshCw size={12} className={diff.loading ? 'animate-spin motion-reduce:animate-none' : ''} />
           </button>
@@ -504,6 +509,11 @@ export default function ReviewPanel({
           </div>
         ) : filteredFiles.length === 0 ? (
           <div className="text-center py-10 text-xs" style={{ color: 'var(--text-muted)' }}>{t('common.no_results')}</div>
+        ) : chaptersOpen ? (
+          <DiffChaptersView
+            files={filteredFiles.map((f) => ({ path: f.path, added: f.added, removed: f.removed }))}
+            onSelectFile={(p) => { setChaptersOpen(false); setExpandedPaths((prev) => ({ ...prev, [p]: true })) }}
+          />
         ) : (
           filteredFiles.map((file) => (
             <ReviewDiffView
@@ -523,7 +533,13 @@ export default function ReviewPanel({
               onAddComment={(entry) => setComments((prev) => [...prev, { ...entry, id: `rc-${Date.now()}-${++commentSeqRef.current}` }])}
               onRemoveComment={(id) => setComments((prev) => prev.filter((c) => c.id !== id))}
               onFixFinding={(f) => dispatchComments(formatFindingsPrompt([f]), [findingToInlineComment(f)], tr('review.fix_sent', 'Sent fix request to chat'))}
-              onDismissFinding={(id) => setReview((r) => ({ ...r, dismissed: { ...r.dismissed, [id]: true } }))}
+              onDismissFinding={(id) => {
+                const target = activeFindings.find((f) => f.id === id) as (ReviewIssue & { fingerprint?: string }) | undefined
+                if (target?.fingerprint && typeof reviewApi?.dismissFinding === 'function') {
+                  void reviewApi.dismissFinding({ fingerprint: target.fingerprint, reason: 'dismissed in review panel' }).catch(() => {})
+                }
+                setReview((r) => ({ ...r, dismissed: { ...r.dismissed, [id]: true } }))
+              }}
             />
           ))
         )}

@@ -574,6 +574,25 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
       }
     },
   },
+  {
+    id: 'insights',
+    name: t('slash.insights', '会话洞察'),
+    description: t('slash.insights_desc', '打开当前会话的规模评级、摩擦诊断与改进提示词建议'),
+    category: 'session',
+    action: () => {
+      window.dispatchEvent(new CustomEvent('aether:open-insights'))
+    },
+  },
+  {
+    id: 'evolve',
+    name: t('slash.evolve', '进化循环'),
+    description: t('slash.evolve_desc', '打开 Evolution Loop 面板（需确认预算上限与允许模型列表）'),
+    category: 'dev',
+    paramHint: '[goal]',
+    action: (arg) => {
+      window.dispatchEvent(new CustomEvent('aether:open-evolve', { detail: { goal: arg || '' } }))
+    },
+  },
 ]
 
 /**

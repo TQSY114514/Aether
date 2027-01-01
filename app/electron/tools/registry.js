@@ -1440,8 +1440,10 @@ const TOOLS = [
       }
     }
 
-    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run') {
-      const flagKey = toolName === 'python_exec' ? 'bridge.python' : 'bridge.wasm'
+    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run' || toolName === 'consult_oracle') {
+      const flagKey = toolName === 'python_exec'
+        ? 'bridge.python'
+        : (toolName === 'wasm_plugin_run' ? 'bridge.wasm' : 'agent.oracleAndBlindReview')
       try {
         const featureFlags = require('../featureFlags')
         if (!featureFlags.isEnabled(ctx?.db, flagKey)) {
@@ -2947,6 +2949,78 @@ TOOLS.push(
       }
       return JSON.stringify({ ok: false, error: `unsupported action: ${action}` })
     },
+  },
+  {
+    name: 'consult_oracle',
+    description: 'Consult a second independent model family (cross-family ELO leader or pinned model) for architectural review, stuck debugging, or trade-off analysis.',
+    risk: 'safe',
+    parameters: {
+      type: 'object',
+      properties: {
+        question: { type: 'string', description: 'Focused question or dilemma to get a second opinion on' },
+        context: { type: 'string', description: 'Optional code snippets, constraints, or options under consideration' },
+        pinnedModel: { type: 'string', description: 'Optional explicit model name/id override' },
+      },
+      required: ['question'],
+    },
+    run: async (args, ctx) => {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(ctx?.db, 'agent.oracleAndBlindReview')) {
+        return JSON.stringify({ ok: false, error: 'agent.oracleAndBlindReview feature flag is disabled' })
+      }
+      const question = String(args?.question || '').trim()
+      if (!question) return JSON.stringify({ ok: false, error: 'question is required' })
+      try {
+        const { resolveSecondOpinionModel } = require('../llm/modelFamily')
+        const { completeChatMessage } = require('../llm/providerAdapter')
+        const { buildRolePrompt } = require('../llm/agentRoles')
+        const db = ctx?.db
+        const picked = resolveSecondOpinionModel({
+          db,
+          currentProviderId: ctx?.provider?.id ?? null,
+          currentModelId: ctx?.model?.id ?? null,
+          currentModelName: ctx?.model?.model_name ?? null,
+          pinnedModel: args?.pinnedModel || null,
+        })
+        if (!picked) {
+          return JSON.stringify({ ok: false, error: 'no_alternate_model_available' })
+        }
+        const provider = db && picked.providerId != null
+          ? (typeof db.getProviderDecrypted === 'function' ? db.getProviderDecrypted(picked.providerId) : db.getProvider?.(picked.providerId))
+          : null
+        const model = db && picked.modelId != null && typeof db.getModel === 'function'
+          ? db.getModel(picked.modelId)
+          : { id: picked.modelId, model_name: picked.modelName }
+        if (!provider || !model) {
+          return JSON.stringify({ ok: false, error: 'oracle_provider_unavailable', picked })
+        }
+        const sys = (typeof buildRolePrompt === 'function' && buildRolePrompt('oracle', question, ctx?.cwd)) ||
+          'You are an independent senior engineering advisor. Critique assumptions, surface risks, and recommend the simplest sound option.'
+        const userParts = [question]
+        if (args?.context) userParts.push(`\n\nContext:\n${String(args.context).slice(0, 12000)}`)
+        const reply = await completeChatMessage({
+          provider,
+          model,
+          messages: [
+            { role: 'system', content: sys },
+            { role: 'user', content: userParts.join('') },
+          ],
+          signal: ctx?.signal,
+          options: { max_tokens: 1500, temperature: 0.2 },
+        })
+        const content = typeof reply === 'string' ? reply : (reply?.content || reply?.text || '')
+        return JSON.stringify({
+          ok: true,
+          model: picked.modelName,
+          family: picked.family,
+          source: picked.source,
+          degraded: picked.degraded,
+          advice: String(content || '').slice(0, 8000),
+        })
+      } catch (err) {
+        return JSON.stringify({ ok: false, error: err?.message || String(err) })
+      }
+    },
   }
 )
 
@@ -2975,9 +3049,12 @@ function toolsPayload(mode, opts = {}) {
     if (!featureFlags.isEnabled(opts?.db, 'gateway.sidecar')) {
       list = list.filter(t => t.name !== 'gateway_sidecar')
     }
+    if (!featureFlags.isEnabled(opts?.db, 'agent.oracleAndBlindReview')) {
+      list = list.filter(t => t.name !== 'consult_oracle')
+    }
   } catch {
     if (!opts?.includeRunScript) list = list.filter(t => t.name !== 'run_script')
-    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar')
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle')
   }
   const raw = list.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (opts && opts.cacheStable === false) return raw

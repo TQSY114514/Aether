@@ -214,6 +214,30 @@ ipcMain.handle('chat:complete', handleChatComplete)
     }
     db.touchSession(sessionId)
 
+    // Expand up to 2 @session:<id> digest mentions as explicitly untrusted data (never elevated into systemPrefix)
+    if (typeof content === 'string' && /@session:\d+/.test(content)) {
+      try {
+        const featureFlags = require('../featureFlags')
+        if (featureFlags.isEnabled(db, 'ux.sessionInsights')) {
+          const { buildCompactSessionDigest } = require('../llm/handoff')
+          const ids = [...new Set([...content.matchAll(/@session:(\d+)/g)].map((m) => Number(m[1])).filter((n) => Number.isInteger(n) && n > 0 && n !== Number(sessionId)))].slice(0, 2)
+          if (ids.length > 0) {
+            const digests = []
+            for (const refId of ids) {
+              const d = await buildCompactSessionDigest(db, refId, { maxChars: 1200 })
+              if (d) {
+                const safe = d.replace(/<\/?untrusted_session_digest[^>]*>/gi, '')
+                digests.push(`<untrusted_session_digest session_id="${refId}">\n${safe}\n</untrusted_session_digest>`)
+              }
+            }
+            if (digests.length > 0) {
+              content = `${content}\n\n${digests.join('\n\n')}`
+            }
+          }
+        }
+      } catch {}
+    }
+
     // Get model & provider
     let model = db.getModel(modelId)
     if (!model) {

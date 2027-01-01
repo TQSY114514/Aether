@@ -8,6 +8,25 @@ export default function MemoryEvolutionDomain() {
   const [strategyStats, setStrategyStats] = useState<{ total: number; entries: any[]; pendingTraces?: number } | null>(null)
   const [reflecting, setReflecting] = useState(false)
   const [section, setSection] = useState<'evolution' | 'store'>('evolution')
+  const [dreamRuns, setDreamRuns] = useState<Array<{ id: string; timestamp: string; workspace: string | null; candidateCount: number; rolledBack?: boolean }>>([])
+  const [rollingBackId, setRollingBackId] = useState<string | null>(null)
+
+  const loadDreamHistory = async () => {
+    try {
+      const res = await window.electronAPI?.memory?.dreamHistory?.()
+      if (res?.ok && Array.isArray(res.runs)) setDreamRuns(res.runs)
+    } catch {}
+  }
+
+  const handleDreamRollback = async (runId: string) => {
+    setRollingBackId(runId)
+    try {
+      await window.electronAPI?.memory?.dreamRollback?.(runId)
+      await loadDreamHistory()
+    } catch {} finally {
+      setRollingBackId(null)
+    }
+  }
 
   const loadStrategy = async () => {
     try {
@@ -29,6 +48,7 @@ export default function MemoryEvolutionDomain() {
         .catch(() => {})
     } catch {}
     loadStrategy()
+    loadDreamHistory()
   }, [])
 
   const handleToggleAutoMemory = async (next: boolean) => {
@@ -158,6 +178,48 @@ export default function MemoryEvolutionDomain() {
                     {t('settings.strategy.empty', 'No strategy entries yet. High-signal rules will be synthesized automatically as you use the agent.')}
                   </p>
                 )}
+              </div>
+            )}
+          </div>
+
+          <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}>
+            <h2 className="text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
+              {t('settings.dream.history_title', 'Dream Consolidation History')}
+            </h2>
+            <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
+              {t('settings.dream.history_desc', 'Recent consolidation snapshots stored in SQLite (max 10). Roll back to restore source entries and remove the digest.')}
+            </p>
+            {dreamRuns.length === 0 ? (
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
+                {t('settings.dream.history_empty', 'No consolidation runs recorded yet.')}
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {dreamRuns.map((run) => (
+                  <div
+                    key={run.id}
+                    className="flex items-center justify-between gap-2 px-2.5 py-2 rounded border text-xs"
+                    style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)' }}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-mono text-[11px] truncate" style={{ color: 'var(--text-primary)' }}>
+                        {run.workspace || 'global'} ({run.candidateCount})
+                      </div>
+                      <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
+                        {run.timestamp}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={Boolean(run.rolledBack) || rollingBackId === run.id}
+                      onClick={() => void handleDreamRollback(run.id)}
+                      className="px-2 py-1 text-[11px] rounded border hover:bg-[var(--bg-secondary)] disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                      style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+                    >
+                      {run.rolledBack ? t('settings.dream.rolled_back', 'Rolled back') : t('settings.dream.rollback', 'Rollback')}
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
           </div>
