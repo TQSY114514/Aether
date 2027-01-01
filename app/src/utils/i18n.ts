@@ -1749,6 +1749,7 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "settings.flags.desc.composer.nextPromptPrediction": "Predict next user prompt in composer when idle",
   "settings.flags.desc.arena.objectiveArena": "Objective Sandbox Arena: run candidate models against a verifiable task and rank by pass/fail + ELO",
   "settings.flags.desc.git.prePushGuard": "Pre-push secret gate: scans what is about to be pushed for credentials and sensitive files, and blocks the push if any are found",
+  "settings.flags.desc.agent.runtimeGuardrails": "Runtime hard guardrails: vertical subagent reporting, compact reads (12 tail), hard spend cap, allowed models, atomic claims, and premature-stop watchdog",
   "settings.flags.collapse": "Collapse",
   "settings.flags.expand": "Show all flags",
   "settings.providers.defaults_tab": "Defaults, Personas & Reasoning",

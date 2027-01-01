@@ -88,6 +88,14 @@ function enqueueTaskNotification(notification) {
  * Drain all pending task notifications for `sessionId` that share the highest
  * pending priority and match the current `branchGeneration` (ZCode dequeueNextBatch).
  */
+const URGENT_NOTIFICATION_STATUSES = new Set(['error', 'failed', 'blocked', 'refused', 'ask', 'merge_conflict'])
+
+function isUrgentNotification(item) {
+  if (!item) return false
+  if (item.urgent === true) return true
+  return URGENT_NOTIFICATION_STATUSES.has(String(item.status || '').toLowerCase())
+}
+
 function dequeueCompletedBatch(sessionId) {
   const key = String(sessionId ?? 'default')
   const currentGen = getBranchGeneration(sessionId)
@@ -103,6 +111,15 @@ function dequeueCompletedBatch(sessionId) {
   )
   if (candidates.length === 0) return Object.freeze([])
 
+  // Capy-inspired urgent bypass: failures, refusals, open Asks, and merge conflicts bypass coalescing.
+  const urgentIdx = _completedNotificationQueue.findIndex(
+    (item) => String(item.parentSessionId ?? item.sessionId ?? 'default') === key && isUrgentNotification(item)
+  )
+  if (urgentIdx !== -1) {
+    const [urgentItem] = _completedNotificationQueue.splice(urgentIdx, 1)
+    return Object.freeze([urgentItem])
+  }
+
   const maxPriority = Math.max(...candidates.map((c) => Number(c.priority) || 0))
   const batch = []
   for (let i = _completedNotificationQueue.length - 1; i >= 0; i -= 1) {
@@ -116,6 +133,30 @@ function dequeueCompletedBatch(sessionId) {
     }
   }
   return Object.freeze(batch)
+}
+
+/**
+ * Atomically claim a queued task in SQLite (`agent_task` table) so parallel
+ * workers never execute the same task twice (Capy Atomic Issue Board pattern).
+ */
+function claimTaskAtomic(db, taskId, ownerId) {
+  if (!db || typeof db.prepare !== 'function' || taskId == null || !ownerId) {
+    return { ok: false, owner: null, error: 'invalid_claim_args' }
+  }
+  const owner = String(ownerId)
+  try {
+    const res = db.prepare(
+      "UPDATE agent_task SET status = 'running', owner_id = ?, updated_at = datetime('now','localtime') WHERE id = ? AND status = 'queued'"
+    ).run(owner, taskId)
+    if (res && Number(res.changes) === 1) {
+      return { ok: true, owner, taskId }
+    }
+    const cur = db.prepare('SELECT status, owner_id FROM agent_task WHERE id = ? LIMIT 1').get(taskId)
+    if (!cur) return { ok: false, owner: null, error: 'task_not_found' }
+    return { ok: false, owner: cur.owner_id || null, status: cur.status, error: 'already_claimed' }
+  } catch (e) {
+    return { ok: false, owner: null, error: String(e?.message || e) }
+  }
 }
 
 function formatNotificationBatch(batch) {
@@ -1033,5 +1074,7 @@ module.exports = {
   bumpBranchGeneration,
   enqueueTaskNotification,
   dequeueCompletedBatch,
+  isUrgentNotification,
+  claimTaskAtomic,
   formatNotificationBatch,
 }

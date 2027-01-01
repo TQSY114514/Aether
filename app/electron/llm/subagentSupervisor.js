@@ -621,6 +621,33 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   // Resolve Provider & Model
   const { provider, model } = resolveProviderAndModel(db, providerId, modelId, opts.provider, opts.model)
 
+  if (opts.spendCapUsd !== undefined || opts.spentUsd !== undefined) {
+    const capCheck = checkSpendCap({ spentUsd: opts.spentUsd, spendCapUsd: opts.spendCapUsd })
+    if (!capCheck.allowed) {
+      return {
+        subagentId: null,
+        status: 'failed',
+        depth,
+        parentSessionId: parentSessionId ?? null,
+        parentSubagentId: parentSubRecord?.subagentId ?? null,
+        rootSessionId,
+        error: `${capCheck.reason} (spent=${capCheck.spentUsd}, cap=${capCheck.spendCapUsd})`,
+      }
+    }
+  }
+  const resolvedModelName = model?.model_name || model?.id || modelId
+  if (Array.isArray(opts.allowedModels) && opts.allowedModels.length > 0 && !isModelAllowed(resolvedModelName, opts.allowedModels)) {
+    return {
+      subagentId: null,
+      status: 'failed',
+      depth,
+      parentSessionId: parentSessionId ?? null,
+      parentSubagentId: parentSubRecord?.subagentId ?? null,
+      rootSessionId,
+      error: `model_not_allowed (model=${resolvedModelName})`,
+    }
+  }
+
   // Resolve effective agentMode with monotonic narrowing (child can never exceed parent)
   const requestedMode = agentMode || getRoleDefaultMode(role, cwd) || 'auto'
   const effectiveParentMode = parentAgentMode || parentSubRecord?.agentMode || null
@@ -981,7 +1008,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
  * @param {number} [opts.tailCount=40]
  * @returns {Array<object>}
  */
-function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 40, callerSessionId } = {}) {
+function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 12, callerSessionId } = {}) {
   let targetIds = []
   if (!subagentIds || subagentIds === '*') {
     targetIds = Array.from(activeSubagents.keys()).filter((id) =>
@@ -1011,7 +1038,7 @@ function peekSubagentStream({ subagentIds, fromSeq = 0, tailCount = 40, callerSe
       record.status = 'stalled_suspected'
     }
 
-    return formatSubagentReport(record, 'Live stream snapshot retrieved.', { fromSeq, tailCount })
+    return formatSubagentReport(record, 'Live stream snapshot retrieved (compact default tail=12).', { fromSeq, tailCount })
   })
 }
 
@@ -1232,6 +1259,59 @@ function isAtMaxSubagentDepth(subagentId, sessionId) {
   return Boolean(rec && (rec.depth || 1) >= MAX_SUBAGENT_DEPTH)
 }
 
+const DEFAULT_SPEND_CAP_USD = 1.0
+
+/**
+ * Hard spend cap check (Capy invariant: checked before every step, hard stop at 100%).
+ */
+function checkSpendCap({ spentUsd = 0, spendCapUsd = DEFAULT_SPEND_CAP_USD } = {}) {
+  const spent = Number(spentUsd)
+  const cap = Number(spendCapUsd)
+  if (!Number.isFinite(cap) || cap <= 0) {
+    return { allowed: true, spentUsd: Number.isFinite(spent) ? spent : 0, spendCapUsd: null, ratio: 0 }
+  }
+  const safeSpent = Number.isFinite(spent) && spent > 0 ? spent : 0
+  const ratio = safeSpent / cap
+  if (safeSpent >= cap) {
+    return { allowed: false, reason: 'spend_cap_exceeded', spentUsd: safeSpent, spendCapUsd: cap, ratio }
+  }
+  return { allowed: true, spentUsd: safeSpent, spendCapUsd: cap, ratio }
+}
+
+/**
+ * Model allowlist check for parallel/evolution runs.
+ */
+function isModelAllowed(modelId, allowedModels) {
+  if (!Array.isArray(allowedModels) || allowedModels.length === 0) return true
+  const target = String(modelId || '').trim().toLowerCase()
+  if (!target) return false
+  return allowedModels.some((m) => String(m || '').trim().toLowerCase() === target)
+}
+
+/**
+ * Vertical reporting check (Capy swarm invariant): block sibling-to-sibling sends
+ * between child subagents sharing the same parent to prevent O(N^2) chatter.
+ */
+function canSendSubagentMessage({ fromSubagentId = null, toSubagentId = null, noReply = false, guardrailsEnabled = true } = {}) {
+  if (!guardrailsEnabled || !fromSubagentId || !toSubagentId) {
+    return { allowed: true, noReply: Boolean(noReply) }
+  }
+  if (String(fromSubagentId) === String(toSubagentId)) {
+    return { allowed: true, noReply: Boolean(noReply) }
+  }
+  const sender = activeSubagents.get(fromSubagentId)
+  const target = activeSubagents.get(toSubagentId)
+  if (sender && target) {
+    const sameParent =
+      (sender.parentSubagentId != null && sender.parentSubagentId === target.parentSubagentId) ||
+      (sender.parentSessionId != null && target.parentSessionId != null && String(sender.parentSessionId) === String(target.parentSessionId))
+    if (sameParent) {
+      return { allowed: false, reason: 'sibling_subagent_send_blocked', noReply: Boolean(noReply) }
+    }
+  }
+  return { allowed: true, noReply: Boolean(noReply) }
+}
+
 module.exports = {
   SubagentLiveBuffer,
   activeSubagents,
@@ -1246,6 +1326,10 @@ module.exports = {
   controlSubagent,
   resolveProviderAndModel,
   resolveSubagentTools,
+  checkSpendCap,
+  isModelAllowed,
+  canSendSubagentMessage,
+  DEFAULT_SPEND_CAP_USD,
   MAX_SUBAGENT_DEPTH,
   MAX_ACTIVE_PER_ROOT,
 }

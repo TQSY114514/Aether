@@ -269,16 +269,28 @@ function parseRoleMarkdown(rawMarkdown, fallbackName, sourcePath = null) {
   const readOnly = readOnlyRaw === true || String(readOnlyRaw).toLowerCase() === 'true'
   const defaultMode = meta.mode || (readOnly ? 'plan' : 'auto')
 
+  const FORBIDDEN_CUSTOM_ROLE_TOOLS = new Set(['exitspecmode', 'generatedroid', 'all'])
   let allowTools = null
   if (Array.isArray(meta.tools)) {
-    allowTools = meta.tools.map(t => String(t).trim()).filter(Boolean)
-  } else if (typeof meta.tools === 'string' && meta.tools.trim() && meta.tools.trim().toLowerCase() !== 'all') {
-    allowTools = meta.tools
-      .trim()
+    const rawList = meta.tools.map(t => String(t).trim()).filter(Boolean)
+    if (rawList.some(t => FORBIDDEN_CUSTOM_ROLE_TOOLS.has(t.toLowerCase()))) {
+      return null
+    }
+    allowTools = rawList
+  } else if (typeof meta.tools === 'string' && meta.tools.trim()) {
+    const rawStr = meta.tools.trim()
+    if (rawStr.toLowerCase() === 'all') {
+      return null
+    }
+    const rawList = rawStr
       .replace(/^\[|\]$/g, '')
       .split(',')
       .map(t => t.trim().replace(/^['"]|['"]$/g, ''))
       .filter(Boolean)
+    if (rawList.some(t => FORBIDDEN_CUSTOM_ROLE_TOOLS.has(t.toLowerCase()))) {
+      return null
+    }
+    allowTools = rawList
   }
 
   return {
