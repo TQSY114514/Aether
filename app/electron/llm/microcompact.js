@@ -67,6 +67,9 @@ function buildDefaultMicrocompactThreshold(autoCompactThreshold = DEFAULT_AUTO_C
   return Math.max(0, Math.min(ratioThreshold, bufferThreshold))
 }
 
+/**
+ * @param {{ config?: { idleThresholdMinutes?: number }, estimatedTokenCount?: number, lastAssistantCompletedAtMs?: number, nowMs?: number, thresholdTokens?: number }} params
+ */
 function resolveMicrocompactTrigger({
   config = {},
   estimatedTokenCount,

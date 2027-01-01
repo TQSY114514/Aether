@@ -319,6 +319,26 @@ function getOrCreateToken(db) {
 
 function getPort() { return _server?.address()?.port || DEFAULT_PORT }
 
+/**
+ * Inspect optional Go `aether-gateway` sidecar availability without starting it.
+ * Gated by the `gateway.sidecar` feature flag (default off).
+ */
+function getSidecarStatus(db = _db) {
+  let enabled = false
+  try {
+    const featureFlags = require('../featureFlags')
+    enabled = Boolean(featureFlags.isEnabled(db, 'gateway.sidecar'))
+  } catch {}
+  let binaryPath = null
+  let available = false
+  try {
+    const goGateway = require('../native/goGateway')
+    binaryPath = typeof goGateway.findGatewayBinary === 'function' ? goGateway.findGatewayBinary() : null
+    available = Boolean(binaryPath)
+  } catch {}
+  return { enabled, available, binaryPath }
+}
+
 module.exports = {
   start,
   stop,
@@ -326,6 +346,7 @@ module.exports = {
   getToken,
   getOrCreateToken,
   getPort,
+  getSidecarStatus,
   registerHandler,
   unregisterHandler,
   DEFAULT_PORT,
