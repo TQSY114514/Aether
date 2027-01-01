@@ -621,8 +621,16 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   // Resolve Provider & Model
   const { provider, model } = resolveProviderAndModel(db, providerId, modelId, opts.provider, opts.model)
 
-  if (opts.spendCapUsd !== undefined || opts.spentUsd !== undefined) {
-    const capCheck = checkSpendCap({ spentUsd: opts.spentUsd, spendCapUsd: opts.spendCapUsd })
+  let guardrailsEnabled = false
+  try {
+    guardrailsEnabled = require('../featureFlags').isEnabled(db, 'agent.runtimeGuardrails')
+  } catch { guardrailsEnabled = false }
+
+  if (guardrailsEnabled || opts.spendCapUsd !== undefined || opts.spentUsd !== undefined) {
+    const capCheck = checkSpendCap({
+      spentUsd: opts.spentUsd,
+      spendCapUsd: opts.spendCapUsd !== undefined ? opts.spendCapUsd : DEFAULT_SPEND_CAP_USD,
+    })
     if (!capCheck.allowed) {
       return {
         subagentId: null,

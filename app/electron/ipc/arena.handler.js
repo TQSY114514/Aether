@@ -634,6 +634,94 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
       return { ok: false, error: err.message }
     }
   })
+
+  ipcMain.handle('arena:infer-verify', (_e, { sessionId, cwd } = {}) => {
+    try {
+      const { getWorkspaceRoot, isAuthorizedWorkspace, isDangerousRoot, hasUnsafeWindowsPrefix, isSensitivePath } = require('../tools/sandbox')
+      const rawRoot = cwd ? String(cwd) : (getWorkspaceRoot(sessionId) || process.cwd())
+      if (hasUnsafeWindowsPrefix(rawRoot) || isDangerousRoot(rawRoot) || isSensitivePath(rawRoot)) {
+        return { ok: false, commands: [], error: 'forbidden_path' }
+      }
+      const wsRoot = path.resolve(rawRoot)
+      if (!isAuthorizedWorkspace(db, wsRoot)) {
+        return { ok: false, commands: [], error: 'unauthorized_workspace' }
+      }
+      const { inferVerifyCommands } = require('../llm/verifyCommandInfer')
+      return { ok: true, workspaceRoot: wsRoot, commands: inferVerifyCommands(wsRoot) }
+    } catch (err) {
+      return { ok: false, commands: [], error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('arena:run-evolution', async (_e, data = {}) => {
+    try {
+      if (!featureFlags.isEnabled(db, 'arena.evolutionLoop')) {
+        return { ok: false, disabled: true, error: 'arena.evolutionLoop feature flag is disabled' }
+      }
+      const { getWorkspaceRoot, isAuthorizedWorkspace, isDangerousRoot, hasUnsafeWindowsPrefix, isSensitivePath } = require('../tools/sandbox')
+      const rawRoot = data?.cwd ? String(data.cwd) : (getWorkspaceRoot(data?.sessionId) || process.cwd())
+      if (hasUnsafeWindowsPrefix(rawRoot) || isDangerousRoot(rawRoot) || isSensitivePath(rawRoot)) {
+        return { ok: false, error: 'forbidden_path' }
+      }
+      const wsRoot = path.resolve(rawRoot)
+      if (!isAuthorizedWorkspace(db, wsRoot)) {
+        return { ok: false, error: 'unauthorized_workspace' }
+      }
+      const allModels = typeof db.getAllModels === 'function' ? db.getAllModels() : []
+      const allowedSet = Array.isArray(data?.allowedModels) && data.allowedModels.length > 0
+        ? new Set(data.allowedModels.map((m) => String(m).trim().toLowerCase()))
+        : null
+      const selected = allModels
+        .filter((m) => {
+          if (Array.isArray(data?.modelIds) && data.modelIds.length > 0) {
+            return data.modelIds.includes(m.id)
+          }
+          if (allowedSet) {
+            return allowedSet.has(String(m.model_name || '').toLowerCase()) || allowedSet.has(String(m.id))
+          }
+          return true
+        })
+        .slice(0, 4)
+        .map((m) => {
+          const prov = typeof db.getProviderDecrypted === 'function'
+            ? db.getProviderDecrypted(m.provider_id)
+            : db.getProvider?.(m.provider_id)
+          return { model: m, provider: prov }
+        })
+        .filter((x) => x.model && x.provider)
+
+      const { runEvolutionLoop } = require('../llm/objectiveArena')
+      return await runEvolutionLoop({
+        db,
+        sessionId: data?.sessionId ?? null,
+        workspaceDir: wsRoot,
+        goal: data?.goal || '',
+        models: selected,
+        verifyCommand: data?.verifyCommand || null,
+        spendCapUsd: data?.spendCapUsd ?? 1.0,
+        allowedModels: Array.isArray(data?.allowedModels) ? data.allowedModels : selected.map((x) => x.model.model_name),
+        confirmed: data?.confirmed === true,
+        acceptanceCriteria: data?.acceptanceCriteria || '',
+      })
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('arena:list-evolution-refs', (_e, { sessionId, cwd, runId } = {}) => {
+    try {
+      const { getWorkspaceRoot, isAuthorizedWorkspace } = require('../tools/sandbox')
+      const rawRoot = cwd ? String(cwd) : (getWorkspaceRoot(sessionId) || process.cwd())
+      const wsRoot = path.resolve(rawRoot)
+      if (!isAuthorizedWorkspace(db, wsRoot)) {
+        return { ok: false, refs: [], error: 'unauthorized_workspace' }
+      }
+      const shadowGit = require('../llm/shadowGit')
+      return { ok: true, refs: shadowGit.listCandidateRefs(sessionId, wsRoot, runId || undefined) }
+    } catch (err) {
+      return { ok: false, refs: [], error: err?.message || String(err) }
+    }
+  })
 }
 
 module.exports = {

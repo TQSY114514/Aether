@@ -56,6 +56,7 @@ const TOOL_AXIS = {
   list_subagents: AXES.FILESYSTEM,
   peek_subagent_stream: AXES.FILESYSTEM,
   control_subagent: AXES.FILESYSTEM,
+  consult_oracle: AXES.NETWORK,
 }
 
 /** 工具 → 轴 */

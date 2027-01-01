@@ -33,6 +33,9 @@ function normalizeIssue(item, idPrefix, idx) {
     line,
     issue: String((item && item.issue) || '').trim(),
     suggestion: String((item && item.suggestion) || '').trim(),
+    category: item && item.category ? String(item.category) : undefined,
+    confidence: item && item.confidence ? String(item.confidence) : undefined,
+    fingerprint: item && item.fingerprint ? String(item.fingerprint) : undefined,
   }
 }
 
@@ -155,6 +158,10 @@ function registerReviewHandlers(ipcMain, db, deps = {}) {
       ? `# Review focus: ${focus}\n\n${combinedDiff}`
       : combinedDiff
 
+    const featureFlags = require('../featureFlags')
+    const oracleEnabled = featureFlags.isEnabled(db, 'agent.oracleAndBlindReview')
+    const blindMode = Boolean(oracleEnabled && (o.blindMode === true || (typeof o.acceptanceCriteria === 'string' && o.acceptanceCriteria.trim())))
+    const acceptanceCriteria = typeof o.acceptanceCriteria === 'string' ? o.acceptanceCriteria.trim().slice(0, 2000) : ''
     const modelName = model.display_name || model.model_name || String(model.id)
     try {
       const reviewRes = await reviewerMod.reviewChanges({
@@ -162,6 +169,9 @@ function registerReviewHandlers(ipcMain, db, deps = {}) {
         model,
         diff: diffInput,
         files: files.map((f) => f.path),
+        blindMode,
+        acceptanceCriteria,
+        db: oracleEnabled ? db : null,
       })
       const summary = String((reviewRes && reviewRes.summary) || '')
       if (/^review failed:/i.test(summary)) {
@@ -182,6 +192,9 @@ function registerReviewHandlers(ipcMain, db, deps = {}) {
         issues,
         summary,
         modelName,
+        blindMode,
+        suppressedCount: Number(reviewRes?.suppressedCount) || 0,
+        blocked: Boolean(reviewRes?.blocked),
       }
     } catch (e) {
       return {
@@ -192,6 +205,13 @@ function registerReviewHandlers(ipcMain, db, deps = {}) {
         error: (e && e.message) || 'code review failed',
       }
     }
+  })
+
+  ipcMain.handle('review:dismiss-finding', (_e, { fingerprint, reason } = {}) => {
+    if (!fingerprint || typeof fingerprint !== 'string') {
+      return { ok: false, error: 'fingerprint_required' }
+    }
+    return reviewerMod.dismissFinding(db, fingerprint, reason || 'marked irrelevant')
   })
 
   ipcMain.handle('review:list-background', (_e, opts = {}) => {

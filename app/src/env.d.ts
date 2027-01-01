@@ -284,6 +284,8 @@ interface Window {
       getConfig: (id: number) => Promise<{ providerId: number | null; modelId: number | null; personaId: number | null } | null>
       setConfig: (id: number, config: any) => Promise<void>
       setCwd: (id: number | string, cwd: string) => Promise<string>
+      insights: (id: number | string) => Promise<{ ok: boolean; disabled?: boolean; size?: string; metrics?: Record<string, number>; findings?: { kind: string; severity: string; detail: string }[]; suggestions?: string[]; improvedPromptDraft?: string; error?: string }>
+      digest: (opts: { sessionId: number | string; goal?: string; maxChars?: number }) => Promise<{ ok: boolean; disabled?: boolean; digest: string; error?: string }>
       onCwdChanged: (cb: (payload: { sessionId: number; cwd: string }) => void) => () => void
     }
     message: {
@@ -313,6 +315,7 @@ interface Window {
       savePermissionRule: (name: string, ruleKey: string, decision?: string, sessionIds?: number[] | null) => Promise<{ ok: boolean; error?: string }>
       removePermissionRule: (name: string, ruleKey: string, opts?: { sessionId?: number | string; scope?: 'session' | 'persisted'; key?: string }) => Promise<{ ok: boolean }>
       applyPermissionPreset: (preset: 'safe_git' | 'test_runners' | 'read_tools') => Promise<{ ok: boolean; added: number }>
+      dryRunPermission: (opts: { command: string; mode?: string; sessionId?: number | string }) => Promise<{ decision: string; matchedRule: string | null; reason: string; hint: string | null }>
       onToolStream: (callback: (payload: { messageId: number; sessionId: number; text: string; done: boolean }) => void) => () => void
       onHabitProposed: (callback: (payload: { key: string; imperative: string; reason: string }) => void) => () => void
       confirmHabit: (key: string) => Promise<{ ok: boolean }>
@@ -382,6 +385,9 @@ interface Window {
       objectiveStop: (data: { runId: string }) => Promise<{ ok: boolean; error?: string }>
       autoRoute: (params?: { prompt?: string; intent?: string }) => Promise<{ intent: string; model_id: number; model_name: string; provider_id: number; provider_name: string; route_reason: string } | null>
       applyPatch: (data: { sessionId?: number | null; content: string; cwd?: string }) => Promise<{ ok: boolean; appliedCount?: number; filesModified?: string[]; conflicts?: string[]; error?: string }>
+      inferVerify: (data?: { sessionId?: number | null; cwd?: string }) => Promise<{ ok: boolean; workspaceRoot?: string; commands: { command: string; source: string; confidence?: string }[]; error?: string }>
+      runEvolution: (data: { sessionId?: number | null; cwd?: string; goal: string; verifyCommand?: string; spendCapUsd?: number; allowedModels?: string[]; modelIds?: number[]; confirmed: boolean; acceptanceCriteria?: string }) => Promise<{ ok: boolean; disabled?: boolean; runId?: string; winner?: any; ranked?: any[]; archivedRefs?: any[]; rejectedCount?: number; error?: string }>
+      listEvolutionRefs: (data?: { sessionId?: number | null; cwd?: string; runId?: string }) => Promise<{ ok: boolean; refs: { ref: string; commitHash: string }[]; error?: string }>
       onModelDone: (callback: (payload: { sessionId: number; result: ArenaResult }) => void) => () => void
     }
     mcp: {
@@ -429,6 +435,8 @@ interface Window {
       pinToAgentsMd: (args: { id: number; content: string; workspace?: string | null }) => Promise<{ success: boolean; targetFile?: string; error?: string }>
       distillSkill: (args: { sessionId: number; clusterIds?: number[] }) => Promise<{ success: boolean; draft?: any; error?: string }>
       consolidate: (opts?: { scopeKey?: string | null; scopeKeys?: (string | null)[] }) => Promise<{ ok: boolean; skipped?: string; yielded?: boolean; consolidated: number; workspaces: number; digestIds?: number[]; errors?: { workspace: string | null; error: string }[]; error?: string }>
+      dreamHistory: () => Promise<{ ok: boolean; runs: { id: string; timestamp: string; workspace: string | null; digestId: number | null; count: number; candidateCount: number; rolledBack?: boolean; rolledBackAt?: string }[]; error?: string }>
+      dreamRollback: (runId: string) => Promise<{ ok: boolean; id?: string; restored?: number; error?: string }>
     }
     learning: {
       overview: () => Promise<{
@@ -680,8 +688,9 @@ interface Window {
       remove: (opts?: { cwd?: string; sessionId?: number | string; taskId?: number | string; name?: string; worktreePath?: string; branch?: string; pruneBranch?: boolean; force?: boolean }) => Promise<{ ok: boolean; path?: string; branch?: string | null; error?: string }>
     }
     review: {
-      run: (opts?: { cwd?: string; sessionId?: number | string; scope?: 'unstaged' | 'staged' | 'all' | 'branch'; baseBranch?: string; modelId?: number | string; focus?: string }) => Promise<{ success: boolean; issues: ReviewIssue[]; summary: string; modelName?: string; error?: string }>
+      run: (opts?: { cwd?: string; sessionId?: number | string; scope?: 'unstaged' | 'staged' | 'all' | 'branch'; baseBranch?: string; modelId?: number | string; focus?: string; blindMode?: boolean; acceptanceCriteria?: string }) => Promise<{ success: boolean; issues: ReviewIssue[]; summary: string; modelName?: string; blindMode?: boolean; suppressedCount?: number; blocked?: boolean; error?: string }>
       listBackground: (opts?: { sessionId?: number | string; limit?: number }) => Promise<BackgroundReviewItem[]>
+      dismissFinding: (opts: { fingerprint: string; reason?: string }) => Promise<{ ok: boolean; fingerprint?: string; error?: string }>
     }
     subagent: {
       list: (opts?: { parentSessionId?: number | string; includeCompleted?: boolean }) => Promise<SubagentSummary[]>

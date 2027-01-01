@@ -98,14 +98,7 @@ function resolveSecondOpinionModel({
         degraded: null,
       }
     }
-    return {
-      providerId: null,
-      modelId: pin,
-      modelName: pin,
-      family: detectModelFamily(pin),
-      source: 'pinned',
-      degraded: null,
-    }
+    // Pinned model is no longer available among enabled candidates; fall through to alternate selection.
   }
 
   const isSameCurrent = (c) => {

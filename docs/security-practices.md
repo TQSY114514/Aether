@@ -101,8 +101,9 @@ dangerous extensions) live in the exec layer — see README "Windows Native".
 - `app/electron/llm/findingsLedger.js` resolves paths with
   `fs.realpathSync.native` and counts EOF-newline-safe line bounds before
   accepting citations.
-- `app/electron/tools/registry.js` (`review_code`) resolves paths against the session workspace root, enforces `isSensitivePath` and workspace containment on both lexical and `realpathSync`-resolved paths, and redacts contents via `app/electron/llm/toolResultMiddleware.js` (`applyMiddleware`) before sending them to the model (pending PR #199 merge).
-- `app/electron/llm/visualVerifier.js` checks `isToolAllowed` via `app/electron/tools/sandbox.js` and passes output through `applyMiddleware` with session `workspaceRoot` (pending PR #199 merge).
+- `app/electron/tools/registry.js` (`review_code`) resolves paths against the session workspace root, enforces `isSensitivePath` and workspace containment on both lexical and `realpathSync`-resolved paths, and redacts contents via `app/electron/llm/toolResultMiddleware.js` (`applyMiddleware`) before sending them to the model (#199).
+- `app/electron/llm/visualVerifier.js` checks `isToolAllowed` via `app/electron/tools/sandbox.js` and passes output through `applyMiddleware` with session `workspaceRoot` (#199).
+- `app/electron/tools/exec.js` (`runCommand`) explicitly rejects truthy `opts.shell` and hardcodes `shell: false` in `child_process.spawn()` (#205, resolving CodeQL #167).
 
 ## Feature flags default conservative
 

@@ -244,6 +244,29 @@ function main() {
     return 0
   }
 
+  // Droid-style rule inspection: `aether rules check <command> [--mode plan|ask|act|yolo] [--json]`
+  if (argv[0] === 'rules' && argv[1] === 'check') {
+    const subOpts = parseArgs(argv.slice(2))
+    const cmd = subOpts._.join(' ').trim()
+    if (!cmd) {
+      console.error('error: command required. e.g. `aether rules check "npm test" --mode plan`')
+      return 1
+    }
+    const { dryRunEvaluateCommand } = require('./electron/llm/permissions')
+    const res = dryRunEvaluateCommand(cmd, [], {
+      agentMode: subOpts.mode ? String(subOpts.mode) : 'ask',
+    })
+    if (subOpts.json) {
+      console.log(JSON.stringify(res, null, 2))
+    } else {
+      console.log(`decision: ${res.decision}`)
+      if (res.matchedRule) console.log(`matchedRule: ${res.matchedRule}`)
+      if (res.reason) console.log(`reason: ${res.reason}`)
+      if (res.hint) console.log(`hint: ${res.hint}`)
+    }
+    return 0
+  }
+
   // P1-07 / P1-08: aether recipe list / aether recipe run <id>
   if (argv[0] === 'recipe') {
     const recipesModule = require('./electron/recipes/registry')

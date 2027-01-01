@@ -249,11 +249,21 @@ export default function ArenaPage() {
           </div>
         </div>
 
-        {/* Tab Switcher */}
-        <div
-          className="flex items-center p-0.5 rounded-md border text-xs font-medium"
-          style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
-        >
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent('aether:open-evolve'))}
+            className="px-2.5 py-1 rounded-md border text-xs font-medium hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-primary)' }}
+          >
+            {t('evolve.title', 'Evolution Loop')}
+          </button>
+
+          {/* Tab Switcher */}
+          <div
+            className="flex items-center p-0.5 rounded-md border text-xs font-medium"
+            style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}
+          >
           <button
             type="button"
             onClick={() => setActiveTab('compare')}
@@ -294,6 +304,7 @@ export default function ArenaPage() {
               {t('arena.tab.benchmark')} (<span className="font-mono tabular-nums">{leaderboard.length}</span>)
             </span>
           </button>
+          </div>
         </div>
       </div>
 

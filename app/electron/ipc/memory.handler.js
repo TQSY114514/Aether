@@ -195,6 +195,24 @@ function registerMemoryHandlers(ipcMain, db) {
       return { ok: false, consolidated: 0, workspaces: 0, error: err?.message || 'consolidate_failed' }
     }
   })
+
+  ipcMain.handle('memory:dream-history', () => {
+    try {
+      const autoMemory = require('../llm/autoMemory')
+      return { ok: true, runs: autoMemory.listDreamHistory(db) }
+    } catch (err) {
+      return { ok: false, runs: [], error: err?.message || 'dream_history_failed' }
+    }
+  })
+
+  ipcMain.handle('memory:dream-rollback', (_e, runId) => {
+    try {
+      const autoMemory = require('../llm/autoMemory')
+      return autoMemory.rollbackDreamRun(db, runId)
+    } catch (err) {
+      return { ok: false, error: err?.message || 'dream_rollback_failed' }
+    }
+  })
 }
 
 module.exports = { registerMemoryHandlers }

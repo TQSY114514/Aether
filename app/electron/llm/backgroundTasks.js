@@ -360,6 +360,19 @@ async function maybeDispatch() {
       // Higher priority first; ties go to the older task.
       pending.sort((a, b) => b.priority - a.priority || a.createdAt - b.createdAt)
       const t = pending[0]
+      let guardrailsOn = false
+      try {
+        guardrailsOn = require('../featureFlags').isEnabled(_db, 'agent.runtimeGuardrails')
+      } catch { guardrailsOn = false }
+      if (guardrailsOn && _db && t.rowId != null) {
+        const ownerId = `pid:${process.pid}`
+        const claim = claimTaskAtomic(_db, t.rowId, ownerId)
+        if (!claim.ok) {
+          t.status = claim.status || 'running'
+          continue
+        }
+        t.ownerId = ownerId
+      }
       t.status = 'running'
       persist(t)
       runTask(t)

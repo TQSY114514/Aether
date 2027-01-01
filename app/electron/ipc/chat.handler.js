@@ -302,6 +302,24 @@ The user is asking a quick side question about the ongoing conversation.
   ipcMain.handle('chat:permissions:applyPreset', (_e, { preset }) => {
     return allowRulesStore.applyPreset(db, preset)
   })
+  ipcMain.handle('chat:permissions:dry-run', (_e, { command, mode, sessionId } = {}) => {
+    try {
+      const { dryRunEvaluateCommand } = require('../llm/permissions')
+      const listed = allowRulesStore.listAll(sessionId)
+      const rawRules = [
+        ...(Array.isArray(listed?.persisted) ? listed.persisted : []),
+        ...(Array.isArray(listed?.session) ? listed.session : []),
+      ]
+      const rules = rawRules
+        .filter((r) => r && r.ruleKey && (!r.tool || r.tool === 'run_command' || r.tool === '*'))
+        .map((r) => ({ action: r.decision || 'ask', pattern: String(r.ruleKey) }))
+      return dryRunEvaluateCommand(String(command || ''), rules, {
+        agentMode: mode ? String(mode) : 'ask',
+      })
+    } catch (e) {
+      return { decision: 'ask', matchedRule: null, reason: String(e?.message || e), hint: null }
+    }
+  })
 
   // ─── Test & Lint On-Demand (Claude Code / Aider alignment) ────────────────
   ipcMain.handle('chat:test', async (_e, { cwd, sessionId, args } = {}) => {

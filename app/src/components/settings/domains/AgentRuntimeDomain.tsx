@@ -4,6 +4,7 @@ import { Clock, Save, Check } from 'lucide-react'
 import { t } from '@/utils/i18n'
 import AgentSettings from '@/components/settings/AgentSettings'
 import PermissionRulesSettings from '@/components/settings/PermissionRulesSettings'
+import PermissionRulesDryRun from '@/components/settings/PermissionRulesDryRun'
 import AdvancedSettings from '@/components/settings/AdvancedSettings'
 
 export default function AgentRuntimeDomain() {
@@ -45,6 +46,9 @@ export default function AgentRuntimeDomain() {
 
       {/* High-Risk Action & Tool Permission Rules (Global or Session-Scoped) */}
       <PermissionRulesSettings />
+
+      {/* Dry-run command evaluator against current rules and mode */}
+      <PermissionRulesDryRun />
 
       {/* Timeouts & Session Budget Limits */}
       <div className="rounded-[10px] border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}>

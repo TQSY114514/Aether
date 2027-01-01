@@ -142,6 +142,65 @@ function registerSessionHandlers(ipcMain, db) {
     const messages = db.getMessages(sid)
     return { session: result.session, config: cfg, messages }
   })
+
+  ipcMain.handle('session:insights', (_e, sessionId) => {
+    try {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(db, 'ux.sessionInsights')) {
+        return { ok: false, disabled: true, error: 'ux.sessionInsights feature flag is disabled' }
+      }
+      const sId = Number(sessionId)
+      if (!Number.isInteger(sId) || sId <= 0) {
+        return { ok: false, error: 'invalid_session_id' }
+      }
+      const messages = typeof db.getMessages === 'function' ? (db.getMessages(sId) || []) : []
+      let toolEvents = []
+      if (typeof db.getAuditLog === 'function') {
+        try {
+          const rows = db.getAuditLog(sId, 200) || []
+          toolEvents = rows.map((r) => {
+            const p = r?.payload && typeof r.payload === 'object' ? r.payload : {}
+            return {
+              name: p.tool || p.name || r.event_type || 'unknown',
+              args: p.args || p.input || null,
+              error: p.error || (r.status === 'error' ? (p.message || 'error') : null),
+              status: r.status || p.status || (p.ok === false ? 'error' : 'ok'),
+              ok: p.ok !== false && r.status !== 'error' && !p.error,
+            }
+          })
+        } catch {
+          toolEvents = []
+        }
+      }
+      let totalTokens = 0
+      let costUsd = 0
+      if (typeof db.getSessionStats === 'function') {
+        try {
+          const st = db.getSessionStats(sId)
+          totalTokens = Number(st?.totalTokens || st?.tokens || 0)
+          costUsd = Number(st?.costUsd || st?.cost || 0)
+        } catch {}
+      }
+      const { analyzeSessionInsights } = require('../llm/sessionInsights')
+      return { ok: true, ...analyzeSessionInsights({ messages, toolEvents, totalTokens, costUsd }) }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('session:digest', async (_e, { sessionId, goal, maxChars } = {}) => {
+    try {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(db, 'ux.sessionInsights')) {
+        return { ok: false, disabled: true, digest: '', error: 'ux.sessionInsights feature flag is disabled' }
+      }
+      const { buildCompactSessionDigest } = require('../llm/handoff')
+      const digest = await buildCompactSessionDigest(db, sessionId, { goal, maxChars })
+      return { ok: Boolean(digest), digest }
+    } catch (err) {
+      return { ok: false, digest: '', error: err?.message || String(err) }
+    }
+  })
 }
 
 module.exports = { registerSessionHandlers }

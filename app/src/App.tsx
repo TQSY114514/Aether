@@ -23,6 +23,7 @@ const SettingPage = lazy(loadSettingPage)
 const CheckpointTimelineDrawer = lazy(() => import('@/components/chat/CheckpointTimelineDrawer'))
 const BtwDrawer = lazy(() => import('@/components/chat/BtwDrawer'))
 const HandoffModal = lazy(() => import('@/components/chat/HandoffModal'))
+const HarnessModalsHost = lazy(() => import('@/components/chat/HarnessModalsHost'))
 const FirstRunWizard = lazy(() => import('@/components/onboarding/FirstRunWizard'))
 
 const VIEW_TITLES: Record<string, string> = {
@@ -424,6 +425,9 @@ export default function App() {
             <HandoffModal />
           </Suspense>
         )}
+        <Suspense fallback={null}>
+          <HarnessModalsHost />
+        </Suspense>
         <PermissionDialog />
         <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} />
         <ShortcutOverlay open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
