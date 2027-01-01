@@ -34,8 +34,8 @@ export function isGeneratedDiffPath(filePath: string): boolean {
 export function classifyDiffRisk(filePath: string): DiffRiskLevel {
   const norm = String(filePath || '').replace(/\\/g, '/')
   if (isGeneratedDiffPath(norm)) return 'low'
-  if (HIGH_RISK_RE.test(norm)) return 'high'
   if (/(?:^|\/)(?:test|tests|__tests__|docs?)\//i.test(norm) || /\.md$/i.test(norm)) return 'low'
+  if (HIGH_RISK_RE.test(norm)) return 'high'
   return 'medium'
 }
 
@@ -44,7 +44,8 @@ function chapterKeyFor(filePath: string): string {
   if (isGeneratedDiffPath(norm)) return 'generated'
   const parts = norm.split('/').filter(Boolean)
   if (parts.length <= 1) return 'root'
-  if (parts[0] === 'app' && parts.length >= 3) {
+  if (parts.length === 2) return parts[0]
+  if (parts[0] === 'app' && parts.length >= 4) {
     return `${parts[0]}/${parts[1]}/${parts[2]}`
   }
   return `${parts[0]}/${parts[1]}`
