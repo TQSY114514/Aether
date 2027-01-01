@@ -155,10 +155,10 @@ function findCsharpTarget(rootDir) {
     const csprojs = entries.filter((n) => n.toLowerCase().endsWith('.csproj'))
     // Only pass an explicit target when both .sln and .csproj coexist (avoids MSB1011).
     let picked = null
-    if (slns.length > 0 && csprojs.length > 0) picked = slns[0]
-    else if (slns.length > 1) picked = slns[0]
-    else if (csprojs.length > 1) picked = csprojs[0]
-    return picked && safeNameRe.test(picked) ? picked : null
+    if (slns.length > 0 && csprojs.length > 0) picked = slns.find((n) => safeNameRe.test(n)) || null
+    else if (slns.length > 1) picked = slns.find((n) => safeNameRe.test(n)) || null
+    else if (csprojs.length > 1) picked = csprojs.find((n) => safeNameRe.test(n)) || null
+    return picked
   } catch {}
   return null
 }
