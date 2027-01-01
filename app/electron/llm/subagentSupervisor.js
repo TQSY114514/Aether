@@ -847,18 +847,9 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           messages: record.completedMessages,
           tools: record.tools,
           findingsLedger: guardedLedger,
-          getPendingInjections: () => {
-            try {
-              const pending = steering.getPendingInjections(targetSessionId)
-              if (pending && pending.length > 0) return pending
-            } catch {}
-            return record.steeringQueue.map((m) => m.content)
-          },
+          getPendingInjections: () => record.steeringQueue.map((m) => m.content),
           clearPendingInjections: () => {
             record.steeringQueue = []
-            try {
-              steering.getPendingInjections(targetSessionId)
-            } catch {}
           },
           onThinkingDelta: (delta) => {
             if (record._runGeneration !== runGen) return

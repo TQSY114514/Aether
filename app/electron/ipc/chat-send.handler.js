@@ -109,6 +109,8 @@ function registerChatSendHandler({ ipcMain, db, getWebContents, ctx }) {
     abortControllers,
     activeToolLoops,
     pendingInjections,
+    enqueuePendingInjection,
+    emitQueueUpdated,
     sessionMessagesMap,
     registerSessionMessages,
     allowRulesStore,
@@ -188,10 +190,19 @@ ipcMain.handle('chat:complete', handleChatComplete)
     // Backstop guard: if a tool loop is active for this session, buffer the message
     // as an injection instead of starting a new send turn. Prevents race conditions
     // when the renderer's loopingSessions state hasn't caught up with main-process reality.
-    if (activeToolLoops.has(sessionId) && content && !regenerate) {
-      if (!pendingInjections.has(sessionId)) pendingInjections.set(sessionId, [])
-      pendingInjections.get(sessionId).push(content)
-      try { getWebContents()?.send('chat:injection-queued', { sessionId, content }) } catch {}
+    const _hasAtts = Array.isArray(attachments) && attachments.length > 0
+    if (activeToolLoops.has(sessionId) && (content || _hasAtts) && !regenerate) {
+      if (typeof enqueuePendingInjection === 'function') {
+        enqueuePendingInjection(sessionId, {
+          content: content || '',
+          attachments,
+          frozenConfig: { modelId, agentMode, effortLevel, thinkingEnabled },
+        })
+      } else {
+        if (!pendingInjections.has(sessionId)) pendingInjections.set(sessionId, [])
+        pendingInjections.get(sessionId).push({ id: Date.now(), content: content || '', attachments: [], createdAt: Date.now(), frozenConfig: { modelId, agentMode, effortLevel, thinkingEnabled } })
+        try { getWebContents()?.send('chat:injection-queued', { sessionId, content: content || '' }) } catch {}
+      }
       return { messageId: 0, queued: true }
     }
     // Save user message
@@ -769,7 +780,10 @@ ipcMain.handle('chat:complete', handleChatComplete)
             onFileSummary: (summary) => { mergeFileSummary(summary, runIdx) },
             ...cb,
             getPendingInjections: () => pendingInjections.get(sessionId) || [],
-            clearPendingInjections: () => pendingInjections.delete(sessionId),
+            clearPendingInjections: () => {
+              pendingInjections.delete(sessionId)
+              if (typeof emitQueueUpdated === 'function') emitQueueUpdated(sessionId)
+            },
           })
         }
         // ── Overflow self-heal（P0）：compact → retry，三重防误触 ──────────

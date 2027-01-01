@@ -2027,6 +2027,13 @@ const strings: Record<string, string> = {
   "settings.flags.desc.task.autoContinueOnce": "中斷輪次自動續跑：重啟時將崩潰前執行中的任務標記為中斷（不重放），並最多自動入隊 1 條可見的 continue 續跑任務",
   "task.continue_title": "繼續：{0}",
   "task.error.interrupted_by_restart": "因重啟中斷",
-  "task.error.cancelled_by_user_input": "已因新輸入取消"
+  "task.error.cancelled_by_user_input": "已因新輸入取消",
+  "queue.steer": "引導",
+  "queue.steer_tooltip": "立即插入當前正在執行的輪次",
+  "queue.move_top": "置頂",
+  "queue.config_diff": "設定已變更：{0}",
+  "queue.midturn_title": "輪中待插入",
+  "queue.midturn_hint": "將在下一步模型呼叫前注入",
+  "queue.restore_draft": "恢復原草稿"
 }
 export default strings

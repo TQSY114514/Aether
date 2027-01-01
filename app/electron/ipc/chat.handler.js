@@ -14,9 +14,41 @@ const trajectory = require('../llm/trajectory')
 // Per-request abort controllers to avoid race conditions
 const abortControllers = new Map()
 
-// Feature B: track active tool loops and buffered injection messages.
+// Feature B: track active tool loops and structured buffered injection messages.
 const activeToolLoops = new Set() // sessionIds with a running tool loop
-const pendingInjections = new Map() // sessionId -> string[] of pending injections
+const pendingInjections = new Map() // sessionId -> QueueEntry[]
+let _queueSeq = 1
+
+function normalizeQueueEntry(input) {
+  if (typeof input === 'string') {
+    return { id: _queueSeq++, content: input, attachments: [], createdAt: Date.now(), frozenConfig: null }
+  }
+  const src = input && typeof input === 'object' ? input : {}
+  const content = typeof src.content === 'string' ? src.content : ''
+  const attachments = Array.isArray(src.attachments)
+    ? src.attachments.map((a) => ({ name: String(a?.name || ''), mime: String(a?.mime || ''), kind: a?.kind === 'image' ? 'image' : 'text' }))
+    : []
+  const fc = src.frozenConfig && typeof src.frozenConfig === 'object'
+    ? {
+        modelId: src.frozenConfig.modelId != null ? Number(src.frozenConfig.modelId) : null,
+        agentMode: src.frozenConfig.agentMode ? String(src.frozenConfig.agentMode) : null,
+        effortLevel: src.frozenConfig.effortLevel ? String(src.frozenConfig.effortLevel) : null,
+        thinkingEnabled: typeof src.frozenConfig.thinkingEnabled === 'boolean' ? src.frozenConfig.thinkingEnabled : null,
+      }
+    : null
+  return {
+    id: _queueSeq++,
+    content,
+    attachments,
+    createdAt: Number(src.createdAt) || Date.now(),
+    frozenConfig: fc,
+  }
+}
+
+function getQueueSnapshot(sessionId) {
+  const list = pendingInjections.get(sessionId)
+  return Array.isArray(list) ? list.map((item) => ({ ...item, attachments: Array.isArray(item.attachments) ? [...item.attachments] : [] })) : []
+}
 
 // Per-session message tracking for abortControllers cleanup on session delete.
 let sessionMessagesMap = new Map() // sessionId -> Set<messageId>
@@ -37,6 +69,7 @@ function cleanupSessionControllers(sessionId) {
     }
     sessionMessagesMap.delete(sessionId)
   }
+  pendingInjections.delete(sessionId)
   if (sideAbortControllers.has(sessionId)) {
     try { sideAbortControllers.get(sessionId).abort() } catch {}
     sideAbortControllers.delete(sessionId)
@@ -59,6 +92,21 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   auditLog.setDb(db)
   checkpoints.setDb(db)
   if (typeof allowRulesStore.setDb === 'function') allowRulesStore.setDb(db)
+  const emitQueueUpdated = (sessionId) => {
+    try {
+      const wc = getWebContents?.()
+      if (wc && !wc.isDestroyed()) wc.send('chat:queue:updated', { sessionId, items: getQueueSnapshot(sessionId) })
+    } catch {}
+  }
+  const enqueuePendingInjection = (sessionId, entry) => {
+    const item = normalizeQueueEntry(entry)
+    if (!item.content && item.attachments.length === 0) return null
+    if (!pendingInjections.has(sessionId)) pendingInjections.set(sessionId, [])
+    pendingInjections.get(sessionId).push(item)
+    try { getWebContents()?.send('chat:injection-queued', { sessionId, content: item.content, item }) } catch {}
+    emitQueueUpdated(sessionId)
+    return item
+  }
   try {
     const scheduler = require('../cron/scheduler')
     if (typeof scheduler.registerBusyChecker === 'function') {
@@ -76,6 +124,8 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
     abortControllers,
     activeToolLoops,
     pendingInjections,
+    enqueuePendingInjection,
+    emitQueueUpdated,
     sessionMessagesMap,
     registerSessionMessages,
     allowRulesStore,
@@ -105,17 +155,80 @@ function registerChatHandlers(ipcMain, db, getWebContents) {
   // Feature B: mid-turn message injection. The renderer calls this when a tool loop
   // is running for the session. The message is buffered and consumed at the next loop
   // iteration instead of starting a new send turn.
-  ipcMain.handle('chat:inject', (event, { sessionId, content }) => {
+  ipcMain.handle('chat:inject', (event, { sessionId, content, attachments, frozenConfig } = {}) => {
     try {
-      if (!sessionId || !content) return { queued: false }
+      const hasAttachments = Array.isArray(attachments) && attachments.length > 0
+      if (!sessionId || (!content && !hasAttachments)) return { queued: false }
       try { require('../llm/backgroundTasks').cancelPendingContinuationsForSession(sessionId, db) } catch {}
-      if (!pendingInjections.has(sessionId)) pendingInjections.set(sessionId, [])
-      pendingInjections.get(sessionId).push(content)
-      try { getWebContents()?.send('chat:injection-queued', { sessionId, content }) } catch {}
-      return { queued: true }
+      const item = enqueuePendingInjection(sessionId, { content: content || '', attachments, frozenConfig })
+      return { queued: Boolean(item), item }
     } catch {
       return { queued: false }
     }
+  })
+
+  ipcMain.handle('chat:queue:list', (_e, { sessionId } = {}) => {
+    if (!sessionId) return { items: [] }
+    return { items: getQueueSnapshot(sessionId) }
+  })
+
+  ipcMain.handle('chat:queue:reorder', (_e, { sessionId, fromIndex, toIndex } = {}) => {
+    const list = pendingInjections.get(sessionId)
+    if (!Array.isArray(list)) return { ok: false, items: [] }
+    const from = Number(fromIndex)
+    const to = Number(toIndex)
+    if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < 0 || from >= list.length || to >= list.length) {
+      return { ok: false, items: getQueueSnapshot(sessionId) }
+    }
+    const [moved] = list.splice(from, 1)
+    list.splice(to, 0, moved)
+    emitQueueUpdated(sessionId)
+    return { ok: true, items: getQueueSnapshot(sessionId) }
+  })
+
+  ipcMain.handle('chat:queue:update', (_e, { sessionId, id, content } = {}) => {
+    const list = pendingInjections.get(sessionId)
+    if (!Array.isArray(list) || typeof content !== 'string') return { ok: false, items: getQueueSnapshot(sessionId) }
+    const entry = list.find((item) => item.id === Number(id))
+    if (!entry) return { ok: false, items: getQueueSnapshot(sessionId) }
+    const next = content.trim()
+    if (!next && (!entry.attachments || entry.attachments.length === 0)) {
+      return { ok: false, items: getQueueSnapshot(sessionId) }
+    }
+    entry.content = content
+    emitQueueUpdated(sessionId)
+    return { ok: true, items: getQueueSnapshot(sessionId) }
+  })
+
+  ipcMain.handle('chat:queue:remove', (_e, { sessionId, id } = {}) => {
+    const list = pendingInjections.get(sessionId)
+    if (!Array.isArray(list)) return { ok: false, items: [] }
+    const idx = list.findIndex((item) => item.id === Number(id))
+    if (idx === -1) return { ok: false, items: getQueueSnapshot(sessionId) }
+    list.splice(idx, 1)
+    if (list.length === 0) pendingInjections.delete(sessionId)
+    emitQueueUpdated(sessionId)
+    return { ok: true, items: getQueueSnapshot(sessionId) }
+  })
+
+  ipcMain.handle('chat:queue:steer', (_e, { sessionId, id } = {}) => {
+    if (!activeToolLoops.has(sessionId)) {
+      return { ok: false, steered: false, items: getQueueSnapshot(sessionId) }
+    }
+    const list = pendingInjections.get(sessionId)
+    if (!Array.isArray(list)) return { ok: false, steered: false, items: [] }
+    const idx = list.findIndex((item) => item.id === Number(id))
+    if (idx === -1) return { ok: false, steered: false, items: getQueueSnapshot(sessionId) }
+    const [entry] = list.splice(idx, 1)
+    if (list.length === 0) pendingInjections.delete(sessionId)
+    const text = Array.isArray(entry.attachments) && entry.attachments.length > 0
+      ? (entry.content
+          ? `${entry.content}\n[Attachments: ${entry.attachments.map((a) => a?.name).filter(Boolean).join(', ')}]`
+          : `[Attachments: ${entry.attachments.map((a) => a?.name).filter(Boolean).join(', ')}]`)
+      : entry.content
+    if (text) steering.steer(sessionId, text, 'high')
+    emitQueueUpdated(sessionId)
+    return { ok: true, steered: Boolean(text), items: getQueueSnapshot(sessionId) }
   })
 
   // Side Questions (BTW / 旁支提问): read-only query over current session context without interrupting agent
@@ -768,4 +881,4 @@ The user is asking a quick side question about the ongoing conversation.
 // estimateTextTokens is imported from compaction.js in chat-send.handler.js
 // now that the bulk of the logic lives there.
 
-module.exports = { registerChatHandlers, clearAllowRules, registerSessionMessages, cleanupSessionControllers }
+module.exports = { registerChatHandlers, clearAllowRules, registerSessionMessages, cleanupSessionControllers, activeToolLoops }

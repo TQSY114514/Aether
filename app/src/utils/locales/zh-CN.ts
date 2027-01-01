@@ -2025,6 +2025,13 @@ const strings: Record<string, string> = {
   "settings.flags.desc.task.autoContinueOnce": "中断轮次自动续跑：重启时将崩溃前运行中的任务标记为中断（不重放），并最多自动入队 1 条可见的 continue 续跑任务",
   "task.continue_title": "继续：{0}",
   "task.error.interrupted_by_restart": "因重启中断",
-  "task.error.cancelled_by_user_input": "已因新输入取消"
+  "task.error.cancelled_by_user_input": "已因新输入取消",
+  "queue.steer": "引导",
+  "queue.steer_tooltip": "立即插入当前正在执行的轮次",
+  "queue.move_top": "置顶",
+  "queue.config_diff": "配置已变更：{0}",
+  "queue.midturn_title": "轮中待插入",
+  "queue.midturn_hint": "将在下一步模型调用前注入",
+  "queue.restore_draft": "恢复原草稿"
 }
 export default strings
