@@ -92,6 +92,8 @@
     "skills/diagram-design/",
     "package.json",
     "scripts/gen-third-party-notices.mjs",
+    "scripts/postinstall.js",
+    "scripts/patch-brace-expansion.js",
     "README.md",
     "LICENSE",
     "NOTICE",
