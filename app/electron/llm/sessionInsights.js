@@ -49,7 +49,7 @@ function analyzeSessionInsights({
   // Count repeated failures per target file/tool
   const failByTarget = new Map()
   for (const e of errorEvents) {
-    const key = String(e.path || e.file || e.tool || 'unknown')
+    const key = String(e.path || e.file || e.tool || e.name || 'unknown')
     failByTarget.set(key, (failByTarget.get(key) || 0) + 1)
   }
 

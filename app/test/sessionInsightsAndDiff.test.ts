@@ -28,13 +28,25 @@ describe('session insights & guided diff chapters (PR #204)', () => {
     expect(res.findings.some((f) => f.kind === 'underspecified_prompt')).toBe(true)
     expect(res.findings.some((f) => f.kind === 'repeated_failure')).toBe(true)
     expect(res.metrics.toolSuccessRate).toBe(0)
+    expect(res.improvedPromptDraft).toContain('fix it')
     expect(res.improvedPromptDraft).toContain('Constraints & Verification:')
+
+    const auditRes = analyzeSessionInsights({
+      toolEvents: [
+        { name: 'read_file', ok: false },
+        { name: 'read_file', ok: false },
+        { name: 'read_file', ok: false },
+      ],
+    })
+    expect(auditRes.findings.some((f) => f.kind === 'repeated_failure' && f.detail.includes('read_file'))).toBe(true)
   })
 
   it('groups diffs into risk-ordered chapters and folds generated/lock files last', () => {
     expect(isGeneratedDiffPath('app/package-lock.json')).toBe(true)
     expect(isGeneratedDiffPath('app/src/utils/i18n.ts')).toBe(true)
     expect(classifyDiffRisk('app/electron/llm/permissions.js')).toBe('high')
+    expect(classifyDiffRisk('.env.production')).toBe('high')
+    expect(classifyDiffRisk('app/src/components/Authors.tsx')).toBe('medium')
     expect(classifyDiffRisk('docs/README.md')).toBe('low')
 
     const chapters = groupDiffIntoChapters([
@@ -43,8 +55,14 @@ describe('session insights & guided diff chapters (PR #204)', () => {
       { path: 'app/electron/ipc/chat.handler.js', added: 15, removed: 3 },
       { path: 'docs/notes.md', added: 10, removed: 0 },
     ])
-    expect(chapters[0].risk).toBe('high')
+    expect(chapters.map((c) => c.risk)).toEqual(['high', 'medium', 'low', 'low'])
     expect(chapters[chapters.length - 1].generated).toBe(true)
     expect(chapters[chapters.length - 1].title).toBe('Generated & Lockfiles')
+  })
+
+  it('returns empty string for invalid session in buildCompactSessionDigest without throwing', async () => {
+    const { buildCompactSessionDigest } = require('../electron/llm/handoff')
+    await expect(buildCompactSessionDigest(null, 1)).resolves.toBe('')
+    await expect(buildCompactSessionDigest({}, -5)).resolves.toBe('')
   })
 })

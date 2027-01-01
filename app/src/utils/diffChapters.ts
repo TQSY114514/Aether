@@ -24,7 +24,7 @@ export interface DiffChapter {
   totalRemoved: number
 }
 
-const HIGH_RISK_RE = /(?:^|\/)(?:auth|security|sandbox|permissions?|policy|database|migrations?|preload|ipc|env\.d\.ts|featureFlags|package\.json|secrets?)/i
+const HIGH_RISK_RE = /(?:^|\/)(?:auth|security|sandbox|permissions?|policy|database|migrations?|preload|ipc|env\.d\.ts|\.env(?:\.[^/]+)?|featureFlags|package\.json|secrets?)(?:$|[/.])/i
 const GENERATED_RE = /(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|go\.sum|app\/src\/utils\/i18n\.ts|\/locales\/[^/]+\.ts$|\.min\.(?:js|css)$|\.snap$)/i
 
 export function isGeneratedDiffPath(filePath: string): boolean {
@@ -80,6 +80,7 @@ export function groupDiffIntoChapters(
       map.set(key, chapter)
     }
     chapter.files.push({ path: filePath, added, removed, risk, generated })
+    chapter.generated = chapter.generated || generated
     chapter.totalAdded += added
     chapter.totalRemoved += removed
     if (RISK_ORDER[risk] < RISK_ORDER[chapter.risk]) {

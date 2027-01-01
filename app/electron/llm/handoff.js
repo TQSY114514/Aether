@@ -618,12 +618,21 @@ function commitHandoff({ db, parentSessionId, prompt, title = null, modelId = nu
  * mentions (never injects full raw transcripts).
  */
 async function buildCompactSessionDigest(db, sessionId, opts = {}) {
+  const sId = Number(sessionId)
+  if (!db || !Number.isInteger(sId) || sId <= 0) return ''
   const maxChars = Math.max(200, Math.min(Number(opts.maxChars) || 1200, 4000))
-  const draftRes = await generateHandoffDraft({ db, sessionId, goal: opts.goal || '' })
-  const raw = typeof draftRes === 'string' ? draftRes : (draftRes?.draft || draftRes?.prompt || '')
+  let draftRes
+  try {
+    draftRes = await generateHandoffDraft({ db, sessionId: sId, goal: opts.goal || '' })
+  } catch {
+    return ''
+  }
+  const raw = typeof draftRes === 'string'
+    ? draftRes
+    : (draftRes?.draftPrompt || draftRes?.draft || draftRes?.prompt || '')
   const trimmed = String(raw || '').trim()
   if (!trimmed) return ''
-  const header = `[Referenced Session #${sessionId} Digest]`
+  const header = `[Referenced Session #${sId} Digest]`
   const body = trimmed.length > maxChars ? `${trimmed.slice(0, maxChars)}\n...(truncated)` : trimmed
   return `${header}\n${body}`
 }
