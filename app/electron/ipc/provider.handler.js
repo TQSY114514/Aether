@@ -119,6 +119,11 @@ function registerProviderHandlers(ipcMain, db) {
       clearTimeout(timeout)
     }
   })
+
+  // Read-only snapshot of real upstream rate-limit headers (never fabricated/estimated).
+  ipcMain.handle('provider:quota', (_e, id) => {
+    return require('../llm/providerQuota').getProviderQuota(id)
+  })
 }
 
 module.exports = { registerProviderHandlers }

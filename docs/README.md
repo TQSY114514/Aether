@@ -25,3 +25,8 @@ Aether keeps architecture, security, design, and release guides under `docs/`. S
 - [roadmap.md](roadmap.md) — prioritized P0/P1/P2 roadmap and non-goals
 - [releasing.md](releasing.md) — verification gate, tagging, and installer build workflow
 - [evals/](evals/) — evaluation harnesses and notes
+
+## Maintenance
+
+- **Read-time Maintenance**: when touching code whose nearby comments or docs have drifted, update them in the same PR instead of leaving stale notes behind.
+- **Light layering**: keep *Specs* (intent and invariants), *Docs* (how the code currently works), and *Notes* (why a trade-off was chosen) clearly distinct.

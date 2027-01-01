@@ -258,6 +258,39 @@ function registerGitHandlers(ipcMain, db) {
       )
     })
   })
+
+  // Per-session opt-in PR Auto Delivery state machine (gated on git.autoDelivery).
+  const autoDelivery = require('../llm/autoDelivery')
+  const featureFlags = require('../featureFlags')
+
+  ipcMain.handle('git:auto-delivery-get', (_e, { sessionId } = {}) => {
+    return { ok: true, config: autoDelivery.getSessionAutoDeliveryConfig(db, sessionId) }
+  })
+
+  ipcMain.handle('git:auto-delivery-set', (_e, { sessionId, enabled, allowAutoMerge, prNumber } = {}) => {
+    if (!featureFlags.isEnabled(db, 'git.autoDelivery')) {
+      return { ok: false, disabled: true, error: 'git.autoDelivery is disabled' }
+    }
+    return autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { enabled, allowAutoMerge, prNumber })
+  })
+
+  ipcMain.handle('git:auto-delivery-evaluate', (_e, { sessionId, sessionBusy = false, pr = null } = {}) => {
+    if (!featureFlags.isEnabled(db, 'git.autoDelivery')) {
+      return { ok: false, disabled: true, action: 'none', dropStale: true, reason: 'flag_disabled', prompt: null }
+    }
+    const cfg = autoDelivery.getSessionAutoDeliveryConfig(db, sessionId)
+    const pending = autoDelivery.reconcilePendingDelivery(cfg.pendingAction, pr)
+    if (pending !== cfg.pendingAction) {
+      autoDelivery.setSessionAutoDeliveryConfig(db, sessionId, { pendingAction: pending })
+    }
+    const step = autoDelivery.evaluateAutoDeliveryStep({
+      enabled: cfg.enabled,
+      allowAutoMerge: cfg.allowAutoMerge,
+      sessionBusy: Boolean(sessionBusy),
+      pr,
+    })
+    return { ok: true, ...step, pendingAction: pending }
+  })
 }
 
 module.exports = { registerGitHandlers }

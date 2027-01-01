@@ -4,6 +4,7 @@ import { Plus, Trash2, RefreshCw, Check, X, Globe, Key, Wifi, Edit2, Save, Bot, 
 import Tooltip from '@/components/Tooltip'
 import { t } from '@/utils/i18n'
 import { PROVIDER_PRESETS } from '@/components/onboarding/providerPresets'
+import ProviderQuotaRow from '@/components/settings/ProviderQuotaRow'
 
 function PresetButtons({ onPick }: { onPick: (p: { name: string; api_url: string; api_format: string; local?: boolean }) => void }) {
   return (
@@ -292,6 +293,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
                             {provider.api_key || t('models.add_provider_key')}
                           </span>
                         </div>
+                        <ProviderQuotaRow providerId={provider.id} />
                       </>
                     )}
                   </div>

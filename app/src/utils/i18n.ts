@@ -2140,7 +2140,12 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "slash.goal_set": "Goal set: {0}",
   "slash.goal_paused": "Goal paused and active turn stopped.",
   "slash.goal_resumed": "Goal resumed.",
-  "slash.goal_cleared": "Goal cleared and active turn stopped."
+  "slash.goal_cleared": "Goal cleared and active turn stopped.",
+  "settings.flags.desc.git.autoDelivery": "Per-session opt-in PR Auto Delivery state machine (CI fail, conflict, draft green, ready/merge hints)",
+  "models.quota.label": "Quota",
+  "models.quota.req": "req {0}/{1}",
+  "models.quota.tok": "tok {0}/{1}",
+  "models.quota.reset": "reset {0}"
 },
 }
 
