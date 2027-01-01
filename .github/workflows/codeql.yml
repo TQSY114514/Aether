@@ -19,9 +19,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: github/codeql-action/init@v3
+      - uses: github/codeql-action/init@v4
         with:
           # 分析应用代码（JS/TS）与 GitHub Actions 工作流（防止表达式注入与 CI 供应链风险）
           languages: javascript-typescript, actions
 
-      - uses: github/codeql-action/analyze@v3
+      - uses: github/codeql-action/analyze@v4

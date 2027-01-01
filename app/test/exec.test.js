@@ -38,4 +38,11 @@ describe('runCommand', () => {
     // 进程应被终止(非 0 退出或 timedOut)——taskkill 异步, 缓冲可能已部分收集
     expect(r.exitCode !== 0 || r.timedOut).toBe(true)
   }, 15000)
+
+  it('rejects opts.shell = true to prevent shell command injection', async () => {
+    const r = await runCommand('node', ['-e', 'console.log("should-not-run")'], { shell: true })
+    expect(r.exitCode).toBeNull()
+    expect(r.stderr).toContain('disallowed')
+    expect(r.stdout).toBe('')
+  })
 })
