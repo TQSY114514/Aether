@@ -14,7 +14,7 @@ Long-running coding sessions are managed in layers so prompt caching stays hot, 
 |---|---|---|---|
 | **78%** | Local Microcompact | `app/electron/llm/microcompact.js` | Provider-aware `estimatedTokenCount` trimming of bulky old tool outputs while preserving error markers (`[error:`, `[blocked]`, `[blocked:`, `[failed`). Zero LLM calls. |
 | **90%** | LLM Compaction | `app/electron/llm/compaction.js` | Summarizes older turns via the configured fast auxiliary model, visibly escalating to the primary model on failure (`modelRouter.recordTierEscalation`). Keeps recent live tool-call/result pairs intact. |
-| **95%** | Wrap-Up Budget | `app/electron/llm/toolLoop.js` | Computes remaining iteration/context margin with `Math.ceil`, emits `budget:wrap_up`, and nudges the agent to summarize verified state and next steps instead of abruptly failing. |
+| **95%** | Wrap-Up Budget | `app/electron/llm/toolLoop.js` | Triggered by **iteration budget usage** (`IterationBudget._checkThreshold`, when `maxTotal >= 10`, rounded with `Math.ceil`), emits `budget:wrap_up`, and nudges the agent to summarize verified state and next steps instead of abruptly hitting the cap. (Context pressure alone triggers compaction above, not `budget:wrap_up`.) |
 
 Session deletion and subagent auto-deletion call `clearCompactionState` to release cached compaction metadata.
 
@@ -29,7 +29,7 @@ Every tool output passes through `app/electron/llm/toolResultMiddleware.js` (`ap
 
 ## 4. Background Task Notification Drain
 
-Completed background tasks (`app/electron/llm/backgroundTasks.js`) are coalesced via `dequeueCompletedBatch` / `formatNotificationBatch`, wrapped in `<external_task_result>`, injected before user steering, and re-enqueued on transient errors. On `content_filter` errors, notifications degrade to a sanitized stub (`title: '[omitted]'`, cleared content).
+Completed background tasks (`app/electron/llm/backgroundTasks.js`) are coalesced via `dequeueCompletedBatch` / `formatNotificationBatch`, wrapped in `<external_task_result>`, injected before user steering, and re-enqueued on transient errors (note: if an unrecoverable `compact_retry` error throws after dequeueing, that batch may not be re-enqueued — tracked as a follow-up hardening item). On `content_filter` errors, notifications degrade to a sanitized stub (`title: '[omitted]'`, cleared content).
 
 ## 5. FindingsLedger
 

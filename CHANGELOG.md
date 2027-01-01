@@ -31,8 +31,8 @@ All notable changes to AetherAI are documented here.
   - Enforced `MAX_SUBAGENT_DEPTH = 2`, `MAX_ACTIVE_PER_ROOT = 8`, fail-closed `callerSessionId = null` across peek/transcript/intervene IPC and registry tools, `canAccessSubagent` ownership checks, per-loop cwd-scoped `toolCache`, and `PermissionDialog` focus handling.
 - **Security Audit & Dependency Fixes (#192, #193):**
   - Applied security audit hardening and fixed `asar3` / `glob7` / `brace-expansion` dependency issues.
-- **Live Wiring & Dead-Feature Audit Fixes (#199):**
-  - Fixed broken requires in `review_code` (with `guardWorkspaceRead`) and `debug_loop`, restored `visualVerifier` project allowlist & `applyMiddleware`, fixed `toolLoop` flag checks & session-scoped `repoMap`, fixed `replay.recordPattern` `NaN` count, `agentCore` empty `done` event, `orchestrator` topological labels, `FeatureFlagsCard` `t()` placeholder clobbering, `MemoryEvolutionDomain` `pendingTraces`, `undoLastAction` `sessionId`, `ChatInput` drag-overlay portal, and `ArenaPage` listener cleanup.
+- **Live Wiring & Dead-Feature Audit Fixes (pending #199):**
+  - Fixed broken requires in `app/electron/tools/registry.js` (`review_code` with `realpathSync`, workspace/sensitive checks, and `applyMiddleware` redaction; `debug_loop` capped to 1 cycle until inter-cycle edits exist), restored `visualVerifier` project allowlist & `applyMiddleware`, fixed `toolLoop` flag checks & `wsRoot`-scoped `repoMap`, fixed `replay.recordPattern` `NaN` count & ISO UTC ordering, `agentCore` single-loop empty `done` event (while suppressing premature child `done`), `orchestrator` topological labels, `FeatureFlagsCard` `t()` placeholder clobbering, `MemoryEvolutionDomain` `pendingTraces`, `undoLastAction` `sessionId`, `ChatInput` drag-overlay portal, and `ArenaPage` listener cleanup.
 
 ## [1.2.1] - 2026-11-29
 

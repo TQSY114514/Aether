@@ -6,10 +6,10 @@ Aether follows a strict **local-verification-before-tag** release flow.
 
 Before considering a release candidate:
 
-1. All target PRs are merged to `master` with green checks (`build`, `smoke`, `tests (ubuntu-latest)`, `tests (windows-latest)`, `typecheck-ipc`, `CodeQL`, `analyze`, and review bots resolved).
-2. Local fast gate passes inside `app/`:
+1. All target PRs are merged to `master` with green checks (for docs-only PRs, build/test jobs are intentionally skipped by path detection; verify the latest code-bearing commit is green).
+2. Install dependencies and run the fast gate plus Electron `checkJs` inside `app/`:
    ```bash
-   cd app && npm run check
+   cd app && npm ci && npm run check && npx tsc -p tsconfig.electron.json --noEmit
    ```
 3. Unit tests and smoke scripts pass:
    ```bash
@@ -28,12 +28,13 @@ Before considering a release candidate:
 
 ## 3. Mandatory Local Windows Verification
 
-> Do **not** push a release tag (e.g. `v1.3.0`) until the maintainer confirms local Windows verification passes.
+> Do **not** push a release tag (e.g. `v1.3.0`) until the maintainer confirms local Windows verification passes on the exact commit SHA to be tagged.
 
 On Windows:
 
 ```powershell
 git pull origin master
+git rev-parse HEAD   # record VERIFIED_SHA
 .\start.bat --build
 ```
 
@@ -41,14 +42,14 @@ Spot-check:
 - Cold start, session switching, and streaming across configured providers.
 - All 6 themes (`light`, `dark`, `blue`, `retro`, `metalheart`, `postdigital`) and high-refresh motion feel.
 - Feature flags card descriptions (no raw `settings.flags.desc.*` keys).
-- Build packaging (`cd app && npm run build:win`; note Windows Defender may lock unpacked `electron.exe` — see `README.md` / `docs/smart-screen-faq.md`).
+- Build packaging (`cd app && npm run build:win`; ensure native Rust/Go binaries are built first if bundling locally, or rely on the CI release workflow; note Windows Defender may lock unpacked `electron.exe` — see `README.md` / `docs/smart-screen-faq.md`).
 
 ## 4. Tag & Publish
 
-Only after explicit confirmation from step 3:
+Only after explicit confirmation from step 3, tag the **exact verified commit SHA** (not a moving `HEAD`):
 
 ```bash
-git tag -a vX.Y.Z -m "Release vX.Y.Z"
+git tag -a vX.Y.Z <VERIFIED_SHA> -m "Release vX.Y.Z"
 git push origin vX.Y.Z
 ```
 
