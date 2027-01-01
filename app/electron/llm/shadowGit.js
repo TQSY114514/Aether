@@ -312,6 +312,67 @@ function deleteShadowRepo(sessionId) {
   }
 }
 
+function _sanitizeRefSegment(raw) {
+  const cleaned = String(raw || '').trim().replace(/[^a-zA-Z0-9_-]/g, '_').replace(/^_+|_+$/g, '').slice(0, 64)
+  return cleaned || 'default'
+}
+
+/**
+ * Archive a candidate commit inside the isolated shadow bare repository under
+ * `refs/aether/arena/<runId>/<candidateId>` (zero pollution of user's `.git`).
+ */
+function archiveCandidateRef(sessionId, workspaceRoot, runId, candidateId, commitHash) {
+  const hash = typeof commitHash === 'string' ? commitHash.trim() : ''
+  if (!isAvailable() || !/^[0-9a-f]{7,64}$/i.test(hash)) {
+    return { ok: false, ref: null, error: 'invalid_args_or_git_unavailable' }
+  }
+  const initRes = ensureShadowRepo(sessionId, workspaceRoot)
+  if (!initRes || !initRes.ok || !initRes.repoDir) {
+    return { ok: false, ref: null, error: 'shadow_repo_unavailable' }
+  }
+  const repoDir = initRes.repoDir
+  const safeRun = _sanitizeRefSegment(runId)
+  const safeCand = _sanitizeRefSegment(candidateId)
+  const ref = `refs/aether/arena/${safeRun}/${safeCand}`
+  try {
+    execFileSync('git', [`--git-dir=${repoDir}`, 'update-ref', ref, hash], {
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 5000,
+      windowsHide: true,
+    })
+    return { ok: true, ref, commitHash: hash }
+  } catch (e) {
+    return { ok: false, ref, error: String(e?.message || e) }
+  }
+}
+
+/**
+ * List archived candidate refs for a given run inside the isolated shadow bare repository.
+ */
+function listCandidateRefs(sessionId, workspaceRoot, runId) {
+  if (!isAvailable()) return []
+  const repoDir = getShadowRepoDir(sessionId, workspaceRoot)
+  if (!repoDir || !fs.existsSync(repoDir)) return []
+  const prefix = runId ? `refs/aether/arena/${_sanitizeRefSegment(runId)}/` : 'refs/aether/arena/'
+  try {
+    const out = execFileSync(
+      'git',
+      [`--git-dir=${repoDir}`, 'for-each-ref', '--format=%(refname) %(objectname)', prefix],
+      { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true }
+    )
+    return out
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((line) => {
+        const [ref, commitHash] = line.split(/\s+/)
+        return { ref, commitHash }
+      })
+  } catch {
+    return []
+  }
+}
+
 module.exports = {
   isAvailable,
   getShadowRepoDir,
@@ -320,4 +381,6 @@ module.exports = {
   rollbackCheckpoint,
   getDiff,
   deleteShadowRepo,
+  archiveCandidateRef,
+  listCandidateRefs,
 }

@@ -49,7 +49,16 @@ function analyzeSessionInsights({
   // Count repeated failures per target file/tool
   const failByTarget = new Map()
   for (const e of errorEvents) {
-    const key = String(e.path || e.file || e.tool || e.name || 'unknown')
+    let argPath = null
+    if (e.args && typeof e.args === 'object') {
+      argPath = e.args.path || e.args.file || null
+    } else if (typeof e.args === 'string' && e.args.trim().startsWith('{')) {
+      try {
+        const parsed = JSON.parse(e.args)
+        argPath = parsed?.path || parsed?.file || null
+      } catch {}
+    }
+    const key = String(e.path || e.file || argPath || e.tool || e.name || 'unknown')
     failByTarget.set(key, (failByTarget.get(key) || 0) + 1)
   }
 

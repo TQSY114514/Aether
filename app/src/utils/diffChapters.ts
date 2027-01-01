@@ -24,7 +24,8 @@ export interface DiffChapter {
   totalRemoved: number
 }
 
-const HIGH_RISK_RE = /(?:^|\/)(?:auth|security|sandbox|permissions?|policy|database|migrations?|preload|ipc|env\.d\.ts|\.env(?:\.[^/]+)?|featureFlags|package\.json|secrets?)(?:$|[/.])/i
+const HIGH_RISK_RE = /(?:^|\/)(?:security|sandbox|permissions?|policy|database|migrations?|preload|ipc|env\.d\.ts|\.env(?:\.[^/]+)?|featureFlags|package\.json|secrets?)(?:$|[-_/.a-zA-Z0-9]*)/i
+const AUTH_SEGMENT_RE = /(?:^|\/)[Aa]uth(?:$|[-_/.]|[A-Z])/
 const GENERATED_RE = /(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|Cargo\.lock|go\.sum|app\/src\/utils\/i18n\.ts|\/locales\/[^/]+\.ts$|\.min\.(?:js|css)$|\.snap$)/i
 
 export function isGeneratedDiffPath(filePath: string): boolean {
@@ -35,7 +36,7 @@ export function classifyDiffRisk(filePath: string): DiffRiskLevel {
   const norm = String(filePath || '').replace(/\\/g, '/')
   if (isGeneratedDiffPath(norm)) return 'low'
   if (/(?:^|\/)(?:test|tests|__tests__|docs?)\//i.test(norm) || /\.md$/i.test(norm)) return 'low'
-  if (HIGH_RISK_RE.test(norm)) return 'high'
+  if (AUTH_SEGMENT_RE.test(norm) || HIGH_RISK_RE.test(norm)) return 'high'
   return 'medium'
 }
 

@@ -33,18 +33,21 @@ describe('session insights & guided diff chapters (PR #204)', () => {
 
     const auditRes = analyzeSessionInsights({
       toolEvents: [
-        { name: 'read_file', ok: false },
-        { name: 'read_file', ok: false },
-        { name: 'read_file', ok: false },
+        { name: 'read_file', ok: false, args: { path: 'src/app.js' } },
+        { name: 'edit_file', ok: false, args: JSON.stringify({ path: 'src/app.js' }) },
+        { name: 'write_file', ok: false, args: { path: 'src/app.js' } },
       ],
     })
-    expect(auditRes.findings.some((f) => f.kind === 'repeated_failure' && f.detail.includes('read_file'))).toBe(true)
+    expect(auditRes.findings.some((f) => f.kind === 'repeated_failure' && f.detail.includes('src/app.js'))).toBe(true)
   })
 
   it('groups diffs into risk-ordered chapters and folds generated/lock files last', () => {
     expect(isGeneratedDiffPath('app/package-lock.json')).toBe(true)
     expect(isGeneratedDiffPath('app/src/utils/i18n.ts')).toBe(true)
     expect(classifyDiffRisk('app/electron/llm/permissions.js')).toBe('high')
+    expect(classifyDiffRisk('app/tui/authStore.js')).toBe('high')
+    expect(classifyDiffRisk('app/electron/llm/securityAudit.js')).toBe('high')
+    expect(classifyDiffRisk('app/electron/tools/sandboxExecutor.js')).toBe('high')
     expect(classifyDiffRisk('.env.production')).toBe('high')
     expect(classifyDiffRisk('app/src/components/Authors.tsx')).toBe('medium')
     expect(classifyDiffRisk('docs/README.md')).toBe('low')

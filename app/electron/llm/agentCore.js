@@ -249,7 +249,9 @@ async function runAgent({
     // Relay streamed tool output (stdout of run_command, etc.) so headless
     // consumers (CLI --json-lines, the VS Code extension) can show live text.
     onStream: (chunk) => {
-      if (chunk?.text && onText) onText({ text: chunk.text, done: chunk.type === 'done' })
+      if (onText && (chunk?.text || chunk?.type === 'done')) {
+        onText({ text: chunk?.text || '', done: chunk?.type === 'done' })
+      }
     },
     agentMode,
     maxIterations,
@@ -279,7 +281,10 @@ async function runAgent({
           requestPermission,
           onToolCall: (entry) => { emit(entry); if (onToolCall) onToolCall(entry) },
           onAskUser,
-          onStream: (chunk) => { if (chunk?.text && onText) onText({ text: chunk.text, done: chunk.type === 'done' }) },
+          // Never let an individual child's done event terminate the parent stream early.
+          onStream: (chunk) => {
+            if (chunk?.text && onText) onText({ text: chunk.text, done: false })
+          },
           onStatus, onPlanStep, onTodoUpdate, onSubagentEvent, onThinkingStart, onThinkingDelta, onThinkingEnd,
         },
       })

@@ -615,7 +615,8 @@ function commitHandoff({ db, parentSessionId, prompt, title = null, modelId = nu
 
 /**
  * Build a compact, bounded digest of another session suitable for `@session`
- * mentions (never injects full raw transcripts).
+ * mentions (total length strictly bounded by `maxChars`, derived from the
+ * handoff draft summarizer).
  */
 async function buildCompactSessionDigest(db, sessionId, opts = {}) {
   const sId = Number(sessionId)
@@ -632,9 +633,14 @@ async function buildCompactSessionDigest(db, sessionId, opts = {}) {
     : (draftRes?.draftPrompt || draftRes?.draft || draftRes?.prompt || '')
   const trimmed = String(raw || '').trim()
   if (!trimmed) return ''
-  const header = `[Referenced Session #${sId} Digest]`
-  const body = trimmed.length > maxChars ? `${trimmed.slice(0, maxChars)}\n...(truncated)` : trimmed
-  return `${header}\n${body}`
+  const header = `[Referenced Session #${sId} Digest]\n`
+  const marker = '\n...(truncated)'
+  const bodyBudget = Math.max(0, maxChars - header.length)
+  if (trimmed.length <= bodyBudget) {
+    return `${header}${trimmed}`
+  }
+  const sliceLen = Math.max(0, bodyBudget - marker.length)
+  return `${header}${trimmed.slice(0, sliceLen)}${marker}`.slice(0, maxChars)
 }
 
 module.exports = {
