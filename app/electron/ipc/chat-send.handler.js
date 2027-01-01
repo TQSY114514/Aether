@@ -789,6 +789,9 @@ ipcMain.handle('chat:complete', handleChatComplete)
           } catch {}
         }
 
+        const _verifyState = { hasRunVerify: false, verifyPassed: false }
+        const _VERIFY_TOOL_RE = /^(run_tests|lint|typecheck|check|verify_build)$/i
+        const _VERIFY_CMD_RE = /\b(npm\s+test|vitest|pytest|cargo\s+test|go\s+test|npm\s+run\s+(check|test|build|lint)|tsc)\b/i
         const runSingleLoop = () => {
           const runIdx = runCount++
           return runToolLoop({
@@ -799,6 +802,18 @@ ipcMain.handle('chat:complete', handleChatComplete)
             sessionId, messageId: msgId, db,
             autoCommit: true,
             onFileSummary: (summary) => { mergeFileSummary(summary, runIdx) },
+            onJournalEntry: (jEntry) => {
+              try {
+                const name = String(jEntry?.innerTool || jEntry?.tool || '')
+                const resStr = typeof jEntry?.result === 'string' ? jEntry.result : ''
+                const isVerifyTool = _VERIFY_TOOL_RE.test(name) || (name === 'run_command' && _VERIFY_CMD_RE.test(resStr))
+                if (isVerifyTool) {
+                  _verifyState.hasRunVerify = true
+                  const failed = jEntry?.success === false || /\[FAILED:\s*exit\s+[1-9-]|exit\s+code:\s*[1-9-]/i.test(resStr)
+                  _verifyState.verifyPassed = !failed
+                }
+              } catch {}
+            },
             ...cb,
             getPendingInjections: () => pendingInjections.get(sessionId) || [],
             clearPendingInjections: () => {
@@ -888,29 +903,29 @@ ipcMain.handle('chat:complete', handleChatComplete)
         } else {
           loopReturned = await runWithOverflowHeal()
           // Premature-stop watchdog for active session goals (agent.goalControl).
-          if (!controller.signal.aborted && sessionId != null && !(typeof loopReturned === 'string' && /^\[agent error:/i.test(loopReturned.trim()))) {
+          // Uses real executed tool results (_verifyState) rather than assistant prose,
+          // skips budget/loop safety stops, and never replays stale toolMessages.
+          const _retStr = typeof loopReturned === 'string' ? loopReturned.trim() : ''
+          const _isSafetyStop = /^\[agent error:/i.test(_retStr) || /max iterations|budget exhausted|no progress|repeated tool|tool output limit/i.test(_retStr)
+          if (!controller.signal.aborted && sessionId != null && !_isSafetyStop) {
             try {
               if (featureFlags.isEnabled(db, 'agent.goalControl')) {
                 const sg = require('../llm/sessionGoal')
                 const cur = sg.getSessionGoal(db, sessionId)
                 if (cur && cur.status === 'active' && cur.objective) {
-                  const hasRunVerify = /\b(npm\s+test|vitest|pytest|cargo\s+test|go\s+test|npm\s+run\s+check|tsc)\b/i.test(String(streamedContent || loopReturned || ''))
-                  const verifyPassed = hasRunVerify && /\b(passed|0 failed|all .* passed|exit code 0|CLEAN)\b/i.test(String(streamedContent || loopReturned || ''))
-                  const wd = sg.evaluateGoalWatchdog(db, sessionId, { hasRunVerify, verifyPassed })
+                  const wd = sg.evaluateGoalWatchdog(db, sessionId, _verifyState)
                   if (wd.goal) {
                     try { wc?.send('goal:updated', { sessionId, goal: wd.goal }) } catch {}
                   }
                   if (wd.intercept) {
-                    toolMessages = [
-                      ...toolMessages,
-                      { role: 'assistant', content: streamedContent || loopReturned || '' },
-                      {
-                        role: 'user',
-                        content: `[Goal watchdog (${wd.reason}, retry ${wd.goal.retryCount}/${wd.goal.maxRetries})]: Before stopping, run verification and confirm the active session goal is satisfied:\n${wd.goal.objective}`,
-                      },
-                    ]
-                    try { wc?.send('chat:status', { messageId: msgId, sessionId, text: `Goal watchdog retry ${wd.goal.retryCount}/${wd.goal.maxRetries}`, kind: 'goal_watchdog' }) } catch {}
-                    loopReturned = await runWithOverflowHeal()
+                    try {
+                      wc?.send('chat:status', {
+                        messageId: msgId,
+                        sessionId,
+                        text: `Goal watchdog (${wd.reason}) — retry ${wd.goal.retryCount}/${wd.goal.maxRetries}: verification pending before finishing`,
+                        kind: 'goal_watchdog',
+                      })
+                    } catch {}
                   }
                 }
               }
