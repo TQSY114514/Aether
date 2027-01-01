@@ -47,21 +47,112 @@ Rules:
 
 // ─── public API ────────────────────────────────────────────────────────────────
 
-// Review the given diff/changed files.
-// Args: { provider, model, diff, files, signal }
-// Returns: { issues: ReviewIssue[], summary: string }
-async function reviewChanges({ provider, model, diff, files = [], signal }) {
-  if (!diff || !diff.trim()) return { issues: [], summary: 'no changes to review' }
+const crypto = require('crypto')
 
-  const userContent = files.length > 0
-    ? `Files changed:\n${files.join('\n')}\n\nDiff:\n\`\`\`diff\n${diff.slice(0, 20000)}\n\`\`\``
-    : `Diff:\n\`\`\`diff\n${diff.slice(0, 20000)}\n\`\`\``
+const CONFIDENCE_LEVELS = ['confirmed', 'investigate']
+const REVIEW_CATEGORIES = ['bug', 'risk', 'maintainability', 'refactor']
+const DISMISSED_SETTINGS_KEY = 'review.dismissedFindings'
+const MAX_DISMISSED_FINDINGS = 200
+
+const BLIND_REVIEW_PROMPT = `You are an independent blind code verifier.
+You receive ONLY the diff and optional acceptance criteria (no author notes).
+Verify correctness, safety, and minimalism from first principles.
+For each finding include:
+- "severity": "critical|high|medium|low"
+- "dimension": "bug|security|performance|style"
+- "category": "bug|risk|maintainability|refactor"
+- "confidence": "confirmed|investigate" (use "confirmed" only with concrete proof in the diff)
+- "file": path, "line": number, "issue": concise defect, "suggestion": concrete fix
+Return ONLY a JSON array (empty [] if clean).`
+
+function computeFindingFingerprint(item) {
+  if (!item || typeof item !== 'object') return ''
+  const raw = [
+    String(item.file || '').trim().toLowerCase(),
+    String(item.dimension || item.category || '').trim().toLowerCase(),
+    String(item.issue || '').trim().toLowerCase().replace(/\s+/g, ' ').slice(0, 160),
+  ].join('|')
+  return crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16)
+}
+
+function enrichIssue(item) {
+  const dimToCat = { bug: 'bug', security: 'risk', performance: 'maintainability', style: 'refactor' }
+  const category = REVIEW_CATEGORIES.includes(item.category) ? item.category : (dimToCat[item.dimension] || 'bug')
+  const confidence = CONFIDENCE_LEVELS.includes(item.confidence) ? item.confidence : 'investigate'
+  const fingerprint = item.fingerprint || computeFindingFingerprint(item)
+  return { ...item, category, confidence, fingerprint }
+}
+
+function getDismissedFindings(db) {
+  if (!db || typeof db.getSetting !== 'function') return {}
+  try {
+    const raw = db.getSetting(DISMISSED_SETTINGS_KEY)
+    const parsed = raw ? JSON.parse(raw) : {}
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function dismissFinding(db, fingerprint, reason = 'marked irrelevant') {
+  const fp = String(fingerprint || '').trim()
+  if (!fp || !db || typeof db.setSetting !== 'function') return { ok: false }
+  const map = getDismissedFindings(db)
+  map[fp] = { reason: String(reason || 'marked irrelevant').slice(0, 240), dismissedAt: new Date().toISOString() }
+  const entries = Object.entries(map).slice(-MAX_DISMISSED_FINDINGS)
+  db.setSetting(DISMISSED_SETTINGS_KEY, JSON.stringify(Object.fromEntries(entries)))
+  return { ok: true, fingerprint: fp }
+}
+
+function hasBlockingConfirmedFinding(issues) {
+  if (!Array.isArray(issues)) return false
+  return issues.some((i) => {
+    if (!i) return false
+    const sev = String(i.severity || '').toLowerCase()
+    const dim = String(i.dimension || '').toLowerCase()
+    const conf = String(i.confidence || '').toLowerCase()
+    return conf === 'confirmed' && (sev === 'critical' || sev === 'high' || (dim === 'security' && sev !== 'low'))
+  })
+}
+
+// Review the given diff/changed files.
+// Args: { provider, model, diff, files, signal, blindMode, acceptanceCriteria, suppressedFingerprints, db }
+// Returns: { issues: ReviewIssue[], summary: string, suppressedCount: number, blocked: boolean }
+async function reviewChanges({
+  provider,
+  model,
+  diff,
+  files = [],
+  signal,
+  blindMode = false,
+  acceptanceCriteria = '',
+  suppressedFingerprints = null,
+  db = null,
+}) {
+  if (!diff || !diff.trim()) return { issues: [], summary: 'no changes to review', suppressedCount: 0, blocked: false }
+
+  const parts = []
+  if (blindMode && acceptanceCriteria) {
+    parts.push(`Acceptance criteria:\n${String(acceptanceCriteria).slice(0, 2000)}`)
+  }
+  if (files.length > 0) parts.push(`Files changed:\n${files.join('\n')}`)
+  parts.push(`Diff:\n\`\`\`diff\n${diff.slice(0, 20000)}\n\`\`\``)
+  const userContent = parts.join('\n\n')
+  const systemPrompt = blindMode ? BLIND_REVIEW_PROMPT : REVIEW_PROMPT
+
+  const suppressed = new Set()
+  if (suppressedFingerprints) {
+    for (const fp of suppressedFingerprints) if (fp) suppressed.add(String(fp))
+  }
+  if (db) {
+    for (const fp of Object.keys(getDismissedFindings(db))) suppressed.add(fp)
+  }
 
   try {
     const text = await completeChat({
       provider, model,
       messages: [
-        { role: 'system', content: REVIEW_PROMPT },
+        { role: 'system', content: systemPrompt },
         { role: 'user', content: userContent },
       ],
       signal,
@@ -69,17 +160,21 @@ async function reviewChanges({ provider, model, diff, files = [], signal }) {
     })
 
     const jsonMatch = text.match(/\[[\s\S]*\]/)
-    if (!jsonMatch) return { issues: [], summary: text.slice(0, 200) }
+    if (!jsonMatch) return { issues: [], summary: text.slice(0, 200), suppressedCount: 0, blocked: false }
 
     const issues = JSON.parse(jsonMatch[0])
-    const validIssues = Array.isArray(issues) ? issues.filter(validIssue) : []
+    const enriched = Array.isArray(issues) ? issues.filter(validIssue).map(enrichIssue) : []
+    const active = enriched.filter((i) => !suppressed.has(i.fingerprint))
+    const suppressedCount = enriched.length - active.length
 
     return {
-      issues: validIssues,
-      summary: composeSummary({ issues: validIssues, files, diff }),
+      issues: active,
+      summary: composeSummary({ issues: active, files, diff }),
+      suppressedCount,
+      blocked: hasBlockingConfirmedFinding(active),
     }
   } catch (e) {
-    return { issues: [], summary: `review failed: ${e.message}` }
+    return { issues: [], summary: `review failed: ${e.message}`, suppressedCount: 0, blocked: false }
   }
 }
 
@@ -232,6 +327,13 @@ module.exports = {
   diffSummary,
   buildPrSuggestion,
   composeSummary,
+  computeFindingFingerprint,
+  enrichIssue,
+  getDismissedFindings,
+  dismissFinding,
+  hasBlockingConfirmedFinding,
+  CONFIDENCE_LEVELS,
+  REVIEW_CATEGORIES,
   SEVERITY_LEVELS,
   REVIEW_DIMENSIONS,
 }

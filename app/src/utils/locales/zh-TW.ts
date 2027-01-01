@@ -1666,6 +1666,7 @@ const strings: Record<string, string> = {
   "settings.flags.desc.composer.nextPromptPrediction": "閒置時在輸入框預測下一條使用者提示",
   "settings.flags.desc.arena.objectiveArena": "客觀沙箱競技場：讓候選模型跑可驗證任務，依通過/失敗 + ELO 排名",
   "settings.flags.desc.git.prePushGuard": "推送前金鑰門禁：掃描即將推送的內容中的憑證與敏感檔案，命中則阻止推送",
+  "settings.flags.desc.agent.oracleAndBlindReview": "跨模型家族 Oracle 第二意見與無筆記盲審覆核，支援誤報持久抑制",
   "settings.flags.collapse": "收起明細",
   "settings.flags.expand": "展開逐項開關",
   "settings.providers.defaults_tab": "預設設定、人設與推理",
