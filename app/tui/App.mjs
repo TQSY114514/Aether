@@ -1115,6 +1115,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         } else if (!cmd.mode) {
           dispatch({ type: 'STATUS', text: `approval: ${st.approvalMode} — /approval-mode <manual|auto-edits|plan|dontask>` })
         } else {
+          approvalModeOverrideRef.current = null
           dispatch({ type: 'APPROVAL_MODE_SET', mode: cmd.mode })
           dispatch({ type: 'STATUS', text: `approval: ${cmd.mode}${cmd.mode === 'dontask' ? ' — 仅 allow 规则放行' : ''}` })
         }
@@ -1331,7 +1332,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
               dbNote = ' (无持久化会话, 仅界面回退)'
             }
             // 快照已全部回滚 → 工具卡一并清空, 避免残留 "done" 卡与实际文件状态不符
-            dispatch({ type: 'TRUNCATE', messages: st.messages.slice(0, boundary.lastUserIndex), toolCalls: [] })
+            dispatch({ type: 'TRUNCATE', messages: st.messages.slice(0, boundary.lastUserIndex), toolCalls: [], clearInlineTools: true })
             dispatch({ type: 'STATUS', text: `已撤销最后一轮 (文件还原 ${restored}${failed ? `, ${failed} 失败` : ''})${dbNote}` })
           }
         }
@@ -1467,11 +1468,19 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   // opencode 风格键盘调度: 全部逻辑在 keyHandlers.js(模式表 + 按键归一, 纯函数可测)。
   // ctx 每次渲染刷新, useInput 只做一行转发——新增模态只需加 handler 表, 不再堆 if/else。
   const ctxRef = useRef(null)
+  const activeDiffCap = Math.max(8, Math.min(200, termRows - 10))
+  const activeDiffLineCount = diffView
+    ? (diffView.mode === 'all'
+      ? diffView.files.reduce((sum, f) => sum + 1 + (Array.isArray(f.lines) ? f.lines.length : 0), 0)
+      : (Array.isArray(diffView.files[diffView.idx]?.lines) ? diffView.files[diffView.idx].lines.length : 0))
+    : 0
+  const diffMaxScroll = Math.max(0, activeDiffLineCount - activeDiffCap)
   ctxRef.current = {
     state, dispatch,
     modelPicker, setModelPicker,
     filePick, setFilePick, syncFilePick, acceptFilePick, // W3-t18: @候选面板
-    diffView, setDiffView, // W3-t23: /diff 查看器
+    diffView, setDiffView, diffMaxScroll, // W3-t23: /diff 查看器
+    clearApprovalModeOverride: () => { approvalModeOverrideRef.current = null },
     timeline, setTimeline,
     paletteOpen, setPaletteOpen, paletteIdx, setPaletteIdx, paletteFilter, setPaletteFilter,
     sessionsOpen, setSessionsOpen,
@@ -1719,11 +1728,12 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         const au = state.askUser
         const q = au.questions[au.qIdx]
         return h(ModalShell, {
-          title: `? ${q.header ? `${q.header} — ` : ''}${q.question}`,
+          title: `? ${q.header || 'Question'}`,
           hint: `${au.qIdx + 1}/${au.questions.length}`,
           borderColor: C.primary,
           width: mainWidth,
         },
+          q.question ? h(Box, { marginBottom: 1 }, h(Text, { color: T.text, wrap: 'wrap' }, q.question)) : null,
           q.options.map((o, i) => h(SelectRow, {
             key: i,
             label: `${o.label}${o.description ? ` — ${o.description}` : ''}`,

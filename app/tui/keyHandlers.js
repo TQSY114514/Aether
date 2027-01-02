@@ -269,9 +269,15 @@ export const modeHandlers = {
     down: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1), scroll: 0 })),
     'ctrl-n': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1), scroll: 0 })),
     pageup: (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: Math.max(0, (v.scroll || 0) - 8) })),
-    pagedown: (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: (v.scroll || 0) + 8 })),
+    pagedown: (ctx) => ctx.setDiffView((v) => {
+      const cap = Number.isFinite(ctx.diffMaxScroll) ? ctx.diffMaxScroll : Infinity
+      return { ...v, scroll: Math.min(cap, (v.scroll || 0) + 8) }
+    }),
     'char:k': (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: Math.max(0, (v.scroll || 0) - 1) })),
-    'char:j': (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: (v.scroll || 0) + 1 })),
+    'char:j': (ctx) => ctx.setDiffView((v) => {
+      const cap = Number.isFinite(ctx.diffMaxScroll) ? ctx.diffMaxScroll : Infinity
+      return { ...v, scroll: Math.min(cap, (v.scroll || 0) + 1) }
+    }),
     left: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all', scroll: 0 })),
     right: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all', scroll: 0 })),
     esc: (ctx) => ctx.setDiffView(null),
@@ -425,6 +431,7 @@ export const modeHandlers = {
       const modes = ['manual', 'auto-edits', 'plan']
       const i = modes.indexOf(ctx.state.approvalMode)
       const next = modes[(i + 1) % modes.length]
+      ctx.clearApprovalModeOverride?.()
       ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: next })
       ctx.dispatch({ type: 'STATUS', text: `approval: ${next}${next === 'plan' ? ' — 只读规划' : ''} (Shift+Tab 循环)` })
     },

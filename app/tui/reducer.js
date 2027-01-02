@@ -246,8 +246,9 @@ export function tuiReducer(state = initialTuiState, action) {
       if (action.messages != null) next.messages = action.messages
       if (action.toolCalls != null) {
         next.toolCalls = action.toolCalls
-        // When /undo resets global toolCalls to [], clear retained inline tool cards too.
-        if (Array.isArray(action.toolCalls) && action.toolCalls.length === 0) {
+        // Only wipe retained inline tool cards when explicitly requested (e.g. /undo),
+        // not during /compress-fast or /compact which preserve recent turns.
+        if (action.clearInlineTools === true && Array.isArray(action.toolCalls) && action.toolCalls.length === 0) {
           next.messages = next.messages.map((m) => (
             Array.isArray(m.toolCalls) && m.toolCalls.length > 0 ? { ...m, toolCalls: [] } : m
           ))

@@ -4,7 +4,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 
 /**
- * @param {object} [key]  ink v5 useInput 的 key 是布尔标志对象(key.return/ctrl/escape/backspace)，
+ * @param {object} [key]  Ink 7 useInput 的 key 是布尔标志对象(key.return/ctrl/escape/backspace)，
  *                        兼容旧形态 key.name 字符串(测试与 ink v4 文档写法)。
  * @param {string} [input] ink 的 input 字符串(Ctrl+C 时 input==='c')
  * @returns {{type: string, [k: string]: unknown} | null}

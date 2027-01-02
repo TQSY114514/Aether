@@ -172,7 +172,7 @@ export const DiffView = memo(function DiffView({ diff, maxLines = 40 }) {
   )
 })
 
-export const ToolRow = memo(function ToolRow({ card, expanded, isLast = true }) {
+export const ToolRow = memo(function ToolRow({ card, expanded, isLast = true, allowRollback = true }) {
   const isRun = card.status === 'running'
   const isErr = card.status === 'error'
   const meta = getToolMeta(card.name)
@@ -194,7 +194,7 @@ export const ToolRow = memo(function ToolRow({ card, expanded, isLast = true }) 
       target ? h(Text, { color: T.textSoft }, ` ${target}`) : null,
       latency ? h(Text, { color: T.muted }, latency) : null,
       expanded
-        ? h(Text, { color: T.cyan }, '  [r: rollback · Esc: close]')
+        ? (allowRollback ? h(Text, { color: T.cyan }, '  [r: rollback · Esc: close]') : null)
         : (reviewable ? h(Text, { color: T.cyan }, '  [v: diff]') : null),
     ),
     preview && !expanded
@@ -389,6 +389,7 @@ export const MessageBlock = memo(function MessageBlock({
               key: card.callId || `${card.name}-${absIdx}`,
               card,
               expanded: cardExpanded,
+              allowRollback: Boolean(matchesExpanded(card)),
               isLast: ti === shownTools.length - 1,
             })
           }),
@@ -584,12 +585,13 @@ export const StatusLine = memo(function StatusLine({
   if (leaderArmed) {
     rightItems.push(h(Text, { key: 'lead', bold: true, color: T.cyan }, 'leader: m/n/l/g/r/e/q'))
   } else {
-    if (extraLabel) {
+    if (extraLabel && width >= 64) {
       rightItems.push(h(Text, { key: 'extra', color: T.muted }, extraLabel))
-      if (note) rightItems.push(h(Text, { key: 'en-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
+      if (note && width >= 72) rightItems.push(h(Text, { key: 'en-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
     }
-    if (note) {
-      rightItems.push(h(Text, { key: 'note', color: T.textSoft }, note))
+    if (note && width >= 56) {
+      const noteBudget = Math.max(8, Math.min(20, width - 38))
+      rightItems.push(h(Text, { key: 'note', color: T.textSoft }, truncateMid(note, noteBudget)))
     } else if (!extraLabel && width >= 76) {
       rightItems.push(h(Text, { key: 'hint', color: T.muted }, width >= 104 ? '^O details · ^P cmds · ? help' : '^P cmds · ? help'))
     }
@@ -598,7 +600,7 @@ export const StatusLine = memo(function StatusLine({
     rightItems.push(h(Text, { key: 'u-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
     rightItems.push(h(Text, { key: 'u', color: T.textSoft }, `${fmtTokens(usage.input)}/${fmtTokens(usage.output)}`))
   }
-  rightItems.push(h(Text, { key: 'g-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
+  if (rightItems.length > 0) rightItems.push(h(Text, { key: 'g-sep', color: T.subtle }, ` ${GLYPHS.dot} `))
   rightItems.push(h(Text, { key: 'g', bold: true, color: gauge.color }, gauge.text))
 
   return h(Box, {
@@ -607,8 +609,8 @@ export const StatusLine = memo(function StatusLine({
     paddingX: 1,
     width: Math.max(24, width),
   },
-    h(Box, { flexDirection: 'row', flexShrink: 1 }, ...leftItems),
-    h(Box, { flexDirection: 'row', flexShrink: 0 }, ...rightItems),
+    h(Box, { flexDirection: 'row', flexShrink: 0 }, ...leftItems),
+    h(Box, { flexDirection: 'row', flexShrink: 1 }, ...rightItems),
   )
 })
 

@@ -354,4 +354,59 @@ describe('markdown parser and Ink components', () => {
     }), { columns: W }))
     expect(userMsg).toContain('┃ hello')
   })
+
+  it('guards TRUNCATE inline tools, clears approval override on Shift+Tab, clamps diff scroll, and guards narrow StatusLine', () => {
+    const msgs = [{ id: 10, role: 'assistant', text: 'done', toolCalls: [{ name: 'read_file', status: 'done' }] }]
+    const kept = tuiReducer({ ...initialTuiState, messages: msgs, toolCalls: [{ name: 'read_file' }] }, {
+      type: 'TRUNCATE', messages: msgs, toolCalls: [],
+    })
+    expect(kept.messages[0].toolCalls).toHaveLength(1)
+
+    const cleared = tuiReducer({ ...initialTuiState, messages: msgs, toolCalls: [{ name: 'read_file' }] }, {
+      type: 'TRUNCATE', messages: msgs, toolCalls: [], clearInlineTools: true,
+    })
+    expect(cleared.messages[0].toolCalls).toHaveLength(0)
+
+    // Shift+Tab must clear approval mode override
+    let overrideCleared = false
+    const dispatched = []
+    dispatchKey({
+      state: { ...initialTuiState, approvalMode: 'auto-edits' },
+      dispatch: (a) => dispatched.push(a),
+      clearApprovalModeOverride: () => { overrideCleared = true },
+    }, '', { tab: true, shift: true })
+    expect(overrideCleared).toBe(true)
+    expect(dispatched.find((a) => a.type === 'APPROVAL_MODE_SET')?.mode).toBe('plan')
+
+    // diffView downward scroll must clamp to diffMaxScroll
+    let dv = { files: [{ path: 'a.js', lines: [] }], idx: 0, mode: 'file', scroll: 3 }
+    dispatchKey({
+      state: initialTuiState,
+      diffView: dv,
+      diffMaxScroll: 5,
+      setDiffView: (fn) => { dv = fn(dv) },
+    }, '', { pageDown: true })
+    expect(dv.scroll).toBe(5)
+
+    // ToolRow hides rollback hint when allowRollback is false
+    const noRb = stripAnsi(renderToString(h(ToolRow, {
+      card: { name: 'read_file', args: { path: 'a.js' }, status: 'done', summary: 'ok' },
+      expanded: true,
+      allowRollback: false,
+    }), { columns: 80 }))
+    expect(noRb).not.toContain('r: rollback')
+
+    // Narrow 40-col StatusLine preserves mode badge and gauge without clipping
+    const narrow = stripAnsi(renderToString(h(StatusLine, {
+      mode: 'plan',
+      approvalMode: 'manual',
+      note: 'a very long status note here',
+      extraLabel: 'custom-status',
+      width: 40,
+      estTokens: 1200,
+      contextWindow: 10000,
+    }), { columns: 40 }))
+    expect(narrow).toContain('PLAN')
+    expect(narrow).not.toContain('custom-status')
+  })
 })
