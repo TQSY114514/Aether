@@ -72,4 +72,43 @@ describe('Wave 2 tool surface slimming', () => {
       expect(String(res)).toContain('disabled by feature flag "tools.reverseEngineering"')
     }
   })
+
+  it('filters hidden legacy and flag-gated tools out of call_extended_tool unknown-tool discovery', async () => {
+    const offDb = makeDb()
+    const gw = registry.getTool('call_extended_tool')
+    const msg = String(await gw.run({ tool_name: 'definitely_not_a_real_tool', arguments: {} }, { db: offDb, agentMode: 'act' }))
+    expect(msg).toContain('Available built-in tools:')
+    expect(msg).not.toContain('glob_find')
+    expect(msg).not.toContain('todo_write')
+    expect(msg).not.toContain('delegate_task')
+    expect(msg).not.toContain('run_agent')
+    expect(msg).not.toContain('inspect_app_bundle')
+    expect(msg).not.toContain('extract_asar')
+    expect(msg).not.toContain('audit_agent_bundle')
+    expect(msg).toContain('glob_files')
+  })
+
+  it('uses canonical glob_files in built-in workflow templates', () => {
+    const { WORKFLOW_TEMPLATES } = require('../electron/llm/workflow')
+    for (const tmpl of Object.values(WORKFLOW_TEMPLATES)) {
+      for (const step of tmpl.steps || []) {
+        if (Array.isArray(step.tools)) {
+          expect(step.tools).not.toContain('glob_find')
+        }
+      }
+    }
+  })
+
+  it('treats [BLOCKED] string returns as tool errors without retrying in runToolWithTimeout', async () => {
+    const { runToolWithTimeout } = require('../electron/llm/toolLoopUtils')
+    let calls = 0
+    const out = await runToolWithTimeout(
+      { name: 'mock_blocked', run: async () => { calls++; return '[BLOCKED] Tool disabled' } },
+      {},
+      {},
+    )
+    expect(out.error).toBe('[BLOCKED] Tool disabled')
+    expect(out.result).toBeUndefined()
+    expect(calls).toBe(1)
+  })
 })

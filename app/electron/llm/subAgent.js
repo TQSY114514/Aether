@@ -161,12 +161,12 @@ async function _runSubagent({
     if (Array.isArray(cfg.allowedTools)) {
       try {
         const mcp = require('../mcp/manager')
-        childTools = mcp.getMergedToolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true, db })
+        childTools = mcp.getMergedToolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true, includeLegacyTools: true, db })
           .filter(t => cfg.allowedTools.includes(t?.function?.name))
       } catch {
         try {
           const registry = require('../tools/registry')
-          childTools = registry.toolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true, db })
+          childTools = registry.toolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true, includeLegacyTools: true, db })
             .filter(t => cfg.allowedTools.includes(t?.function?.name))
         } catch {
           childTools = []

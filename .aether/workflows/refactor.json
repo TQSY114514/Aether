@@ -7,7 +7,7 @@
       "type": "analyze",
       "role": "explore",
       "description": "Analyze the code to understand dependencies and impact.",
-      "tools": ["read_file", "grep_search", "codebase_graph", "glob_find"]
+      "tools": ["read_file", "grep_search", "codebase_graph", "glob_files"]
     },
     {
       "type": "plan",

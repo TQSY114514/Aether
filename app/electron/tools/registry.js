@@ -1531,7 +1531,20 @@ const TOOLS = [
         if (typeof t === 'string') return { task: t, read_only: roleDesc.readOnly }
         return { ...t, read_only: t.read_only !== undefined ? t.read_only : roleDesc.readOnly }
       })
-      const results = await SA.runParallel(normTasks, shared)
+      let results
+      try {
+        results = await SA.runParallel(normTasks, shared)
+      } catch (err) {
+        if (err?.code === 'WHOLE_WORKSPACE_CONFLICT' || err?.code === 'WRITE_PATH_OVERLAP') {
+          results = []
+          for (let i = 0; i < normTasks.length; i++) {
+            const single = await SA.runParallel([normTasks[i]], shared)
+            results.push(single[0])
+          }
+        } else {
+          throw err
+        }
+      }
       return results.map((r, i) => {
         const label = typeof normTasks[i] === 'string' ? normTasks[i] : (normTasks[i]?.task || '')
         return `### [${roleName}] Task ${i + 1}: ${String(label).slice(0, 80)}\n${r?.success ? r?.output : `(failed: ${r?.error})`}`
@@ -1698,7 +1711,9 @@ const TOOLS = [
     } catch {}
     if (!targetTool) targetTool = getTool(toolName)
     if (!targetTool) {
-      const available = TOOLS.map(t => t.name).filter(n => n !== 'call_extended_tool')
+      const available = toolsPayload(String(ctx?.agentMode || 'act').toLowerCase(), { db: ctx?.db })
+        .map(t => t.function?.name)
+        .filter(n => n && n !== 'call_extended_tool')
       return `Unknown extended tool "${toolName}". Available built-in tools: ${available.join(', ')}`
     }
 
@@ -2840,7 +2855,7 @@ TOOLS.push(
   }},
   { name: 'glob_files', description: 'Find files matching a glob pattern (up to 100).', risk: 'safe', parameters: { type: 'object', properties: { pattern: { type: 'string' }, cwd: { type: 'string', description: 'Optional directory (defaults to workspace root)' } }, required: ['pattern'] }, run: async (args, ctx) => {
     const pattern = String(args.pattern || '')
-    const cwd = String(args.cwd || getWorkspaceRoot(ctx?.sessionId) || process.cwd())
+    const cwd = args.cwd ? resolveWorkspaceDir(args.cwd, ctx) : (getWorkspaceRoot(ctx?.sessionId) || process.cwd())
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
     const absCwd = path.resolve(cwd)
     try {

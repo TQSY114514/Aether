@@ -350,11 +350,18 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
       if (signal) signal.addEventListener('abort', onAbort, { once: true })
       Promise.resolve()
         .then(() => tool.run(args, attemptCtx))
-        .then((result) => finish({ result }))
+        .then((result) => {
+          if (typeof result === 'string' && result.startsWith('[BLOCKED]')) {
+            finish({ error: result })
+          } else {
+            finish({ result })
+          }
+        })
         .catch((e) => finish({ error: e && e.message ? e.message : String(e) }))
     })
     lastResult = result
     if (!result.error) return result
+    if (typeof result.error === 'string' && result.error.startsWith('[BLOCKED]')) return result
     if (tool?.noRetry) return result
     if ((tool?.name === 'run_command' || tool?.name === 'exec') && /timed?\s*out|timeout|aborted/i.test(String(result.error))) {
       return result

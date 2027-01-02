@@ -25,11 +25,11 @@ const DEFAULT_WORKFLOW_TEMPLATES = {
     name: 'Feature Implementation',
     description: 'Full feature lifecycle: understand requirements, plan implementation, write code, test, and review.',
     steps: [
-      { type: 'understand', role: 'explore', description: 'Explore the codebase to understand existing patterns and architecture relevant to this feature.', tools: ['read_file', 'grep_search', 'glob_find', 'codebase_graph'] },
+      { type: 'understand', role: 'explore', description: 'Explore the codebase to understand existing patterns and architecture relevant to this feature.', tools: ['read_file', 'grep_search', 'glob_files', 'codebase_graph'] },
       { type: 'plan', role: 'explore', description: 'Create a detailed implementation plan based on codebase exploration.', tools: ['read_file', 'grep_search'] },
       { type: 'implement', role: 'build', description: 'Implement the feature according to the plan.', tools: null },
       { type: 'test', role: 'build', description: 'Write and run tests to verify the implementation.', tools: ['read_file', 'run_command', 'grep_search'] },
-      { type: 'review', role: 'review', description: 'Review the implementation for bugs, security, and style.', tools: ['read_file', 'grep_search', 'glob_find'] },
+      { type: 'review', role: 'review', description: 'Review the implementation for bugs, security, and style.', tools: ['read_file', 'grep_search', 'glob_files'] },
     ],
   },
   bugfix: {
@@ -46,7 +46,7 @@ const DEFAULT_WORKFLOW_TEMPLATES = {
     name: 'Refactoring',
     description: 'Safe refactoring: analyze, plan, execute, review.',
     steps: [
-      { type: 'analyze', role: 'explore', description: 'Analyze the code to understand dependencies and impact.', tools: ['read_file', 'grep_search', 'codebase_graph', 'glob_find'] },
+      { type: 'analyze', role: 'explore', description: 'Analyze the code to understand dependencies and impact.', tools: ['read_file', 'grep_search', 'codebase_graph', 'glob_files'] },
       { type: 'plan', role: 'explore', description: 'Plan the refactoring steps to minimize risk.', tools: ['read_file'] },
       { type: 'execute', role: 'build', description: 'Execute the refactoring.', tools: null },
       { type: 'review', role: 'review', description: 'Review the refactored code.', tools: ['read_file', 'grep_search'] },
@@ -56,7 +56,7 @@ const DEFAULT_WORKFLOW_TEMPLATES = {
     name: 'Codebase Exploration',
     description: 'Quick codebase survey: overview, deep-dive, summary.',
     steps: [
-      { type: 'survey', role: 'explore', description: 'Get a high-level overview of the codebase.', tools: ['codebase_graph', 'list_dir', 'glob_find'] },
+      { type: 'survey', role: 'explore', description: 'Get a high-level overview of the codebase.', tools: ['codebase_graph', 'list_dir', 'glob_files'] },
       { type: 'deepdive', role: 'explore', description: 'Deep-dive into relevant areas.', tools: ['read_file', 'grep_search', 'codebase_graph'] },
       { type: 'summarize', role: 'review', description: 'Summarize findings.', tools: ['read_file', 'grep_search'] },
     ],

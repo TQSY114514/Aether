@@ -7,7 +7,7 @@
       "type": "understand",
       "role": "explore",
       "description": "Explore the codebase to understand existing patterns and architecture relevant to this feature.",
-      "tools": ["read_file", "grep_search", "glob_find", "codebase_graph"]
+      "tools": ["read_file", "grep_search", "glob_files", "codebase_graph"]
     },
     {
       "type": "plan",
@@ -31,7 +31,7 @@
       "type": "review",
       "role": "review",
       "description": "Review the implementation for bugs, security, and style.",
-      "tools": ["read_file", "grep_search", "glob_find"]
+      "tools": ["read_file", "grep_search", "glob_files"]
     }
   ]
 }
