@@ -147,20 +147,75 @@ function detectPackageManagerForPack(rootDir, pack) {
 
 function findCsharpTarget(rootDir) {
   try {
-    const safeNameRe = /^[\p{L}\p{N}_.\- ]+\.(?:sln|csproj)$/iu
+    const safeNameRe = /^[\p{L}\p{N}_][\p{L}\p{N}_.\- ]*\.(?:sln|slnx|csproj)$/iu
     const entries = fs.readdirSync(rootDir, { withFileTypes: true })
       .filter((e) => e.isFile())
       .map((e) => e.name)
-    const slns = entries.filter((n) => n.toLowerCase().endsWith('.sln'))
+    const isSafe = (n) => safeNameRe.test(n) && !n.includes('..') && !/\s\.(?:sln|slnx|csproj)$/i.test(n)
+    const slns = entries.filter((n) => /\.(?:sln|slnx)$/i.test(n))
     const csprojs = entries.filter((n) => n.toLowerCase().endsWith('.csproj'))
-    // Only pass an explicit target when both .sln and .csproj coexist (avoids MSB1011).
+    // Only pass an explicit target when both .sln/.slnx and .csproj coexist (avoids MSB1011).
     let picked = null
-    if (slns.length > 0 && csprojs.length > 0) picked = slns.find((n) => safeNameRe.test(n)) || null
-    else if (slns.length > 1) picked = slns.find((n) => safeNameRe.test(n)) || null
-    else if (csprojs.length > 1) picked = csprojs.find((n) => safeNameRe.test(n)) || null
+    if (slns.length > 0 && csprojs.length > 0) picked = slns.find(isSafe) || null
+    else if (slns.length > 1) picked = slns.find(isSafe) || null
+    else if (csprojs.length > 1) picked = csprojs.find(isSafe) || null
     return picked
   } catch {}
   return null
+}
+
+// Split an argument tail into tokens without prepending a fake program name.
+function splitArgs(str) {
+  const parts = String(str || '').match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) || []
+  return parts.map((a) => a.replace(/^["']|["']$/g, ''))
+}
+
+const DOTNET_VALUE_OPTIONS = new Set([
+  '-a', '--arch',
+  '--artifacts-path',
+  '--blame-hang-dump-type',
+  '--blame-hang-timeout',
+  '-c', '--configuration',
+  '-d', '--diag',
+  '-e', '--environment',
+  '-f', '--framework',
+  '--filter',
+  '-l', '--logger',
+  '--maxcpucount',
+  '-o', '--output',
+  '--os',
+  '-p', '--property',
+  '-r', '--results-directory', '--runtime',
+  '-s', '--settings', '--source',
+  '--test-adapter-path',
+  '-v', '--verbosity',
+  '--collect',
+])
+
+// True when `dotnet test|build` args include a positional target before `--`.
+// Skips option flags and their values so e.g. `--results-directory artifacts.csproj`
+// is not mistaken for a project target.
+function hasDotnetExplicitTarget(args) {
+  const list = Array.isArray(args) ? args : []
+  for (let i = 0; i < list.length; i++) {
+    const tok = String(list[i] ?? '')
+    if (tok === '--') break
+    if (!tok) continue
+    if (tok.startsWith('-')) {
+      if (!tok.includes('=') && DOTNET_VALUE_OPTIONS.has(tok.toLowerCase())) {
+        i++
+      }
+      continue
+    }
+    return true
+  }
+  return false
+}
+
+function formatDotnetCommand(sub, argv) {
+  const quote = (a) => (/\s/.test(a) ? `"${a}"` : a)
+  const parts = Array.isArray(argv) ? argv : [sub]
+  return ['dotnet', ...parts.map((a) => quote(String(a)))].join(' ')
 }
 
 /**
@@ -343,6 +398,9 @@ module.exports = {
   resolveToolchain,
   resolveTestPath,
   findCsharpTarget,
+  splitArgs,
+  hasDotnetExplicitTarget,
+  formatDotnetCommand,
   isNodeScriptPresent,
   prioritizeByManager,
   getProgramToken,

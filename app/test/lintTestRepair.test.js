@@ -128,5 +128,122 @@ describe('runProjectTest & runProjectLint argument validation', () => {
       fs.rmSync(tmp, { recursive: true, force: true })
     }
   })
-})
 
+  it('hasDotnetExplicitTarget skips option values and args after --, and findCsharpTarget rejects unsafe prefixes', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { createRequire } = await import('node:module')
+    const req = createRequire(import.meta.url)
+    const { hasDotnetExplicitTarget, findCsharpTarget, splitArgs } = req('../electron/languages/toolchain')
+
+    expect(hasDotnetExplicitTarget(splitArgs('--results-directory artifacts.csproj'))).toBe(false)
+    expect(hasDotnetExplicitTarget(splitArgs('--logger trx -- --filter Foo.csproj'))).toBe(false)
+    expect(hasDotnetExplicitTarget(splitArgs('--no-restore'))).toBe(false)
+    expect(hasDotnetExplicitTarget(splitArgs('bin/Tests.dll'))).toBe(true)
+    expect(hasDotnetExplicitTarget(splitArgs('--no-restore Custom.slnx'))).toBe(true)
+    expect(hasDotnetExplicitTarget(splitArgs('tests/Unit'))).toBe(true)
+
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-cs-safe-'))
+    try {
+      fs.writeFileSync(path.join(tmp, '-bad.sln'), '', 'utf8')
+      fs.writeFileSync(path.join(tmp, 'foo..bar.sln'), '', 'utf8')
+      fs.writeFileSync(path.join(tmp, 'My App.slnx'), '', 'utf8')
+      fs.writeFileSync(path.join(tmp, 'App.csproj'), '<Project></Project>', 'utf8')
+      expect(findCsharpTarget(tmp)).toBe('My App.slnx')
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('runToolchainCommand executes C# targets via separate argv and preserves explicit overrides', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { createRequire } = await import('node:module')
+    const req = createRequire(import.meta.url)
+    const execMod = req('../electron/tools/exec')
+    const origRunCommand = execMod.runCommand
+    const origRunShellCommand = execMod.runShellCommand
+    const calls = []
+    execMod.runCommand = async (prog, args, opts) => {
+      calls.push({ kind: 'direct', prog, args, opts })
+      return { stdout: 'failed output', stderr: '', exitCode: 1, timedOut: false }
+    }
+    execMod.runShellCommand = async (cmd) => {
+      calls.push({ kind: 'shell', cmd })
+      return { stdout: '', stderr: '', exitCode: 1, timedOut: false }
+    }
+    const lintPath = req.resolve('../electron/llm/lintTestRepair')
+    const savedLint = req.cache[lintPath]
+    delete req.cache[lintPath]
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-cs-exec-'))
+    try {
+      fs.writeFileSync(path.join(tmp, 'App.sln'), '', 'utf8')
+      fs.writeFileSync(path.join(tmp, 'App.csproj'), '<Project></Project>', 'utf8')
+      const freshLint = req('../electron/llm/lintTestRepair')
+
+      const res1 = await freshLint.runToolchainCommand('dotnet test --results-directory artifacts.csproj', tmp, 5000, 'csharp')
+      expect(calls[0]).toMatchObject({ kind: 'direct', prog: 'dotnet', args: ['test', 'App.sln', '--results-directory', 'artifacts.csproj'] })
+      expect(res1.command).toBe('dotnet test App.sln --results-directory artifacts.csproj')
+
+      calls.length = 0
+      const res2 = await freshLint.runToolchainCommand('dotnet test bin/Tests.dll', tmp, 5000, 'csharp', { allowAutoTarget: false })
+      expect(calls[0]).toMatchObject({ kind: 'direct', prog: 'dotnet', args: ['test', 'bin/Tests.dll'] })
+      expect(res2.command).toBe('dotnet test bin/Tests.dll')
+
+      calls.length = 0
+      const res3 = await freshLint.runProjectTest(null, { cwd: tmp, args: '--no-restore', timeoutMs: 5000 })
+      expect(calls[0]).toMatchObject({ kind: 'direct', prog: 'dotnet', args: ['test', 'App.sln', '--no-restore'] })
+      expect(res3.command).toBe('dotnet test App.sln --no-restore')
+      expect(res3.suggestedRepairPrompt).toContain('dotnet test App.sln --no-restore')
+    } finally {
+      execMod.runCommand = origRunCommand
+      execMod.runShellCommand = origRunShellCommand
+      if (savedLint) req.cache[lintPath] = savedLint
+      else delete req.cache[lintPath]
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+
+  it('debugAgent.runDebugLoop checks expanded C# command with checkCommand before spawning dotnet', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { createRequire } = await import('node:module')
+    const req = createRequire(import.meta.url)
+    const sandboxMod = req('../electron/tools/sandbox')
+    const execMod = req('../electron/tools/exec')
+    const origGetRoot = sandboxMod.getWorkspaceRoot
+    const origCheck = sandboxMod.checkCommand
+    const origRunCommand = execMod.runCommand
+    const checked = []
+    let spawned = 0
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-cs-dbg-'))
+    sandboxMod.getWorkspaceRoot = () => tmp
+    sandboxMod.checkCommand = (cmd) => {
+      checked.push(cmd)
+      if (cmd.includes('App.sln')) return { ok: false, reason: 'blocked expanded target' }
+      return { ok: true }
+    }
+    execMod.runCommand = async () => {
+      spawned++
+      return { stdout: '', stderr: '', exitCode: 0, timedOut: false }
+    }
+    try {
+      fs.writeFileSync(path.join(tmp, 'App.sln'), '', 'utf8')
+      fs.writeFileSync(path.join(tmp, 'App.csproj'), '<Project></Project>', 'utf8')
+      const { runDebugLoop } = req('../electron/llm/debugAgent')
+      const res = await runDebugLoop({ maxCycles: 1 })
+      expect(res.success).toBe(false)
+      expect(res.error).toBe('blocked expanded target')
+      expect(checked).toContain('dotnet test App.sln')
+      expect(spawned).toBe(0)
+    } finally {
+      sandboxMod.getWorkspaceRoot = origGetRoot
+      sandboxMod.checkCommand = origCheck
+      execMod.runCommand = origRunCommand
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
+})

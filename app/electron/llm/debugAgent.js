@@ -13,7 +13,7 @@
 
 const { completeChat } = require('./providerAdapter')
 const { detectPrimaryLanguage } = require('../languages/detect')
-const { resolveToolchain, findCsharpTarget } = require('../languages/toolchain')
+const { resolveToolchain, findCsharpTarget, splitArgs, hasDotnetExplicitTarget, formatDotnetCommand } = require('../languages/toolchain')
 const { resolveWindowsPlan, safeIsCommandOnPath } = require('./lintTestRepair')
 
 const MAX_CYCLES = 5
@@ -100,19 +100,27 @@ async function runDebugLoop({ provider, model, signal, sessionId, userMessage, o
   const effectiveMaxCycles = (typeof maxCycles === 'number' && maxCycles > 0) ? maxCycles : MAX_CYCLES
 
   for (let cycle = 1; cycle <= effectiveMaxCycles; cycle++) {
-    try { onStatus?.({ kind: 'debug_cycle', text: `🔧 调试循环 ${cycle}/${effectiveMaxCycles}: 运行 ${testCmd}...` }) } catch {}
+    let displayCmd = testCmd
+    const csharpMatch = (projectType === 'csharp') ? testCmd.match(/^dotnet\s+(test|build)(?:\s+(.*))?$/) : null
+    const useCsharpDirect = Boolean(csharpMatch && !/[|&><;]/.test(testCmd))
+    let csharpArgv = null
+    if (useCsharpDirect) {
+      const sub = csharpMatch[1]
+      const extra = csharpMatch[2] ? splitArgs(csharpMatch[2]) : []
+      const target = hasDotnetExplicitTarget(extra) ? null : findCsharpTarget(root)
+      csharpArgv = target ? [sub, target, ...extra] : [sub, ...extra]
+      displayCmd = formatDotnetCommand(sub, csharpArgv)
+      const expandedGuard = checkCommand(displayCmd)
+      if (!expandedGuard.ok) return { success: false, cycles: cycle, error: expandedGuard.reason, cycleResults }
+    }
+
+    try { onStatus?.({ kind: 'debug_cycle', text: `🔧 调试循环 ${cycle}/${effectiveMaxCycles}: 运行 ${displayCmd}...` }) } catch {}
 
     let result
     try {
-      const csharpMatch = (projectType === 'csharp') ? testCmd.match(/^dotnet\s+(test|build)(?:\s+(.*))?$/) : null
-      if (csharpMatch && !/[|&><;]/.test(testCmd)) {
-        const sub = csharpMatch[1]
-        const extra = csharpMatch[2] ? splitCmd(`dotnet ${csharpMatch[2]}`)[1] : []
-        const hasExplicitTarget = extra.some((a) => /\.(?:sln|csproj)$/i.test(a))
-        const target = hasExplicitTarget ? null : findCsharpTarget(root)
-        const argv = target ? [sub, target, ...extra] : [sub, ...extra]
+      if (useCsharpDirect && csharpArgv) {
         const { runCommand: spawnRun } = require('../tools/exec')
-        const raw = await spawnRun('dotnet', argv, { cwd: root, timeout: TEST_TIMEOUT_MS, maxBuffer: 64 * 1024 })
+        const raw = await spawnRun('dotnet', csharpArgv, { cwd: root, timeout: TEST_TIMEOUT_MS, maxBuffer: 64 * 1024 })
         result = {
           exitCode: raw.exitCode ?? -1,
           stdout: (raw.stdout || '').slice(0, MAX_ERROR_OUTPUT),
@@ -134,7 +142,7 @@ async function runDebugLoop({ provider, model, signal, sessionId, userMessage, o
     let analysis
     try {
       onStatus?.({ kind: 'debug_analyze', text: '🔍 分析错误...' })
-      analysis = await analyzeError({ provider, model, errorOutput, projectType, testCmd, cycle, maxCycles: effectiveMaxCycles, signal })
+      analysis = await analyzeError({ provider, model, errorOutput, projectType, testCmd: displayCmd, cycle, maxCycles: effectiveMaxCycles, signal })
     } catch (e) {
       analysis = { description: `analysis failed: ${e.message}`, fix: null }
     }
