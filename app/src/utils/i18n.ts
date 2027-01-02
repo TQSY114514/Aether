@@ -2143,6 +2143,7 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "slash.goal_resumed": "Goal resumed.",
   "slash.goal_cleared": "Goal cleared and active turn stopped.",
   "settings.flags.desc.git.autoDelivery": "Per-session opt-in PR Auto Delivery state machine (CI fail, conflict, draft green, ready/merge hints)",
+  "settings.flags.desc.tools.reverseEngineering": "Enable Electron/ASAR reverse-engineering tools (inspect_app_bundle, extract_asar, audit_agent_bundle)",
   "settings.flags.desc.agent.manualTakeover": "Manual in-place task takeover write ledger, disk reconciliation, and cross-provider consent-gated continuation",
   "settings.flags.desc.agent.subagentMailbox": "Non-preemptive subagent mailbox inbox (child-to-parent and opt-in team peer messaging with envelope notices)",
   "models.quota.label": "Quota",

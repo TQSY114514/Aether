@@ -17,6 +17,31 @@ const {
 } = require('./sandbox')
 const { normalizeAgentMode } = require('../llm/toolLoopUtils')
 
+// Legacy overlapping tool names kept in TOOLS / getTool() for backward compatibility,
+// but hidden from toolsPayload() and getMergedToolsPayload() unless includeLegacyTools is set.
+const SUPERSEDED_TOOL_NAMES = new Set([
+  'glob_find',      // superseded by glob_files (CORE_10_TOOLS)
+  'todo_write',     // superseded by session_plan (CORE_10_TOOLS, persists to SQLite)
+  'delegate_task',  // superseded by dispatch_subagent (CORE_10_TOOLS, supports parallel tasks)
+  'run_agent',      // superseded by dispatch_subagent (CORE_10_TOOLS, supports single role+task)
+])
+
+// Niche Electron/ASAR reverse-engineering tools gated behind feature flag 'tools.reverseEngineering' (default off).
+const REVERSE_ENG_TOOL_NAMES = new Set([
+  'inspect_app_bundle',
+  'extract_asar',
+  'audit_agent_bundle',
+])
+
+function isReverseEngineeringEnabled(db) {
+  try {
+    const featureFlags = require('../featureFlags')
+    return featureFlags.isEnabled(db, 'tools.reverseEngineering')
+  } catch {
+    return false
+  }
+}
+
 function isWorkspaceAskMode(mode) {
   return mode === 'ask'
 }
@@ -1475,7 +1500,7 @@ const TOOLS = [
     }
     return `Updated session plan with ${todos.length} step(s).`
   }},
-  { name: 'dispatch_subagent', description: 'Dispatch a specialized sub-agent by role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier) with role-scoped tools, or run parallel sub-tasks. Live progress renders inline in SubagentDeck.', risk: 'dangerous', parameters: { type: 'object', properties: { role: { type: 'string', description: 'Sub-agent role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier)' }, task: { type: 'string', description: 'Clear, self-contained task instruction for the sub-agent' }, tasks: { type: 'array', description: 'Optional list of parallel sub-tasks (each a string or { role, task, write_paths, read_only })', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, task: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' } }, read_only: { type: 'boolean' } }, required: ['task'] }] } }, maxIterations: { type: 'number', description: 'Optional iteration cap (default 40)' } }, required: ['role'] }, run: async (args, ctx) => {
+  { name: 'dispatch_subagent', description: 'Dispatch a specialized sub-agent by role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier) with role-scoped tools, or run parallel sub-tasks. Live progress renders inline in SubagentDeck.', risk: 'dangerous', noRetry: true, parameters: { type: 'object', properties: { role: { type: 'string', description: 'Sub-agent role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier)' }, task: { type: 'string', description: 'Clear, self-contained task instruction for the sub-agent' }, tasks: { type: 'array', description: 'Optional list of parallel sub-tasks (each a string or { role, task, write_paths, read_only })', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, task: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' } }, read_only: { type: 'boolean' } }, required: ['task'] }] } }, maxIterations: { type: 'number', description: 'Optional iteration cap (default 40)' } }, required: ['role'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
     const supervisor = require('../llm/subagentSupervisor')
     if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
@@ -1497,6 +1522,7 @@ const TOOLS = [
         model: ctx.model,
         signal: ctx.signal,
         options: ctx.options || {},
+        workspaceRoot: getWorkspaceRoot(ctx.sessionId) || process.cwd(),
         agentMode: ctx.agentMode === 'plan' ? 'plan' : (roleDesc.readOnly ? 'plan' : 'auto'),
         parentSessionId: ctx.sessionId,
         onSubagentEvent: ctx.onSubagentEvent,
@@ -1506,7 +1532,30 @@ const TOOLS = [
         if (typeof t === 'string') return { task: t, read_only: roleDesc.readOnly }
         return { ...t, read_only: t.read_only !== undefined ? t.read_only : roleDesc.readOnly }
       })
-      const results = await SA.runParallel(normTasks, shared)
+      let results
+      try {
+        results = await SA.runParallel(normTasks, shared)
+      } catch (err) {
+        if (err?.code === 'WHOLE_WORKSPACE_CONFLICT' || err?.code === 'WRITE_PATH_OVERLAP') {
+          results = []
+          for (let i = 0; i < normTasks.length; i++) {
+            if (shared.signal?.aborted) {
+              results.push({ success: false, error: 'aborted' })
+              continue
+            }
+            const singleShared = {
+              ...shared,
+              onSubagentEvent: typeof ctx.onSubagentEvent === 'function'
+                ? (evt) => ctx.onSubagentEvent(evt ? { ...evt, index: i } : evt)
+                : ctx.onSubagentEvent,
+            }
+            const single = await SA.runParallel([normTasks[i]], singleShared)
+            results.push(single[0])
+          }
+        } else {
+          throw err
+        }
+      }
       return results.map((r, i) => {
         const label = typeof normTasks[i] === 'string' ? normTasks[i] : (normTasks[i]?.task || '')
         return `### [${roleName}] Task ${i + 1}: ${String(label).slice(0, 80)}\n${r?.success ? r?.output : `(failed: ${r?.error})`}`
@@ -1673,7 +1722,9 @@ const TOOLS = [
     } catch {}
     if (!targetTool) targetTool = getTool(toolName)
     if (!targetTool) {
-      const available = TOOLS.map(t => t.name).filter(n => n !== 'call_extended_tool')
+      const available = toolsPayload(String(ctx?.agentMode || 'act').toLowerCase(), { db: ctx?.db })
+        .map(t => t.function?.name)
+        .filter(n => n && n !== 'call_extended_tool')
       return `Unknown extended tool "${toolName}". Available built-in tools: ${available.join(', ')}`
     }
 
@@ -1702,12 +1753,14 @@ const TOOLS = [
       }
     }
 
-    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run' || toolName === 'consult_oracle' || toolName === 'send_agent_message' || toolName === 'read_inbox') {
+    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run' || toolName === 'consult_oracle' || toolName === 'send_agent_message' || toolName === 'read_inbox' || REVERSE_ENG_TOOL_NAMES.has(toolName)) {
       const flagKey = toolName === 'python_exec'
         ? 'bridge.python'
         : (toolName === 'wasm_plugin_run'
           ? 'bridge.wasm'
-          : (toolName === 'consult_oracle' ? 'agent.oracleAndBlindReview' : 'agent.subagentMailbox'))
+          : (REVERSE_ENG_TOOL_NAMES.has(toolName)
+            ? 'tools.reverseEngineering'
+            : (toolName === 'consult_oracle' ? 'agent.oracleAndBlindReview' : 'agent.subagentMailbox')))
       try {
         const featureFlags = require('../featureFlags')
         if (!featureFlags.isEnabled(ctx?.db, flagKey)) {
@@ -2761,6 +2814,9 @@ TOOLS.push(
     }
   }},
   { name: 'inspect_app_bundle', description: 'Inspect an Electron application bundle or ASAR file. Analyzes package.json, directory structure, main/preload scripts, contextBridge exposed APIs, Electron fuses, and IPC channels.', risk: 'safe', parameters: { type: 'object', properties: { targetPath: { type: 'string', description: 'Path to an ASAR archive, application directory, or Electron binary' } }, required: ['targetPath'] }, run: async (args, ctx) => {
+    if (!isReverseEngineeringEnabled(ctx?.db)) {
+      return '[BLOCKED] Tool "inspect_app_bundle" is disabled by feature flag "tools.reverseEngineering".'
+    }
     const rawTarget = String(args.targetPath || '')
     if (!rawTarget) throw new Error('targetPath is required')
     const wsRoot = getWorkspaceRoot(ctx?.sessionId) || process.cwd()
@@ -2771,6 +2827,9 @@ TOOLS.push(
     return res.formattedSummary || String(res)
   }},
   { name: 'extract_asar', description: 'Safely unpack an Electron ASAR archive to a destination directory. DANGEROUS: writes unpacked files to disk.', risk: 'dangerous', parameters: { type: 'object', properties: { asarPath: { type: 'string', description: 'Path to the .asar archive file' }, outputDir: { type: 'string', description: 'Destination directory where unpacked files will be written' } }, required: ['asarPath', 'outputDir'] }, run: async (args, ctx) => {
+    if (!isReverseEngineeringEnabled(ctx?.db)) {
+      return '[BLOCKED] Tool "extract_asar" is disabled by feature flag "tools.reverseEngineering".'
+    }
     const rawAsar = String(args.asarPath || '')
     const rawOut = String(args.outputDir || '')
     if (!rawAsar) throw new Error('asarPath is required')
@@ -2793,6 +2852,9 @@ TOOLS.push(
     return res.formattedSummary || String(res)
   }},
   { name: 'audit_agent_bundle', description: 'Audit a JavaScript/TypeScript source file or unpacked application bundle for agent artifacts: embedded system prompts, tool schemas, API endpoints/wire formats, and lifecycle hooks.', risk: 'safe', parameters: { type: 'object', properties: { targetPath: { type: 'string', description: 'Path to a JS/TS source file, directory, or unpacked bundle' }, maxMatches: { type: 'number', description: 'Maximum matches to return per category (default: 50)' } }, required: ['targetPath'] }, run: async (args, ctx) => {
+    if (!isReverseEngineeringEnabled(ctx?.db)) {
+      return '[BLOCKED] Tool "audit_agent_bundle" is disabled by feature flag "tools.reverseEngineering".'
+    }
     const rawTarget = String(args.targetPath || '')
     if (!rawTarget) throw new Error('targetPath is required')
     const wsRoot = getWorkspaceRoot(ctx?.sessionId) || process.cwd()
@@ -2804,7 +2866,7 @@ TOOLS.push(
   }},
   { name: 'glob_files', description: 'Find files matching a glob pattern (up to 100).', risk: 'safe', parameters: { type: 'object', properties: { pattern: { type: 'string' }, cwd: { type: 'string', description: 'Optional directory (defaults to workspace root)' } }, required: ['pattern'] }, run: async (args, ctx) => {
     const pattern = String(args.pattern || '')
-    const cwd = String(args.cwd || getWorkspaceRoot(ctx?.sessionId) || process.cwd())
+    const cwd = args.cwd ? resolveWorkspaceDir(args.cwd, ctx) : (getWorkspaceRoot(ctx?.sessionId) || process.cwd())
     if (!pattern) throw new Error('pattern is required'); guardWorkspaceRead(cwd, ctx, 'cwd')
     const absCwd = path.resolve(cwd)
     try {
@@ -3422,6 +3484,9 @@ function toolsPayload(mode, opts = {}) {
   if (!opts?.includeExtendedLedger) {
     list = list.filter(t => t.name !== 'report_finding')
   }
+  if (!opts?.includeLegacyTools) {
+    list = list.filter(t => !SUPERSEDED_TOOL_NAMES.has(t.name))
+  }
   try {
     const featureFlags = require('../featureFlags')
     if (opts?.db && !featureFlags.isEnabled(opts.db, 'agent.browser')) {
@@ -3445,9 +3510,12 @@ function toolsPayload(mode, opts = {}) {
     if (!featureFlags.isEnabled(opts?.db, 'agent.subagentMailbox')) {
       list = list.filter(t => t.name !== 'send_agent_message' && t.name !== 'read_inbox')
     }
+    if (!featureFlags.isEnabled(opts?.db, 'tools.reverseEngineering')) {
+      list = list.filter(t => !REVERSE_ENG_TOOL_NAMES.has(t.name))
+    }
   } catch {
     if (!opts?.includeRunScript) list = list.filter(t => t.name !== 'run_script')
-    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox')
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox' && !REVERSE_ENG_TOOL_NAMES.has(t.name))
   }
   const raw = list.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (opts && opts.cacheStable === false) return raw
@@ -3501,5 +3569,5 @@ function isWebNavigationAllowed(destUrl, ctx) {
   return true
 }
 
-module.exports = { TOOLS, getTool, toolsPayload, parseUnifiedDiff, applyHunks, formatConsoleLogs, isWebNavigationAllowed }
+module.exports = { TOOLS, getTool, toolsPayload, parseUnifiedDiff, applyHunks, formatConsoleLogs, isWebNavigationAllowed, SUPERSEDED_TOOL_NAMES, REVERSE_ENG_TOOL_NAMES }
 

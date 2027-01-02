@@ -19,7 +19,7 @@
 
 const readline = require('node:readline')
 const agentCore = require('../agentCore')
-const { TOOLS } = require('../../tools/registry')
+const { getTool, toolsPayload } = require('../../tools/registry')
 const { taskDbAdapter } = require('../taskDbAdapter')
 
 const ACP_PROTOCOL_VERSION = '0.1.0'
@@ -76,14 +76,18 @@ function createAcpServer({ db, deps = {} }) {
     },
 
     async 'tools/list'() {
-      const tools = TOOLS || []
+      const payload = toolsPayload('act', { db }) || []
       return {
-        tools: tools.map(t => ({
-          name: t.name,
-          description: t.description,
-          parameters: t.parameters,
-          risk: t.risk || 'safe',
-        })),
+        tools: payload.map(item => {
+          const fn = item.function || item
+          const def = getTool(fn.name)
+          return {
+            name: fn.name,
+            description: fn.description,
+            parameters: fn.parameters,
+            risk: (def && def.risk) || 'safe',
+          }
+        }),
       }
     },
 

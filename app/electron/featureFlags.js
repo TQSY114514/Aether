@@ -94,6 +94,7 @@ const FLAG_DEFS = [
   { key: 'agent.manualTakeover',         default: false, category: 'agent', description: 'Manual in-place task takeover write ledger, disk reconciliation, and cross-provider consent-gated continuation' },
   { key: 'agent.subagentMailbox',        default: false, category: 'agent', description: 'Non-preemptive subagent mailbox inbox (child-to-parent and opt-in team peer messaging with envelope notices)' },
   { key: 'git.autoDelivery',             default: false, category: 'git',   description: 'Per-session opt-in PR Auto Delivery state machine (CI fail, conflict, draft green, ready/merge hints)' },
+  { key: 'tools.reverseEngineering',     default: false, category: 'agent', description: 'Enable Electron/ASAR reverse-engineering tools (inspect_app_bundle, extract_asar, audit_agent_bundle)' },
 ]
 
 const DEFS = Object.freeze(FLAG_DEFS.map(d => Object.freeze({ ...d })))

@@ -2050,6 +2050,7 @@ const strings: Record<string, string> = {
   "slash.goal_resumed": "目标已恢复。",
   "slash.goal_cleared": "目标已清除并中止当前轮次。",
   "settings.flags.desc.git.autoDelivery": "按会话显式开启的 PR 自动交付状态机（CI 失败、冲突、Draft 转 Ready 与合并提示）",
+  "settings.flags.desc.tools.reverseEngineering": "启用 Electron/ASAR 逆向分析工具（inspect_app_bundle、extract_asar、audit_agent_bundle）",
   "settings.flags.desc.agent.manualTakeover": "手动原地接管任务：写入账本、磁盘核对与跨模型授权续跑",
   "settings.flags.desc.agent.subagentMailbox": "非插队子代理收件箱：支持子代理向父代理汇报与显式团队成员互发（仅提示信封摘要，按需拉取正文）",
   "models.quota.label": "配额",
