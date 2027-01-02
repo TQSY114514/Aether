@@ -4,12 +4,17 @@
 // 加载器会违反「新依赖仅限纯 JS」护栏——故组件一律用 react.createElement 手写。
 // ─────────────────────────────────────────────────────────────────────────────
 import { createElement as h, useEffect, useReducer, useRef, useCallback, useState, useMemo } from 'react'
+import { createRequire } from 'node:module'
 import { readFileSync, existsSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
 import { execFile } from 'node:child_process' // W3-t19: !shell 执行 / W3-t23: git diff
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { Box, Text, useInput, useApp, useStdout } from 'ink'
-import { tuiReducer, initialTuiState, messageDisplay, THINKING_BUFFER_LIMIT } from './reducer.js'
+import { tuiReducer, initialTuiState } from './reducer.js'
+import { T, GLYPHS, SPINNER, truncateMid, estimateMessageRows } from './theme.js'
+import { HeaderBar, WelcomeView, MessageBlock, ToolRow, TurnReceipt, ThinkingRow, DiffView, Composer, StatusLine, ModalShell } from './components.js'
+
+const cjsRequire = createRequire(import.meta.url)
 import { runSession, createTuiPermissionHandler, decidePermission, toolToSnapshotPath, injectSteering, resolveSessionResources } from './runSession.js'
 import { createAllowRulesStore, decideTuiPermission } from './allowRules.js'
 import { mergeRules, filterRules } from './permDialog.js' // W4-t25: /permissions 对话框纯逻辑
@@ -38,199 +43,83 @@ import { loadAuthKeys, saveAuthKey } from './authStore.js'
 import { isLegacyConsole } from './terminal.js'
 import { SidebarPanel, SubagentOverlay, computeSidebarLayout, createSubagentOverlayState } from './sidebar.js'
 
-// Tokyo Night 风格配色（克制、低饱和，参考 opencode 现代终端观感）
-// 语义 tokens（对齐 opencode theme 结构）：组件只引用 token，不写裸色值。
+// Semantic palette alias backed by theme.js (single source of truth).
 const C = {
-  primary: '#7aa2f7',   // 主色：logo / 提示符 / 选中项 / 运行中边框
-  user: '#9ece6a',      // 用户消息
-  assistant: '#c0caf5', // AI 回复
-  tool: '#e0af68',      // 工具
-  sys: '#565f89',       // 系统（灰）
-  error: '#f7768e',     // 错误（红）
-  dim: '#565f89',       // 次要文字
-  bgHighlight: '#24283b', // 选中/悬停背景（opencode theme.primary 背景）
-  warning: '#e0af68',   // 权限/警告（△）
-  success: '#9ece6a',   // 成功/primary 标记
-}
-
-const ROLE_PREFIX = { user: '> ', assistant: '◆ ', system: '! ', tool: '⛭ ' }
-const ROLE_LABEL = { user: 'you', assistant: 'aether', tool: 'tool', system: 'sys' }
-const ROLE_COLOR = { user: C.user, assistant: C.assistant, tool: C.tool, system: C.sys }
-
-  // 轻量 ticker：驱动动画帧（spinner / 运行指示）。active=false 时停表并返回静态字符
-// ——idle 状态不重渲染（否则 120ms 全帧刷新就是"抽搐"）。
-function useTicker(intervalMs = 500, chars = ['●', '○'], active = true) {
-  const [i, setI] = useState(0)
-  useEffect(() => {
-    if (!active) return
-    const t = setInterval(() => setI((x) => (x + 1) % chars.length), intervalMs)
-    return () => clearInterval(t)
-  }, [intervalMs, chars.length, active])
-  return chars[i]
-}
-
-const SPINNER = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏']
-
-// 紧凑品牌头（单行, 替代原 6 行 ASCII Logo）：
-// 渲染成本 O(1) 且不再每次 tick 重建整帧——运行中仅 spinner 字符变化,
-// 避免了"动画驱动全帧重绘"的抽搐源。徽标语对齐产品调性（工程终端工作台）。
-function Logo({ tick }) {
-  return h(Box, { justifyContent: 'space-between' },
-    h(Box, { flexDirection: 'row' },
-      h(Text, { bold: true, color: C.primary }, 'AETHER'),
-      h(Text, { color: C.dim }, '  terminal ai workstation'),
-    ),
-    tick ? h(Text, { color: C.primary }, tick) : null,
-  )
+  primary: T.accent,
+  user: T.green,
+  assistant: T.text,
+  tool: T.amber,
+  sys: T.muted,
+  error: T.red,
+  dim: T.muted,
+  subtle: T.subtle,
+  bgHighlight: T.surfaceActive,
+  warning: T.amber,
+  success: T.green,
 }
 
 // 通用列表行（opencode DialogSelect 行样式）：选中高亮 primary + bgHighlight
-function SelectRow({ label, idx, i, marker = '❯' }) {
+function SelectRow({ label, idx, i, marker = GLYPHS.selected }) {
   return h(Text, {
-    color: i === idx ? C.primary : C.dim,
+    color: i === idx ? C.primary : T.textSoft,
     backgroundColor: i === idx ? C.bgHighlight : undefined,
-  }, `  ${i === idx ? `${marker} ` : '  '}${label}`)
+    bold: i === idx,
+  }, `${i === idx ? `${marker} ` : '  '}${label}`)
 }
 
 // 会话标题显示截断（纯展示层, 不改 DB）: DB 存完整首条消息(上限 200 字),
 // 列表/时间线只显示前 60 字——终端面板宽度有限, 防长标题撑爆布局。
 function displayTitle(title) {
-  const s = String(title || '(untitled)')
-  return s.length > 60 ? `${s.slice(0, 60)}…` : s
+  return truncateMid(title || '(untitled)', 60)
 }
 
 // 消息区窗口化常量: 最多渲染最近 MSG_WINDOW 条(其余靠 PgUp/PgDn 翻页)
 const MSG_WINDOW = 40
+// 工具行默认窗口化数量（防多轮工具调用把终端撑爆引发重绘卡顿）
+const TOOL_WINDOW = 10
 
-// 消息行：role 前缀 + 颜色层次（用户绿 / assistant 浅蓝 / 工具黄 / 系统灰）。
-// 流式进行中的 assistant 空消息显示 spinner（tick 由父组件传入, 不新开定时器）。
-// 错误文本（[sys] error: …）整行标红——agent 错误不再伪装成普通回复。
-function MessageLine({ msg, selected, expanded, tick }) {
-  const prefix = ROLE_PREFIX[msg.role] || '• '
-  const label = ROLE_LABEL[msg.role] || msg.role
-  let color = ROLE_COLOR[msg.role] || C.assistant
-  const isError = msg.role === 'system' && /^error/i.test(String(msg.text))
-  if (isError) color = C.error
-  const bg = selected ? C.bgHighlight : undefined
-  if (!msg.text && msg.role === 'assistant') {
-    return h(Text, { color: C.dim, backgroundColor: bg }, `${prefix}${label} ${tick || '…'}`)
-  }
-  // W0-t7: 展开态渲染完整文本（无 4000 上限）; 截断态附可见展开提示（Enter 展开）。
-  // 截断/展开逻辑为纯函数 messageDisplay（reducer.js）, 单测覆盖。
-  const display = messageDisplay(msg.text, expanded)
-  return h(Text, { color, backgroundColor: bg }, `${prefix}${label} ${display}`)
-}
-
-// 工具调用卡（todo 3）：running 圆框 / done|error 单框，状态色边框 + 标签。
-// 完成态且带快照时标注可审阅（v: diff / r: rollback）。
-function ToolCard({ card, expanded }) {
-  const meta = TOOL_STATUS[card.status] || TOOL_STATUS.done
-  const borderStyle = card.status === 'running' ? 'round' : 'single'
-  const reviewable = card.status === 'done' && (card.snapshot || card.rollbackResult)
-  const hint = expanded ? ' [Enter: 接受 / r: 回滚 / Esc: 关闭]'
-    : reviewable ? ' [v: diff]' : ''
-  return h(Box, { borderStyle, borderColor: meta.color, paddingX: 1, marginTop: 1, flexDirection: 'column' },
-    h(Text, { color: meta.color },
-      `[${meta.label}] ${card.name}${card.latencyMs != null ? ` (${card.latencyMs}ms)` : ''}${hint}`),
-    h(Text, { color: 'gray' }, String(card.summary || '')),
-    card.rollbackResult
-      ? h(Text, { color: card.rollbackResult.ok ? 'green' : 'red' },
-        `rollback: ${card.rollbackResult.ok ? 'restored via ' + card.rollbackResult.via : 'failed: ' + (card.rollbackResult.error || 'unknown')}`)
-      : null,
-    card.diff && expanded ? h(DiffView, { diff: card.diff }) : null,
-  )
-}
-
-// 行级 diff 视图（todo 4）：+ 新增 / - 删除 / 空格上下文。
-function DiffView({ diff }) {
-  return h(Box, { flexDirection: 'column', marginTop: 1 },
-    h(Text, { bold: true, color: 'gray' }, 'diff:'),
-    diff.map((d, i) => h(Text, { key: i, color: d.type === 'add' ? 'green' : d.type === 'del' ? 'red' : 'gray' },
-      `${d.type === 'add' ? '+' : d.type === 'del' ? '-' : ' '} ${d.line}`)),
-  )
-}
-
-// 权限审批面板（opencode 风格）：←→ 选择四档（once/session/always/reject），Enter 确认。
-// tool-specific 详情(opencode permission body): bash 显命令 / edit·write 显文件 / 读类显路径
+// 权限审批面板（OpenCode 风格）：←→ 选择四档（once/session/always/reject），Enter 确认。
 function PermissionDetail({ perm }) {
   const a = perm.args || {}
-  if (perm.name === 'bash' && a.command) return h(Text, { color: C.tool }, `$ ${a.command}`)
-  if ((perm.name === 'edit' || perm.name === 'write') && (a.filePath || a.path)) return h(Text, { color: C.tool }, `file: ${a.filePath || a.path}`)
-  if ((perm.name === 'read' || perm.name === 'list' || perm.name === 'glob') && (a.path || a.pattern)) return h(Text, { color: C.tool }, `path: ${a.path || a.pattern}`)
-  if (perm.name === 'grep' && (a.pattern || a.path)) return h(Text, { color: C.tool }, `pattern: ${a.pattern}${a.path ? ` in ${a.path}` : ''}`)
+  if ((perm.name === 'bash' || perm.name === 'run_command') && a.command) return h(Text, { color: T.amber }, `$ ${a.command}`)
+  if ((perm.name === 'edit' || perm.name === 'write' || perm.name === 'edit_file' || perm.name === 'write_file') && (a.filePath || a.path)) return h(Text, { color: T.cyan }, `file: ${a.filePath || a.path}`)
+  if ((perm.name === 'read' || perm.name === 'read_file' || perm.name === 'list' || perm.name === 'glob') && (a.path || a.pattern)) return h(Text, { color: T.cyan }, `path: ${a.path || a.pattern}`)
+  if (perm.name === 'grep' && (a.pattern || a.path)) return h(Text, { color: T.cyan }, `pattern: ${a.pattern}${a.path ? ` in ${a.path}` : ''}`)
   return null
 }
 
-function PermissionPanel({ perm, permIdx }) {
-  // 四档对齐桌面端（PermissionDialog）: once 本次放行 / session 会话规则
-  // （重启失效）/ always 落持久化 / Reject 拒绝。单键 y/s/a/n 直达。
-  const options = ['Allow once', 'Allow session', 'Allow always', 'Reject']
-  return h(Box, { borderStyle: 'round', borderColor: C.warning, paddingX: 1, marginTop: 1, flexDirection: 'column' },
-    h(Text, { bold: true, color: C.warning }, `△ [权限请求] ${perm.name}`),
+function PermissionPanel({ perm, permIdx, width }) {
+  const options = [
+    { key: 'y', label: 'Allow once', color: T.green, icon: GLYPHS.check },
+    { key: 's', label: 'Allow session', color: T.cyan, icon: '◎' },
+    { key: 'a', label: 'Allow always', color: T.amber, icon: '★' },
+    { key: 'n', label: 'Reject', color: T.red, icon: GLYPHS.toolErr },
+  ]
+  return h(ModalShell, {
+    title: `${GLYPHS.warn} Permission · ${perm.name}`,
+    hint: `risk: ${perm.risk}`,
+    borderColor: C.warning,
+    width,
+  },
     h(PermissionDetail, { perm }),
-    h(Text, { color: 'gray' }, `args: ${summarizeArgs(perm.args)} | risk: ${perm.risk}`),
-    perm.reason ? h(Text, { color: 'gray' }, `policy: ${perm.reason}`) : null,
-    h(Box, { flexDirection: 'row', marginTop: 1 },
-      options.map((opt, i) => h(Box, {
-        key: opt,
-        marginRight: 1,
-        paddingX: 1,
-        backgroundColor: i === permIdx ? C.bgHighlight : undefined,
-      }, h(Text, { color: i === permIdx ? C.warning : 'gray', bold: i === permIdx }, ` ${opt} `)))),
-    h(Text, { color: 'gray' }, '←→ 选择 · Enter 确认 · y/s/a/n 直达 · Esc/Ctrl+C 拒绝'),
-  )
-}
-
-// 运行时长格式化（codex-cli fmt_elapsed_compact 同款）: 0-59s → '42s'; 分钟 → '1m 05s'
-function fmtElapsed(sec) {
-  const s = Number.isFinite(sec) ? sec : 0
-  if (s < 60) return `${s}s`
-  const m = Math.floor(s / 60)
-  const r = s % 60
-  if (m < 60) return `${m}m ${String(r).padStart(2, '0')}s`
-  const h = Math.floor(m / 60)
-  return `${h}h ${String(m % 60).padStart(2, '0')}m`
-}
-
-// 底部状态栏（紧凑单行）: 只留用户真正关心的 bits——
-// 模式 │ 模型 │ 运行(时长) │ 上下文估算 │ 自定义脚本输出。
-// 其余（approval/effort/budget/tool/steer/todos/think/tools）从行内移到
-// 输入框 meta 行（下方 App 渲染处保留 effort 等高频项）。
-function StatusBar({ state, tick, ctxK, extra, elapsedSec }) {
-  const subagents = Array.isArray(state.subagents) ? state.subagents : []
-  const runningSubagents = subagents.filter((s) => s && s.status === 'running').length
-  const bits = [
-    state.running ? `${tick} running ${fmtElapsed(elapsedSec)}` : '● idle',
-    state.modelName ? `model:${state.modelName}` : null,
-    ctxK > 0 ? `ctx:~${ctxK}k` : null,
-    state.statusLine && state.statusLine !== 'idle' && state.statusLine !== 'running' ? state.statusLine : null,
-    state.approvalMode !== 'manual' ? `approval:${state.approvalMode}` : null,
-    state.currentTool ? `tool:${state.currentTool}` : null,
-    state.todos.length ? `todos:${state.todos.length}` : null,
-    subagents.length ? (runningSubagents > 0 ? `subagents:${runningSubagents}/${subagents.length}` : `subagents:${subagents.length}`) : null,
-    state.thinking && state.thinking.text ? (state.thinking.open ? (state.running ? 'think:on' : 'think:end') : `think:${state.thinking.text.length}`) : null,
-    extra || null,
-  ].filter(Boolean)
-  return h(Box, { marginTop: 1, borderStyle: 'single', borderColor: state.running ? C.primary : C.dim, paddingX: 1 },
-    h(Text, { color: C.dim }, bits.join(' │ ')),
-  )
-}
-
-// ── W3-t21: 思考过程块（推理模型; 输入框上方固定渲染）────────────────────
-// 折叠态: 首 80 字符 + 展开提示; 展开态: 全文（reducer 已限 4000 尾部保留,
-// 超限附加截断标注）。空文本不渲染。
-function ThinkingBlock({ thinking, running }) {
-  if (!thinking || !thinking.text) return null
-  const collapsed = !thinking.open
-  const body = collapsed
-    ? `${thinking.text.slice(0, 80)}${thinking.text.length > 80 ? '…' : ''}`
-    : (thinking.text.length >= THINKING_BUFFER_LIMIT ? `…${thinking.text}（已截断）` : thinking.text)
-  const hint = collapsed ? ' · Enter 展开思考' : ' · Enter 折叠'
-  // 展开态状态文案随 running 区分: 运行中=实时推理; 结束后=可回顾
-  const stateLabel = collapsed ? ` · ${thinking.text.length}字` : (running ? '（运行中）' : '（已结束 · 回顾）')
-  return h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.dim, paddingX: 1, flexDirection: 'column' },
-    h(Text, { bold: true, color: C.dim }, `思考过程${stateLabel}`),
-    h(Text, { color: C.dim }, `${body}${hint}`),
+    h(Text, { color: T.muted, wrap: 'wrap' }, String(summarizeArgs(perm.args) || '').slice(0, 120)),
+    perm.reason ? h(Text, { color: T.muted }, `policy: ${perm.reason}`) : null,
+    h(Box, { flexDirection: 'column', marginTop: 1, flexShrink: 0 },
+      options.map((opt, i) => {
+        const active = i === permIdx
+        return h(Box, {
+          key: opt.key,
+          flexDirection: 'row',
+          flexShrink: 0,
+          backgroundColor: active ? C.bgHighlight : undefined,
+        },
+          h(Text, { color: active ? opt.color : T.muted, bold: active }, active ? `${GLYPHS.selected} ` : '  '),
+          h(Text, { color: active ? opt.color : T.muted }, `${opt.icon} `),
+          h(Text, { color: active ? T.textStrong : T.textSoft, bold: active }, opt.label),
+          h(Text, { color: T.muted }, `  [${opt.key}]`),
+        )
+      })),
+    h(Text, { color: T.muted }, '↑↓ / ←→ select · Enter confirm · Esc deny'),
   )
 }
 
@@ -238,17 +127,20 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const { stdin, stdout, exit } = useApp()
   const { stdout: inkStdout } = useStdout()
   const activeStdout = inkStdout || stdout || process.stdout
-  const [termCols, setTermCols] = useState(() => (
-    activeStdout && Number.isFinite(activeStdout.columns) && activeStdout.columns > 0 ? activeStdout.columns : 80
-  ))
+  const [termSize, setTermSize] = useState(() => ({
+    columns: activeStdout && Number.isFinite(activeStdout.columns) && activeStdout.columns > 0 ? activeStdout.columns : 80,
+    rows: activeStdout && Number.isFinite(activeStdout.rows) && activeStdout.rows > 0 ? activeStdout.rows : 24,
+  }))
+  const termCols = termSize.columns
+  const termRows = termSize.rows
   const termColsRef = useRef(termCols)
   termColsRef.current = termCols
   useEffect(() => {
     if (!activeStdout || typeof activeStdout.on !== 'function') return
     const onResize = () => {
-      if (Number.isFinite(activeStdout.columns) && activeStdout.columns > 0) {
-        setTermCols(activeStdout.columns)
-      }
+      const columns = Number.isFinite(activeStdout.columns) && activeStdout.columns > 0 ? activeStdout.columns : 80
+      const rows = Number.isFinite(activeStdout.rows) && activeStdout.rows > 0 ? activeStdout.rows : 24
+      setTermSize((prev) => (prev.columns === columns && prev.rows === rows ? prev : { columns, rows }))
     }
     activeStdout.on('resize', onResize)
     return () => {
@@ -268,16 +160,26 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     realDispatch(a)
   }, [tuiLog])
   const hasRunningSubagent = Array.isArray(state.subagents) && state.subagents.some((s) => s && s.status === 'running')
-  const tick = useTicker(500, SPINNER, state.running || hasRunningSubagent)
-  // 运行时长（codex-cli StatusIndicator 同款）: running 起计时, 结束清零。
-  // 独立 1s ticker 只更新这个数字, 避免拖累整帧重绘。
-  const [elapsedSec, setElapsedSec] = useState(0)
+  const runningSubagentCount = Array.isArray(state.subagents) ? state.subagents.filter((s) => s && s.status === 'running').length : 0
+  const abortRef = useRef(null)
+  useEffect(() => () => { try { abortRef.current?.abort() } catch {} }, [])
+  // Resolve primary model once on mount for display only; don't overwrite state.modelName
+  // so colliding model names across enabled providers never redirect the first prompt.
+  const [defaultModelLabel, setDefaultModelLabel] = useState(null)
   useEffect(() => {
-    if (!state.running) { setElapsedSec(0); return }
-    const t0 = Date.now()
-    const t = setInterval(() => setElapsedSec(Math.floor((Date.now() - t0) / 1000)), 1000)
-    return () => clearInterval(t)
-  }, [state.running])
+    if (state.modelName || modelName) return
+    let db = null
+    try {
+      db = openSessionDb(dbPath)
+      if (!db) return
+      const resolved = resolveProviderModel(db, {})
+      if (resolved && resolved.model && resolved.model.model_name) {
+        setDefaultModelLabel(resolved.model.model_name)
+      }
+    } catch {} finally {
+      try { db?.close() } catch {}
+    }
+  }, [dbPath, modelName, state.modelName])
   // 模型 context_window 缓存（供右侧侧边栏上下文百分比条复用）
   const [contextLimit, setContextLimit] = useState(null)
   useEffect(() => {
@@ -331,7 +233,9 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   latestState.current = state
   // 斜杠补全 / Ctrl+P 面板 / 模型选择器 / leader key（UI 本地状态，不进核心状态机）
   const [slashIdx, setSlashIdx] = useState(0)
+  useEffect(() => { setSlashIdx(0) }, [state.input])
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [sessionsOpen, setSessionsOpen] = useState(false)
   const [paletteIdx, setPaletteIdx] = useState(0)
   const [paletteFilter, setPaletteFilter] = useState('')
   // W1-t9: todo 清单面板（Claude Code Ctrl+T 同款; App 本地状态, 不进核心状态机）
@@ -340,12 +244,18 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   const [subagentOverlay, setSubagentOverlay] = useState(null)
   // 侧边栏或子代理检视器可见且有运行中子代理时，每秒刷新 elapsed 计时
   const [nowMs, setNowMs] = useState(() => Date.now())
+  const [spinnerIdx, setSpinnerIdx] = useState(0)
   useEffect(() => {
     if (!hasRunningSubagent || (!state.sidebarOpen && !subagentOverlay)) return
     setNowMs(Date.now())
     const t = setInterval(() => setNowMs(Date.now()), 1000)
     return () => clearInterval(t)
   }, [hasRunningSubagent, state.sidebarOpen, subagentOverlay])
+  useEffect(() => {
+    if ((!state.running && !hasRunningSubagent) || (!state.sidebarOpen && !subagentOverlay)) return
+    const t = setInterval(() => setSpinnerIdx((i) => (i + 1) % SPINNER.length), 140)
+    return () => clearInterval(t)
+  }, [state.running, hasRunningSubagent, state.sidebarOpen, subagentOverlay])
   // 模型选择器: null=关闭, { models, idx, filter }=打开（opencode DialogSelect 风格）
   const [modelPicker, setModelPicker] = useState(null)
   // W3-t18: @文件候选面板: null=关闭, { items, idx, tokenStart, partial }=打开
@@ -431,15 +341,17 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     () => createTuiPermissionHandler({ dispatch, allowRules: allowRulesRef.current, sessionId: permScope, resolveRef }),
     [dispatch, permScope],
   )
+  const approvalModeOverrideRef = useRef(null)
   const tuiPermission = useCallback((perm) => {
     // W4-t24/26: 决策核心收敛到纯函数 decideTuiPermission（allowRules.js, 可单测）:
     // deny 规则 > 只读自动放行 > 审批模式 > dontask(仅 allow) > allow 规则 > 询问;
     // 返回 null 表示 ask/无规则 → 走 basePermission 询问面板（弹窗）。
     const d = allowRulesRef.current.decision(permScope, perm.name, perm.args)
-    const r = decideTuiPermission({ decision: d, name: perm.name, approvalMode: state.approvalMode })
+    const activeApprovalMode = approvalModeOverrideRef.current || latestState.current.approvalMode
+    const r = decideTuiPermission({ decision: d, name: perm.name, approvalMode: activeApprovalMode })
     if (r == null) return basePermission(perm)
     return Promise.resolve(r)
-  }, [basePermission, state.approvalMode, permScope])
+  }, [basePermission, permScope])
   tuiPermission.takeSnapshot = basePermission.takeSnapshot
 
   // ask_user 工具应答: 结构化提问面板(↑↓ 选择 / Enter 确认 / Esc 取消)
@@ -480,6 +392,8 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       if (!state.dbSessionId && allowRulesRef.current.list('tui:anon').length) {
         allowRulesRef.current.clear('tui:anon')
       }
+      const ac = new AbortController()
+      abortRef.current = ac
       const result = await runSession({
         dbPath,
         modelName: state.modelName || modelName,   // /model 优先于 CLI 参数
@@ -491,10 +405,11 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         personaId: state.currentPersonaId,
         dbSessionId: state.dbSessionId,  // W0-t3: 复用 /use /fork 的 DB 会话行；null → runSession 新建
         injectedContext,                 // LP1: @文件 / !shell 注入上下文落库
-      dispatch,
-      requestPermission: tuiPermission,
-      onAskUser: tuiAskUser,
-    })
+        signal: ac.signal,
+        dispatch,
+        requestPermission: tuiPermission,
+        onAskUser: tuiAskUser,
+      })
       // W0-t3: 回填实际使用的 DB 会话 id（首轮创建 / 既有会话复用）
       if (result && result.dbSessionId != null) {
         dispatch({ type: 'SESSION_ID_SET', sessionId: result.dbSessionId })
@@ -509,6 +424,8 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       dispatch({ type: 'APPEND_SYSTEM', text: `error: ${friendly}` })
       dispatch({ type: 'AGENT_END' })
     } finally {
+      abortRef.current = null
+      approvalModeOverrideRef.current = null
       sessionBusyRef.current = false
     }
   }, [dbPath, modelName, state.mode, state.modelName, state.dbSessionId, tuiPermission])
@@ -711,11 +628,15 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     dispatch({ type: 'INPUT', value: s.input.slice(0, fp.tokenStart) + token + s.input.slice(tokenEnd), replace: true })
   }, [filePick, dispatch])
 
-  // 会话列表(Ctrl+P History / leader l 共用)
+  // 会话列表(Ctrl+P History / leader l / /sessions 共用)
   const openSessions = useCallback(() => {
     const db = openSessionDb(dbPath)
-    try { dispatch({ type: 'SESSIONS_SET', sessions: listSessions(db) }) } catch {}
+    let rows = []
+    try { rows = listSessions(db) || [] } catch {}
     try { db?.close() } catch {}
+    dispatch({ type: 'SESSIONS_SET', sessions: rows })
+    if (rows.length > 0) setSessionsOpen(true)
+    else dispatch({ type: 'STATUS', text: 'no saved sessions' })
   }, [dbPath])
 
   // 会话时间线(leader g / 未来命令): 当前会话的父链
@@ -755,10 +676,12 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     }
   }, [rewindPoints, rewindIdx, state.messages, state.toolCalls])
 
-  // plan 模式完成后用户选择"实施" → 提交实施指令
-  const startPlan = useCallback(() => {
-    dispatch({ type: 'SUBMIT' })
-    startSession('请实施上述计划。')
+  // plan 模式完成后用户选择"实施" → 提交实施指令（同步传入新审批模式避开旧闭包）
+  const startPlan = useCallback((nextApprovalMode) => {
+    if (nextApprovalMode) approvalModeOverrideRef.current = nextApprovalMode
+    const msg = '请实施上述计划。'
+    dispatch({ type: 'SUBMIT', text: msg })
+    startSession(msg)
   }, [dispatch, startSession])
 
   // plan 边沿检测: running true→false 且 approvalMode==='plan' → 弹三选项
@@ -836,12 +759,9 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     }
   }, [])
 
-  // 分层 Esc 超时解除
-  useEffect(() => {
-    if (!escArmedRef.current) return
-    const t = setTimeout(() => { escArmedRef.current = false }, 1500)
-    return () => clearTimeout(t)
-  }, [escArmedRef.current])
+  // 分层 Esc 超时解除（修复 ref.current 在 deps 里永不触发的 bug）
+  const escTimerRef = useRef(null)
+  useEffect(() => () => { if (escTimerRef.current) clearTimeout(escTimerRef.current) }, [])
 
   // 自定义状态栏(Claude statusLine 模式): 执行脚本, stdout 显示在状态栏
   useEffect(() => {
@@ -878,8 +798,8 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
       const d = wheelDelta(btn)
       if (d === 0) return
       setScrollOffset((o) => {
-        // 钳制: [0, 可滚动上限]（复用渲染层 Math.min 逻辑, App.mjs 消息区窗口）
-        const max = Math.max(0, ctx.state.messages.length - MSG_WINDOW)
+        // Match keyboard/viewport clamp so wheel scrolling reaches older messages even with < MSG_WINDOW rows.
+        const max = Math.max(0, ctx.state.messages.length - 1)
         return Math.min(max, Math.max(0, o + d))
       })
     }
@@ -974,12 +894,17 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
     const db = openSessionDb(dbPath)
     try {
       if (cmd.type === 'sessions') {
-        dispatch({ type: 'SESSIONS_SET', sessions: listSessions(db) })
+        const rows = listSessions(db) || []
+        dispatch({ type: 'SESSIONS_SET', sessions: rows })
+        if (rows.length > 0) setSessionsOpen(true)
+        else dispatch({ type: 'STATUS', text: 'no saved sessions' })
       } else if (cmd.type === 'use') {
         dispatch({ type: 'SESSION_USE', sessionId: cmd.sessionId })
+        setSessionsOpen(false)
       } else if (cmd.type === 'fork') {
         const r = forkSession(db, { title: cmd.title, parentSessionId: state.currentSessionId })
         dispatch({ type: 'SESSION_FORK', sessionId: r.lastInsertRowid, parentId: state.currentSessionId, title: cmd.title || 'fork' })
+        setSessionsOpen(false)
       } else if (cmd.type === 'handoff') {
         const st = latestState.current
         if (st.running) {
@@ -1101,7 +1026,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         dispatch({ type: 'STATUS', text: cmd.personaId == null ? 'persona: none' : `persona: #${cmd.personaId}` })
     } else if (cmd.type === 'skills' || cmd.type === 'skill-accept' || cmd.type === 'skill-dismiss') {
         // todo 20：habitLearner → 技能提案闭环展示 / 接受 / 忽略
-        const habitLearner = require('../electron/llm/habitLearner')
+        const habitLearner = cjsRequire('../electron/llm/habitLearner')
         if (cmd.type === 'skills') {
           const habits = habitLearner.listHabits(db)
           dispatch({ type: 'SKILLS_SET', skills: habits.map((h) => ({
@@ -1190,6 +1115,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         } else if (!cmd.mode) {
           dispatch({ type: 'STATUS', text: `approval: ${st.approvalMode} — /approval-mode <manual|auto-edits|plan|dontask>` })
         } else {
+          approvalModeOverrideRef.current = null
           dispatch({ type: 'APPROVAL_MODE_SET', mode: cmd.mode })
           dispatch({ type: 'STATUS', text: `approval: ${cmd.mode}${cmd.mode === 'dontask' ? ' — 仅 allow 规则放行' : ''}` })
         }
@@ -1406,7 +1332,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
               dbNote = ' (无持久化会话, 仅界面回退)'
             }
             // 快照已全部回滚 → 工具卡一并清空, 避免残留 "done" 卡与实际文件状态不符
-            dispatch({ type: 'TRUNCATE', messages: st.messages.slice(0, boundary.lastUserIndex), toolCalls: [] })
+            dispatch({ type: 'TRUNCATE', messages: st.messages.slice(0, boundary.lastUserIndex), toolCalls: [], clearInlineTools: true })
             dispatch({ type: 'STATUS', text: `已撤销最后一轮 (文件还原 ${restored}${failed ? `, ${failed} 失败` : ''})${dbNote}` })
           }
         }
@@ -1542,26 +1468,38 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   // opencode 风格键盘调度: 全部逻辑在 keyHandlers.js(模式表 + 按键归一, 纯函数可测)。
   // ctx 每次渲染刷新, useInput 只做一行转发——新增模态只需加 handler 表, 不再堆 if/else。
   const ctxRef = useRef(null)
+  const activeDiffCap = Math.max(8, Math.min(200, termRows - 10))
+  const activeDiffLineCount = diffView
+    ? (diffView.mode === 'all'
+      ? diffView.files.reduce((sum, f) => sum + 1 + (Array.isArray(f.lines) ? f.lines.length : 0), 0)
+      : (Array.isArray(diffView.files[diffView.idx]?.lines) ? diffView.files[diffView.idx].lines.length : 0))
+    : 0
+  const diffMaxScroll = Math.max(0, activeDiffLineCount - activeDiffCap)
   ctxRef.current = {
     state, dispatch,
     modelPicker, setModelPicker,
     filePick, setFilePick, syncFilePick, acceptFilePick, // W3-t18: @候选面板
-    diffView, setDiffView, // W3-t23: /diff 查看器
+    diffView, setDiffView, diffMaxScroll, // W3-t23: /diff 查看器
+    clearApprovalModeOverride: () => { approvalModeOverrideRef.current = null },
     timeline, setTimeline,
     paletteOpen, setPaletteOpen, paletteIdx, setPaletteIdx, paletteFilter, setPaletteFilter,
+    sessionsOpen, setSessionsOpen,
     todoOpen, setTodoOpen,
     subagentOverlay, setSubagentOverlay, // /subagents 子代理检视器浮层
     toggleSidebar, openSubagents,
+    abortRef,
     permIdx, setPermIdx,
     permDialog, setPermDialog, // W4-t25: /permissions 对话框（keyHandlers permDialog 模态）
     permDialogDelete, persistPendingAllow, // W4-t25 删除 / W4-t24 #4 'a' 持久化
     leaderArmed, setLeaderArmed,
     scrollOffset, setScrollOffset,
     slashIdx, setSlashIdx,
+    slashPageSize: Math.max(4, Math.min(10, Math.max(10, termRows - 1) - 12)),
     helpOpen, setHelpOpen,
     rewindOpen, setRewindOpen, rewindIdx, setRewindIdx, rewindPoints,
     planChoice, setPlanChoice,
     escArmedRef,
+    escTimerRef,
     keybindings,
     PALETTE_ITEMS,
     historyRef, historyIdxRef,
@@ -1581,295 +1519,453 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
   })
 
   useEffect(() => {
-    if (state.quitRequested) exit()
+    if (state.quitRequested) {
+      try { abortRef.current?.abort() } catch {}
+      exit()
+    }
   }, [state.quitRequested, exit])
 
-  // 行内补全后缀已移除(opencode 用垂直列表, 不做行内 ghost text)
-  // 消息区窗口化: 只渲染最近 W 条 + scrollOffset 偏移(PgUp/PgDn 翻页)
-  const MSG_WINDOW = 40
-  const msgTotal = state.messages.length
-  const msgOffset = Math.min(scrollOffset, Math.max(0, msgTotal - MSG_WINDOW))
-  const visibleMessages = msgTotal <= MSG_WINDOW ? state.messages
-    : state.messages.slice(msgTotal - MSG_WINDOW - msgOffset, msgTotal - msgOffset)
-
-  // 上下文估算(复用 contextInfo.js 估算器供侧边栏精确展示，状态栏仍保持紧凑千分位)
-  const estTokens = useMemo(() => estimateMessagesTokens(state.messages), [state.messages])
-  const ctxK = Math.round(estTokens / 1000)
+  // ── 渲染层：严格行预算裁剪 + 避开 Ink 7 Windows 全屏清屏陷阱 ──────────────
+  // On win32, Ink 7 calls full terminal clear whenever output height >= stdout.rows.
+  // Keeping frameHeight = termRows - 1 unlocks genuine zero-flicker incrementalRendering.
+  const frameHeight = Math.max(10, termRows - 1)
+  const detailMode = state.detailMode || 'compact'
   const sidebarLayout = computeSidebarLayout({ sidebarOpen: state.sidebarOpen, columns: termCols })
+  const mainWidth = sidebarLayout.visible ? sidebarLayout.mainWidth : termCols
+  const msgTotal = state.messages.length
+  const msgOffset = Math.min(scrollOffset, Math.max(0, msgTotal - 1))
+  const windowEnd = msgTotal - msgOffset
+  const displayModelName = state.modelName || modelName || defaultModelLabel
 
-  // 输入光标( todo 4): 钳制到 [0, input.length]; 行尾时渲染为空格块
+  // Find latest assistant message index so we know if thinking/tools are already inline.
+  let lastAssistantIdx = -1
+  for (let i = state.messages.length - 1; i >= 0; i--) {
+    if (state.messages[i].role === 'assistant') { lastAssistantIdx = i; break }
+  }
+  const hasInlineToolsOnAnyMsg = state.messages.some((m) => Array.isArray(m.toolCalls) && m.toolCalls.length > 0)
+  const hasInlineThinkingOnAnyMsg = state.messages.some((m) => typeof m.thinking === 'string' && m.thinking.length > 0)
+  const showOrphanTools = !hasInlineToolsOnAnyMsg && state.toolCalls.length > 0
+  const showOrphanThinking = !hasInlineThinkingOnAnyMsg && Boolean(state.thinking && state.thinking.text)
+  const expandedToolCard = state.expandedTool != null ? (state.toolCalls[state.expandedTool] || null) : null
+
+  const toolTotal = state.toolCalls.length
+  const toolStartIdx = Math.max(0, toolTotal - 6)
+  const visibleTools = showOrphanTools
+    ? state.toolCalls
+      .map((card, idx) => ({ card, idx }))
+      .filter(({ idx }) => idx >= toolStartIdx || idx === state.expandedTool)
+    : []
+  const hiddenEarlierTools = showOrphanTools ? Math.max(0, toolTotal - visibleTools.length) : 0
+
+  const headerRows = 2
+  const composerRows = Math.min(8, Math.max(3, String(state.input || '').split('\n').length + 2))
+  const statusRows = 1 + (sidebarLayout.autoHidden ? 1 : 0)
+  const thinkRows = showOrphanThinking
+    ? (state.thinking.open ? Math.min(6, state.thinking.text.replace(/\r\n/g, '\n').split('\n').length + 1) : 1)
+    : 0
+  const toolRowsEst = visibleTools.length
+    ? (hiddenEarlierTools > 0 ? 1 : 0) + 1 + visibleTools.reduce((acc, { card, idx }) => (
+      acc + 1 + (state.expandedTool === idx ? Math.min(14, (card.diff?.length || 0) + 1) : (card.summary ? 1 : 0))
+    ), 0)
+    : 0
+  const blockingModal = Boolean(state.pendingPermission || state.askUser)
+  const hasSlashPanel = !blockingModal && state.input.startsWith('/')
+  const modalCount = (
+    (state.pendingPermission ? 1 : 0) +
+    (state.askUser ? 1 : 0) +
+    (state.memoryResults.length ? 1 : 0) +
+    (state.skills.length ? 1 : 0) +
+    (sessionsOpen && state.sessions.length ? 1 : 0) +
+    (hasSlashPanel ? 1 : 0) +
+    (filePick && !blockingModal ? 1 : 0) +
+    (paletteOpen ? 1 : 0) +
+    (modelPicker ? 1 : 0) +
+    (timeline ? 1 : 0) +
+    (diffView ? 1 : 0) +
+    (state.planDone ? 1 : 0) +
+    (helpOpen ? 1 : 0) +
+    (rewindOpen ? 1 : 0) +
+    (todoOpen ? 1 : 0) +
+    (subagentOverlay ? 1 : 0) +
+    (permDialog ? 1 : 0)
+  )
+  const modalReserve = modalCount > 0 ? Math.min(Math.max(10, modalCount * 8), Math.floor(frameHeight * 0.6)) : 0
+  const availMsgRows = Math.max(3, frameHeight - headerRows - composerRows - statusRows - thinkRows - toolRowsEst - modalReserve - 1)
+
+  const visibleMessages = []
+  let usedRows = 0
+  for (let i = windowEnd - 1; i >= 0 && visibleMessages.length < MSG_WINDOW; i--) {
+    const m = state.messages[i]
+    const r = estimateMessageRows(m, mainWidth, detailMode, state.expandedMessage === m.id)
+    if (visibleMessages.length > 0 && usedRows + r > availMsgRows) break
+    visibleMessages.unshift({ msg: m, idx: i })
+    usedRows += r
+  }
+  const hiddenEarlierMsgs = Math.max(0, windowEnd - visibleMessages.length)
+  // Keep Alt+Up/Down selection scrolled inside the visible message window.
+  useEffect(() => {
+    const sel = state.selectedMessage
+    if (sel == null || sel < 0 || sel >= msgTotal) return
+    if (!visibleMessages.length) return
+    const firstVis = visibleMessages[0].idx
+    const lastVis = visibleMessages[visibleMessages.length - 1].idx
+    if (sel < firstVis) {
+      setScrollOffset(Math.max(0, msgTotal - 1 - sel))
+    } else if (sel > lastVis) {
+      setScrollOffset(Math.max(0, msgTotal - 1 - sel))
+    }
+  }, [state.selectedMessage, msgTotal])
+
+  // 上下文估算(复用 contextInfo.js 估算器供侧边栏与底部状态条共用)
   const inputCursor = Math.max(0, Math.min(state.inputCursor || 0, state.input.length))
+  const estTokens = useMemo(() => estimateMessagesTokens(state.messages), [state.messages])
+  const activeSessionId = state.dbSessionId ?? state.currentSessionId ?? null
+  const activeSessionRow = activeSessionId != null && Array.isArray(state.sessions)
+    ? state.sessions.find((s) => s && s.id === activeSessionId)
+    : null
+  const activeTitle = activeSessionRow ? activeSessionRow.title : ''
+  const hasTranscript = state.messages.length > 0 || state.toolCalls.length > 0 || showOrphanThinking
+  const tickChar = (state.running || hasRunningSubagent) ? SPINNER[spinnerIdx % SPINNER.length] : null
 
-  // 帮助屏内容(快捷键表)。完整参考见 docs/tui-keys.md——此处只收常用条目, 保持简洁。
+  // 帮助屏内容(快捷键表)
   const HELP_ROWS = [
-    ['Shift+Tab', '审批模式循环: manual → auto-edits → plan'],
-    ['Ctrl+B', '开关右侧工作台侧边栏(终端需 ≥100 列，窄屏自动隐藏)'],
-    ['Alt+m / Alt+v', '切模式 ask/plan/auto / 展开最新工具 diff'],
-    ['Ctrl+X 然后 m/n/l/g/r/q/e', 'leader: 模型/新会话/会话列表/时间线/rewind/退出/外部编辑器'],
-    ['Ctrl+P 或 x', '命令面板(New chat/Model/Sidebar/Subagents/History/Timeline/Help/Quit)'],
-    ['Ctrl+T', 'todo 任务清单(空输入)'],
-    ['Ctrl+F / F2', '收藏当前模型 / 循环最近模型(均空输入)'],
-    ['@文件 / !cmd', '文件引用(候选 Tab 接受) / shell 执行(sandbox 拦截)'],
-    ['←→ / Home / End', '光标移动(输入框); Ctrl+A/E 行首尾'],
-    ['Ctrl+W / U / K', '删词 / 清行首至光标 / 删光标至行尾'],
-    ['Shift+Enter', '输入框内换行(多行输入) · Enter 发送'],
-    ['↑↓ · Tab', '历史回填/斜杠候选 · 斜杠补全或运行中排队'],
-    ['PgUp/PgDn / 滚轮', '消息区逐行滚动(空输入)'],
-    ['Alt+↑↓', '选中消息(空输入); Enter 展开/折叠长消息'],
-    ['y / a / n', '权限审批: 允许一次 / 总是允许 / 拒绝'],
-    ['?', '本帮助屏'],
-    ['Esc', '清空输入(草稿入历史); 空输入再按退出(双击 Esc)'],
-    ['/命令', '斜杠命令(输入 / 弹出补全, Tab 填入)'],
-    ['/sidebar /subagents', '开关侧边栏 / 打开子代理检视器'],
-    ['/compact /context /clear /undo', '上下文压缩 / 用量 / 新会话 / 撤销'],
-    ['/recap /rename /delete /diff /export', '摘要 / 重命名 / 删除 / 变更查看 / 导出'],
-    ['/provider /apikey /permissions add', 'provider / 密钥 / 权限规则'],
-    ['/approval-mode', '审批模式: manual|auto-edits|plan|dontask'],
-    ['/memory /skills /status', '记忆检索 / 技能提案 / 状态'],
-    ['exit / quit / :q', '退出'],
+    ['Shift+Tab', '审批模式: manual → auto-edits → plan'],
+    ['Ctrl+O', '详情折叠循环: compact → expanded → hidden (全部回合思考与工具)'],
+    ['Ctrl+B', '开关右侧边栏 (需 ≥100 列)'],
+    ['Alt+m / Alt+v', '切模式 ask/plan/auto · 展开最新工具 diff'],
+    ['Ctrl+X m/n/l/g/r/e/q', '模型 · 新会话 · 列表 · 时间线 · rewind · 编辑器 · 退出'],
+    ['Ctrl+P / x', '命令面板'],
+    ['Ctrl+T / Ctrl+F / F2', 'todo 清单 · 收藏模型 · 循环最近模型'],
+    ['@文件 / !cmd', '引用文件 · 执行 shell'],
+    ['Shift+Enter / Enter', '换行 · 发送 (运行中 Enter 排队)'],
+    ['↑↓ / PgUp·PgDn / 滚轮', '历史/补全 · 消息区滚动'],
+    ['Alt+↑↓ / Enter', '选消息并展开 · 折叠/展开思考'],
+    ['y / s / a / n', '权限: 单次 · 会话 · 总是 · 拒绝'],
+    ['Esc×2 / Ctrl+C', '退出 · 运行中打断进入 follow-up'],
+    ['/compact /context /undo /diff', '压缩 · 上下文 · 撤销 · 变更'],
+    ['/sidebar /subagents /recap', '侧边栏 · 子代理 · 摘要'],
   ]
 
   const mainPane = h(Box, {
     flexDirection: 'column',
     flexGrow: 1,
-    width: sidebarLayout.visible ? sidebarLayout.mainWidth : undefined,
+    width: mainWidth,
+    height: frameHeight,
   },
-    h(Logo, { tick: state.running ? tick : null }),
-    h(Text, { color: C.dim }, `  ${state.mode} · Shift+Tab 审批模式 · Ctrl+B 侧边栏 · Alt+m 模式 · ? 帮助 · x/Ctrl+P 面板 · Ctrl+C 退出`),
-    ...visibleMessages.map((m, i) => h(MessageLine, {
-      key: m.id, msg: m,
-      tick,
-      selected: state.selectedMessage === (msgTotal - visibleMessages.length + i),
-      expanded: state.expandedMessage === m.id, // W0-t7: 展开态渲染全文
-    })),
-    ...state.toolCalls.map((card, i) => h(ToolCard, {
-      key: `${card.name}-${i}`, card,
-      expanded: state.expandedTool === i,
-    })),
-    state.pendingPermission ? h(PermissionPanel, { perm: state.pendingPermission, permIdx }) : null,
+    h(HeaderBar, {
+      title: activeTitle,
+      cwd: workspaceRef.current,
+      running: state.running,
+      subagentRunning: runningSubagentCount,
+      sessionId: activeSessionId,
+      width: mainWidth,
+    }),
+
+    // 中央对话区（已按行预算裁剪；flexShrink: 0 保证绝不挤压重叠）
+    h(Box, {
+      flexDirection: 'column',
+      flexGrow: 1,
+      flexShrink: 1,
+      justifyContent: (hasTranscript && usedRows <= availMsgRows) ? 'flex-end' : 'flex-start',
+      overflowY: 'hidden',
+      paddingBottom: hasTranscript ? 1 : 0,
+    },
+      !hasTranscript
+        ? h(WelcomeView, {
+          modelName: displayModelName,
+          mode: state.mode,
+          cwd: workspaceRef.current,
+          width: mainWidth,
+        })
+        : [
+          hiddenEarlierMsgs > 0
+            ? h(Text, { key: '__older_msgs', color: T.muted }, `  ${GLYPHS.dot} ${hiddenEarlierMsgs} earlier message${hiddenEarlierMsgs > 1 ? 's' : ''} (PgUp / scroll)`)
+            : null,
+          ...visibleMessages.map(({ msg: m, idx }) => h(MessageBlock, {
+            key: m.id,
+            msg: m,
+            selected: state.selectedMessage === idx,
+            expanded: state.expandedMessage === m.id,
+            width: mainWidth,
+            detailMode,
+            isStreaming: Boolean(state.running && idx === lastAssistantIdx),
+            isLatest: idx === lastAssistantIdx,
+            thinkingOpen: Boolean(state.thinking && state.thinking.open),
+            expandedToolCard,
+          })),
+          visibleTools.length > 0
+            ? h(Box, { key: '__tools_wrap', flexDirection: 'column', flexShrink: 0, marginTop: 1 },
+              hiddenEarlierTools > 0
+                ? h(Text, { key: '__older_tools', color: T.muted }, `  ${GLYPHS.dot} ${hiddenEarlierTools} earlier tool call${hiddenEarlierTools > 1 ? 's' : ''}`)
+                : null,
+              ...visibleTools.map(({ card, idx }, vi) => h(ToolRow, {
+                key: card.callId || `${card.name}-${idx}`,
+                card,
+                expanded: state.expandedTool === idx,
+                isLast: vi === visibleTools.length - 1,
+              })),
+            )
+            : null,
+          (!state.running && showOrphanTools && state.toolCalls.length > 0)
+            ? h(TurnReceipt, {
+              key: '__turn_receipt',
+              toolCount: state.toolCalls.length,
+              totalMs: state.toolCalls.reduce((sum, c) => sum + (Number.isFinite(c?.latencyMs) ? c.latencyMs : 0), 0),
+              usage: state.usage,
+            })
+            : null,
+          // Keep any orphan thinking row ABOVE docked modals (Commands / Palette / etc.)
+          // so live thinking or streaming output never renders beneath an open panel.
+          showOrphanThinking ? h(ThinkingRow, { key: '__orphan_think', thinking: state.thinking, running: state.running }) : null,
+        ],
+    ),
+
+    // 停靠面板区（仅打开时出现，全部复用统一 ModalShell 圆角浮层样式）
+    h(Box, { flexDirection: 'column', flexShrink: 0 },
+    state.pendingPermission ? h(PermissionPanel, { perm: state.pendingPermission, permIdx, width: mainWidth }) : null,
     state.askUser
       ? (() => {
         const au = state.askUser
         const q = au.questions[au.qIdx]
-        return h(Box, { marginTop: 1, borderStyle: 'double', borderColor: C.primary, paddingX: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.primary }, `? ${q.header ? `${q.header} — ` : ''}${q.question} (${au.qIdx + 1}/${au.questions.length})`),
+        return h(ModalShell, {
+          title: `? ${q.header || 'Question'}`,
+          hint: `${au.qIdx + 1}/${au.questions.length}`,
+          borderColor: C.primary,
+          width: mainWidth,
+        },
+          q.question ? h(Box, { marginBottom: 1 }, h(Text, { color: T.text, wrap: 'wrap' }, q.question)) : null,
           q.options.map((o, i) => h(SelectRow, {
             key: i,
             label: `${o.label}${o.description ? ` — ${o.description}` : ''}`,
             idx: au.idx, i,
           })),
-          h(Text, { color: C.dim }, '  ↑↓ 选择 · Enter 确认 · Esc 取消'))
+          h(Text, { color: T.muted }, '↑↓ select · Enter confirm · Esc cancel'))
       })()
       : null,
-    state.memoryResults.length
-      ? h(Box, { marginTop: 1, flexDirection: 'column' },
-        h(Text, { bold: true, color: C.tool }, `memory (${state.memoryResults.length}):`),
-        state.memoryResults.map((m) => h(Text, { key: m.id ?? m.content, color: C.dim },
-          `  [${m.type || 'fact'}${m.createdAt ? ` · ${String(m.createdAt).slice(0, 16)}` : ''}] ${String(m.content).slice(0, 120)}`)))
+    state.memoryResults.length && !blockingModal
+      ? h(ModalShell, { title: `Memory`, hint: `${state.memoryResults.length} hit(s)`, borderColor: C.tool, width: mainWidth },
+        state.memoryResults.slice(0, 20).map((m) => h(Text, { key: m.id ?? m.content, color: T.textSoft },
+          `[${m.type || 'fact'}${m.createdAt ? ` · ${String(m.createdAt).slice(0, 16)}` : ''}] ${truncateMid(m.content, Math.max(24, mainWidth - 28))}`)),
+        state.memoryResults.length > 20 ? h(Text, { color: T.muted }, `  … ${state.memoryResults.length - 20} more`) : null)
       : null,
-    state.skills.length
-      ? h(Box, { marginTop: 1, flexDirection: 'column' },
-        h(Text, { bold: true, color: C.primary }, `skills (${state.skills.length}):`),
-        state.skills.map((s) => h(Text, { key: s.key, color: C.dim },
-          `  [${s.key}] ${s.imperative}${s.occurrences > 1 ? ` (×${s.occurrences})` : ''}`)))
+    state.skills.length && !blockingModal
+      ? h(ModalShell, { title: 'Skills', hint: `${state.skills.length}`, borderColor: C.primary, width: mainWidth },
+        state.skills.slice(0, 20).map((s) => h(Text, { key: s.key, color: T.textSoft },
+          `[${s.key}] ${s.imperative}${s.occurrences > 1 ? ` (×${s.occurrences})` : ''}`)),
+        state.skills.length > 20 ? h(Text, { color: T.muted }, `  … ${state.skills.length - 20} more`) : null)
       : null,
-    state.sessions.length
-      ? h(Box, { marginTop: 1, flexDirection: 'column' },
-        h(Text, { bold: true, color: C.primary }, `sessions (${state.sessions.length}):`),
-        state.sessions.slice(0, 10).map((s) => h(Text, { key: s.id, color: C.dim },
-          `  [${s.id}] ${displayTitle(s.title)}${s.parentId ? ` ← #${s.parentId}` : ''}`)),
-        h(Text, { color: C.tool }, '  /use <id> 切换 · /fork 派生新会话'))
+    sessionsOpen && state.sessions.length && !blockingModal && !paletteOpen && !modelPicker && !timeline
+      ? h(ModalShell, { title: 'Sessions', hint: `/use <id> · /fork · Esc close`, borderColor: C.primary, width: mainWidth },
+        state.sessions.slice(0, 10).map((s) => h(Text, { key: s.id, color: T.textSoft },
+          `#${s.id}  ${displayTitle(s.title)}${s.parentId ? ` ← #${s.parentId}` : ''}`)),
+        state.sessions.length > 10 ? h(Text, { color: T.muted }, `  … ${state.sessions.length} total`) : null)
       : null,
-      state.steeringQueue.length
-        ? h(Box, { marginTop: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.primary }, 'steering queue:'),
-          state.steeringQueue.map((q, i) => h(Text, { key: i, color: C.primary }, `  ⤷ ${q}`)))
-        : null,
-      (state.input.startsWith('/')
-        ? (() => {
-          const m = SLASH_COMMANDS.filter((c) => c.startsWith(state.input))
-          // opencode: 垂直候选列表(≤10 条), 无行内 ghost text
-          if (m.length === 0) return null
-          return h(Box, { marginTop: 1, flexDirection: 'column' },
-            m.slice(0, 10).map((c, i) => h(Text, {
-              key: c,
-              color: i === slashIdx ? C.primary : C.dim,
-              backgroundColor: i === slashIdx ? C.bgHighlight : undefined,
-            }, `  ${c}`)),
-            h(Text, { color: C.dim }, `  ↑↓ 选择 · Tab/Enter 填入 · Esc 取消 · 共 ${m.length} 个匹配`))
-        })()
-        : null),
-      // W3-t18: @文件候选面板（模型选择器同款样式; Enter 插入完整 @path 不提交）
-      filePick
-        ? (() => {
-          const fp = filePick
-          const visible = fp.items.slice(0, 12)
-          return h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.primary, paddingX: 1, flexDirection: 'column' },
-            h(Text, { bold: true, color: C.primary }, `@ 文件引用 — @${fp.partial}${fp.partial ? '' : '(全部)'}`),
-            visible.length === 0
-              ? h(Text, { color: C.dim }, '  无匹配文件')
-              : visible.map((it, i) => h(SelectRow, {
-                key: it.path,
-                label: `${it.path}${it.isDir ? '/' : ''}`,
-                idx: fp.idx, i,
-              })),
-            h(Text, { color: C.dim }, `  ↑↓/Tab 选择 · Enter 插入 @path · Esc 取消${fp.items.length > 12 ? ` · 共 ${fp.items.length} 个` : ''}`))
-        })()
-        : null,
-      paletteOpen
-        ? h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.primary, paddingX: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.primary }, 'Ctrl+P — commands'),
-          h(Text, { color: C.dim }, `  filter: ${paletteFilter || '(all)'}`),
-          PALETTE_ITEMS.filter((i) => i.toLowerCase().includes(paletteFilter)).map((item, i) => h(SelectRow, {
-            key: item, label: item, idx: paletteIdx, i,
-          })))
-        : null,
-      modelPicker
-        ? (() => {
-          const filter = (modelPicker.filter || '').toLowerCase()
-          const flat = modelPicker.models.filter((m) =>
-            !filter || `${m.provider_name} ${m.model_name}`.toLowerCase().includes(filter))
-          // 窗口化(opencode DialogSelect 风格): 最多显示 W 行, 选中项保持在视口内
-          const W = 10
-          const safeIdx = Math.min(modelPicker.idx, Math.max(0, flat.length - 1))
-          const start = Math.max(0, Math.min(safeIdx - Math.floor(W / 2), Math.max(0, flat.length - W)))
-          const visible = flat.slice(start, start + W)
-          const current = flat[safeIdx]
-          // 固定 10 行纯模型行(组标题由顶部面包屑承担): ↑↓ 移动只变高亮行,
-          // 行数恒定 → 无重排 → Windows ConPTY 不再抽搐
-          const rows = visible.map((m, vi) => {
-            const isCurrent = state.modelName === m.model_name
-            // W3-t22: 收藏标星（settings 表持久化）; primary 改文字标注避免双星混淆
-            const starred = modelPicker.favorites && modelPicker.favorites.has(m.model_name)
-            return h(SelectRow, {
-              key: `${m.provider_id}-${m.id}`,
-              label: `${m.model_name}${m.is_primary ? ' (primary)' : ''}${starred ? ' ★' : ''}${isCurrent ? ' ●' : ''}`,
-              idx: modelPicker.idx, i: start + vi,
-            })
+    state.steeringQueue.length && !blockingModal
+      ? h(Box, { paddingLeft: 2, flexDirection: 'column' },
+        state.steeringQueue.map((q, i) => h(Text, { key: i, color: T.cyan }, `⤷ queued: ${truncateMid(q, Math.max(20, mainWidth - 16))}`)))
+      : null,
+    (hasSlashPanel
+      ? (() => {
+        const m = SLASH_COMMANDS.filter((c) => c.startsWith(state.input))
+        if (m.length === 0) return null
+        // Adaptive page size with page-aligned windowing so p2 shows rows 11–20.
+        const W = Math.max(4, Math.min(10, frameHeight - 12))
+        const safeIdx = Math.max(0, Math.min(slashIdx, m.length - 1))
+        const pageIdx = Math.floor(safeIdx / W)
+        const start = pageIdx * W
+        const visible = m.slice(start, start + W)
+        const page = pageIdx + 1
+        const pages = Math.ceil(m.length / W)
+        const hint = pages > 1
+          ? `${safeIdx + 1}/${m.length} · p${page}/${pages} · ↑↓/PgUp·PgDn · Tab/Enter`
+          : `${safeIdx + 1}/${m.length} · Tab/Enter`
+        return h(ModalShell, { title: 'Commands', hint, borderColor: T.subtle, width: mainWidth },
+          visible.map((c, vi) => h(SelectRow, { key: c, label: c, idx: safeIdx, i: start + vi })),
+          m.length > W
+            ? h(Text, { color: T.muted }, `  ${start + 1}-${start + visible.length} of ${m.length}`)
+            : null)
+      })()
+      : null),
+    filePick && !blockingModal
+      ? (() => {
+        const fp = filePick
+        const W = 10
+        const safeIdx = Math.max(0, Math.min(fp.idx, Math.max(0, fp.items.length - 1)))
+        const start = Math.max(0, Math.min(safeIdx - Math.floor(W / 2), Math.max(0, fp.items.length - W)))
+        const visible = fp.items.slice(start, start + W)
+        return h(ModalShell, {
+          title: `@${fp.partial || 'files'}`,
+          hint: '↑↓/Tab · Enter insert · Esc',
+          borderColor: C.primary,
+          width: mainWidth,
+        },
+          visible.length === 0
+            ? h(Text, { color: T.muted }, '  no matches')
+            : visible.map((it, vi) => h(SelectRow, {
+              key: it.path,
+              label: `${it.path}${it.isDir ? '/' : ''}`,
+              idx: safeIdx, i: start + vi,
+            })),
+          fp.items.length > W ? h(Text, { color: T.muted }, `  ${start + 1}-${start + visible.length} of ${fp.items.length}`) : null)
+      })()
+      : null,
+    paletteOpen
+      ? h(ModalShell, { title: 'Command Palette', hint: '↑↓ · Enter · Esc', borderColor: C.primary, width: mainWidth },
+        h(Text, { color: T.muted }, `filter: ${paletteFilter || '(all)'}`),
+        PALETTE_ITEMS.filter((i) => i.toLowerCase().includes(paletteFilter)).map((item, i) => h(SelectRow, {
+          key: item, label: item, idx: paletteIdx, i,
+        })))
+      : null,
+    modelPicker
+      ? (() => {
+        const filter = (modelPicker.filter || '').toLowerCase()
+        const flat = modelPicker.models.filter((m) =>
+          !filter || `${m.provider_name} ${m.model_name}`.toLowerCase().includes(filter))
+        const W = 10
+        const safeIdx = Math.min(modelPicker.idx, Math.max(0, flat.length - 1))
+        const start = Math.max(0, Math.min(safeIdx - Math.floor(W / 2), Math.max(0, flat.length - W)))
+        const visible = flat.slice(start, start + W)
+        const current = flat[safeIdx]
+        const rows = visible.map((m, vi) => {
+          const isCurrent = displayModelName === m.model_name
+          const starred = modelPicker.favorites && modelPicker.favorites.has(m.model_name)
+          return h(SelectRow, {
+            key: `${m.provider_id}-${m.id}`,
+            label: `${m.model_name}${m.is_primary ? ' (primary)' : ''}${starred ? ' ★' : ''}${isCurrent ? ' ●' : ''}`,
+            idx: modelPicker.idx, i: start + vi,
           })
-          return h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.primary, paddingX: 1, flexDirection: 'column' },
-            // 供应商/模型面包屑固定在面板顶部(文件夹式导航)
-            h(Text, { bold: true, color: C.primary }, `Select model — ${current ? `${current.provider_name} / ${current.model_name}` : '(no match)'}`),
-            h(Text, { color: C.dim }, `  filter: ${modelPicker.filter || '(all)'} · ${flat.length} 个模型 · ↑↓ 滚动 · Enter 确认 · Esc 取消`),
-            rows,
-            flat.length > W ? h(Text, { color: C.dim }, `  … 共 ${flat.length} 个, 显示 ${start + 1}-${start + W}`) : null)
-        })()
-        : null,
-      timeline
-        ? h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.primary, paddingX: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.primary }, 'Session timeline — ↑↓ · Enter 切换 · Esc 关闭'),
-          timeline.sessions.map((s, i) => h(SelectRow, {
-            key: s.id,
-            label: `#${s.id} ${displayTitle(s.title)}${s.parentId ? ` ← #${s.parentId}` : ''}${s.createdAt ? ` · ${String(s.createdAt).slice(0, 16)}` : ''}`,
-            idx: timeline.idx, i,
-          })))
-        : null,
-      // W3-t23: /diff 未提交变更查看器（toolCards DiffView 同款着色; ↑↓ 切文件,
-      // ←→ 切"全部/当前文件"视图, 行数窗口 200 行防卡顿）
-      diffView
-        ? (() => {
-          const v = diffView
-          const cur = v.files[v.idx]
-          const all = v.mode === 'all'
-          const lines = all
-            ? v.files.flatMap((f) => [{ type: 'meta', line: `── ${f.path}${f.added != null ? ` (+${f.added}/-${f.removed})` : ''} ──` }, ...f.lines])
-            : (cur ? cur.lines : [])
-          const capped = lines.slice(0, 200)
-          return h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.tool, paddingX: 1, flexDirection: 'column' },
-            h(Text, { bold: true, color: C.tool },
-              `▼ /diff — ${all ? `全部 (${v.files.length} 文件)` : `${cur ? cur.path : '(none)'}${cur && cur.added != null ? ` (+${cur.added}/-${cur.removed})` : ''}`}`),
-            capped.length === 0
-              ? h(Text, { color: C.dim }, '  （无行级 diff 内容）')
-              : capped.map((d, i) => h(Text, {
-                key: i,
-                color: d.type === 'add' ? 'green' : d.type === 'del' ? 'red' : d.type === 'meta' ? C.tool : 'gray',
-              }, `${d.type === 'add' ? '+' : d.type === 'del' ? '-' : ' '} ${d.line}`)),
-            lines.length > 200 ? h(Text, { color: C.dim }, `  … 共 ${lines.length} 行, 显示前 200 行`) : null,
-            h(Text, { color: C.dim }, '  ↑↓ 切文件 · ←→ 全部/当前 · Esc 关闭'))
-        })()
-        : null,
-      state.planDone
-        ? (() => {
-          const opts = ['自动接受(切 auto-edits) 并实施', '手动接受 并实施', '继续规划']
-          return h(Box, { marginTop: 1, borderStyle: 'double', borderColor: C.primary, paddingX: 1, flexDirection: 'column' },
-            h(Text, { bold: true, color: C.primary }, '▼ 计划完成 — 如何继续?'),
-            opts.map((o, i) => h(SelectRow, { key: o, label: o, idx: planChoice, i })),
-            h(Text, { color: C.dim }, '  ↑↓ 选择 · Enter 确认 · Esc 继续规划'))
-        })()
-        : null,
-      helpOpen
-        ? h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.dim, paddingX: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.primary }, '? 快捷键 — 任意键关闭'),
-          HELP_ROWS.map(([k, d], i) => h(Text, { key: i, color: C.dim }, `  ${k.padEnd(28)}${d}`)))
-        : null,
-      rewindOpen
-        ? h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.warning, paddingX: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.warning }, '▼ rewind — 恢复检查点并截断对话'),
-          rewindPoints.map((pt, i) => h(SelectRow, {
-            key: `${pt.card.name}-${pt.i}`,
-            label: `[${pt.i}] ${pt.card.name} ${pt.card.summary || ''}`,
-            idx: rewindIdx, i,
-          })),
-          h(Text, { color: C.dim }, '  ↑↓ 选择 · Enter 恢复 · Esc 取消'))
-        : null,
-      // W1-t9: todo 清单面板（todo_write 流式更新; 只读, 任意键关闭）
-      // 守卫: content/status 缺失不崩溃（默认占位 + 未知状态回退 pending）
-      todoOpen
-        ? h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.dim, paddingX: 1, flexDirection: 'column' },
-          h(Text, { bold: true, color: C.primary }, `todo (${state.todos.length}) — Ctrl+T 切换`),
-          state.todos.length === 0
-            ? h(Text, { color: C.dim }, '  暂无任务 — agent 调用 todo_write 时清单在此显示')
-            : state.todos.map((t, i) => {
-              const status = ['pending', 'in_progress', 'completed'].includes(t.status) ? t.status : 'pending'
-              const mark = { pending: '○', in_progress: '◐', completed: '●' }[status]
-              const color = status === 'completed' ? C.success : status === 'in_progress' ? C.primary : C.dim
-              return h(Text, { key: i, color }, `  ${mark} ${String(t.content || '(untitled)')}`)
-            }),
-          h(Text, { color: C.dim }, '  Esc/Enter 关闭 · 任意键关闭'))
-        : null,
-      // /subagents 子代理检视器浮层（列表 + Enter 完整输出详情）
-      subagentOverlay
-        ? h(SubagentOverlay, {
-          subagents: state.subagents,
-          overlay: subagentOverlay,
-          now: nowMs,
-          tick: (state.running || hasRunningSubagent) ? tick : null,
         })
-        : null,
-      // W4-t25: /permissions 交互对话框（输入框上方; 空态提示 + 过滤 + 来源标注）
-      permDialog
-        ? (() => {
-          const filtered = filterRules(permDialog.rules, permDialog.filter)
-          return h(Box, { marginTop: 1, borderStyle: 'single', borderColor: C.dim, paddingX: 1, flexDirection: 'column' },
-            h(Text, { bold: true, color: C.primary }, '权限规则 (allow/deny/ask)'),
-            filtered.length === 0
-              ? h(Text, { color: C.dim }, '  无权限规则 — /permissions add <name> <key> <allow|deny|ask>')
-              : filtered.map((r, i) => h(SelectRow, {
-                key: `${r.source}:${r.key}`,
-                label: `${r.name}:${r.ruleKey} · ${r.decision} · ${r.source}`,
-                idx: permDialog.idx, i,
-              })),
-            h(Text, { color: C.dim }, `  filter: ${permDialog.filter || '(all)'}${filtered.length ? ` · ${filtered.length} 条` : ''} · ↑↓ 选择 · d 删除 · 字符过滤 · Esc 关闭`))
-        })()
-        : null,
-      h(ThinkingBlock, { thinking: state.thinking, running: state.running }),
-      h(Box, { marginTop: 1, borderStyle: 'round', borderColor: state.running ? C.primary : (leaderArmed ? C.primary : C.dim), paddingX: 1 },
-        h(Text, { color: state.running ? C.primary : C.dim, bold: !state.running }, '❯ '),
-        state.input
-          ? h(Text, { color: C.assistant },
-            state.input.slice(0, inputCursor),
-            h(Text, { backgroundColor: C.primary, color: C.bgHighlight }, state.input[inputCursor] || ' '),
-            state.input.slice(inputCursor + 1))
-          : h(Text, { color: C.dim }, 'Ask anything…  Ctrl+X 快捷键 · / 命令 · Ctrl+B 侧边栏 · Ctrl+P 面板 · Shift+Enter 换行'),
-      ),
-      // 输入框 meta 行（opencode prompt meta: mode · model · effort · running）
-      h(Text, { color: C.dim }, `  ${state.mode}${state.modelName ? ` · ${state.modelName}` : ''} · effort:${state.effort}${state.running ? ` · ${tick}` : ''} · PgUp/PgDn 滚动`),
-      leaderArmed ? h(Text, { color: C.primary }, '  ctrl+x leader: m 模型 · n 新会话 · l 列表 · g 时间线 · r rewind · e 编辑器 · q 退出') : null,
-      sidebarLayout.autoHidden ? h(Text, { color: C.warning }, `  △ ${sidebarLayout.hint}`) : null,
-      h(StatusBar, { state, tick: state.running ? tick : '●', ctxK, extra: statusBarExtra, elapsedSec }),
+        return h(ModalShell, {
+          title: `Model · ${current ? `${current.provider_name} / ${current.model_name}` : 'no match'}`,
+          hint: `${flat.length} models · Esc`,
+          borderColor: C.primary,
+          width: mainWidth,
+        },
+          h(Text, { color: T.muted }, `filter: ${modelPicker.filter || '(all)'}`),
+          rows,
+          flat.length > W ? h(Text, { color: T.muted }, `  … ${start + 1}-${start + visible.length} of ${flat.length}`) : null)
+      })()
+      : null,
+    timeline
+      ? h(ModalShell, { title: 'Session Timeline', hint: '↑↓ · Enter switch · Esc', borderColor: C.primary, width: mainWidth },
+        timeline.sessions.map((s, i) => h(SelectRow, {
+          key: s.id,
+          label: `#${s.id} ${displayTitle(s.title)}${s.parentId ? ` ← #${s.parentId}` : ''}${s.createdAt ? ` · ${String(s.createdAt).slice(0, 16)}` : ''}`,
+          idx: timeline.idx, i,
+        })))
+      : null,
+    diffView
+      ? (() => {
+        const v = diffView
+        const cur = v.files[v.idx]
+        const all = v.mode === 'all'
+        const lines = all
+          ? v.files.flatMap((f) => [{ type: 'meta', line: `── ${f.path}${f.added != null ? ` (+${f.added}/-${f.removed})` : ''} ──` }, ...f.lines])
+          : (cur ? cur.lines : [])
+        const cap = Math.max(8, Math.min(200, termRows - 10))
+        const maxScroll = Math.max(0, lines.length - cap)
+        const scroll = Math.max(0, Math.min(v.scroll || 0, maxScroll))
+        const sliced = lines.slice(scroll, scroll + cap)
+        const rangeHint = lines.length > cap ? ` · ${scroll + 1}-${scroll + sliced.length}/${lines.length}` : ''
+        return h(ModalShell, {
+          title: all ? `/diff · ${v.files.length} files` : `/diff · ${cur ? cur.path : 'none'}${cur && cur.added != null ? ` (+${cur.added}/-${cur.removed})` : ''}`,
+          hint: `↑↓ file · PgUp/PgDn scroll · ←→ view · Esc${rangeHint}`,
+          borderColor: C.tool,
+          width: mainWidth,
+        },
+          lines.length === 0
+            ? h(Text, { color: T.muted }, '  (no line diff)')
+            : h(DiffView, { diff: sliced, maxLines: cap }))
+      })()
+      : null,
+    state.planDone
+      ? (() => {
+        const opts = ['Auto-accept edits and implement', 'Manual approval and implement', 'Continue planning']
+        return h(ModalShell, { title: 'Plan Complete', hint: '↑↓ · Enter · Esc', borderColor: C.primary, width: mainWidth },
+          opts.map((o, i) => h(SelectRow, { key: o, label: o, idx: planChoice, i })))
+      })()
+      : null,
+    helpOpen
+      ? h(ModalShell, { title: 'Keyboard Shortcuts', hint: 'any key to close', borderColor: T.subtle, width: mainWidth },
+        HELP_ROWS.map(([k, d], i) => h(Box, { key: i, flexDirection: 'row' },
+          h(Text, { color: T.textSoft, bold: true }, `  ${k.padEnd(28)}`),
+          h(Text, { color: T.muted }, d))))
+      : null,
+    rewindOpen
+      ? h(ModalShell, { title: 'Rewind Checkpoint', hint: '↑↓ · Enter restore · Esc', borderColor: C.warning, width: mainWidth },
+        rewindPoints.map((pt, i) => h(SelectRow, {
+          key: `${pt.card.name}-${pt.i}`,
+          label: `[${pt.i}] ${pt.card.name} ${truncateMid(pt.card.summary || '', 44)}`,
+          idx: rewindIdx, i,
+        })))
+      : null,
+    todoOpen
+      ? h(ModalShell, { title: `Tasks (${state.todos.length})`, hint: 'Ctrl+T / any key', borderColor: T.subtle, width: mainWidth },
+        state.todos.length === 0
+          ? h(Text, { color: T.muted }, '  no tasks yet')
+          : state.todos.map((t, i) => {
+            const status = ['pending', 'in_progress', 'completed'].includes(t.status) ? t.status : 'pending'
+            const mark = { pending: GLYPHS.wait, in_progress: GLYPHS.active, completed: GLYPHS.check }[status]
+            const color = status === 'completed' ? C.success : status === 'in_progress' ? C.primary : T.muted
+            return h(Text, { key: i, color }, `  ${mark} ${String(t.content || '(untitled)')}`)
+          }))
+      : null,
+    subagentOverlay
+      ? h(SubagentOverlay, {
+        subagents: state.subagents,
+        overlay: subagentOverlay,
+        now: nowMs,
+        tick: tickChar,
+      })
+      : null,
+    permDialog
+      ? (() => {
+        const filtered = filterRules(permDialog.rules, permDialog.filter)
+        return h(ModalShell, { title: 'Permission Rules', hint: '↑↓ · d delete · Esc', borderColor: T.subtle, width: mainWidth },
+          h(Text, { color: T.muted }, `filter: ${permDialog.filter || '(all)'}${filtered.length ? ` · ${filtered.length}` : ''}`),
+          filtered.length === 0
+            ? h(Text, { color: T.muted }, '  no rules — /permissions add <name> <key> <allow|deny|ask>')
+            : filtered.map((r, i) => h(SelectRow, {
+              key: `${r.source}:${r.key}`,
+              label: `${r.name}:${r.ruleKey} · ${r.decision} · ${r.source}`,
+              idx: permDialog.idx, i,
+            })))
+      })()
+      : null,
+    ),
+
+    // 底部固定：简洁圆角输入框 → 单行无框状态条（Commands 等面板紧贴输入框上方）
+    h(Composer, {
+      input: state.input,
+      inputCursor,
+      running: state.running,
+      leaderArmed,
+      steeringMode: state.steeringMode,
+      width: mainWidth,
+    }),
+    sidebarLayout.autoHidden ? h(Text, { color: C.warning }, `  ${GLYPHS.warn} ${sidebarLayout.hint}`) : null,
+    h(StatusLine, {
+      mode: state.mode,
+      approvalMode: state.approvalMode,
+      modelName: displayModelName,
+      effort: state.effort,
+      running: state.running,
+      currentTool: state.currentTool,
+      todoCount: state.todos.length,
+      subagentCount: state.subagents.length,
+      subagentRunning: runningSubagentCount,
+      estTokens,
+      contextLimit,
+      usage: state.usage,
+      statusLine: state.statusLine,
+      extra: statusBarExtra,
+      leaderArmed,
+      detailMode,
+      width: mainWidth,
+    }),
   )
 
-  return h(Box, { flexDirection: 'row', alignItems: 'flex-start' },
+  return h(Box, { flexDirection: 'row', alignItems: 'stretch', width: termCols, height: frameHeight },
     mainPane,
     sidebarLayout.visible
       ? h(SidebarPanel, {
@@ -1878,7 +1974,7 @@ export function App({ dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCm
         contextLimit,
         estTokens,
         cwd: workspaceRef.current,
-        tick: (state.running || hasRunningSubagent) ? tick : null,
+        tick: tickChar,
         now: nowMs,
       })
       : null,

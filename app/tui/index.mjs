@@ -1,19 +1,18 @@
 // ─────────────────────────────────────────────────────────────────────────────
 // index.mjs — TUI 入口（todo 1）。cli.js `aether tui` 动态 import 本模块并调 main()。
-// 职责：Node>=22 自检（ink v5 要求）、--smoke 无 TTY 冒烟、TTY 交互渲染、退出码。
+// 职责：Node>=22 自检（Ink 7 要求）、--smoke 无 TTY 冒烟、TTY 交互渲染、退出码。
 // ─────────────────────────────────────────────────────────────────────────────
 import { createElement as h } from 'react'
 import { render } from 'ink'
 import { PassThrough } from 'node:stream'
+import { StringDecoder } from 'node:string_decoder'
 import { App } from './App.mjs'
 import { tuiReducer, initialTuiState, summarizeState } from './reducer.js'
 import { keyToAction } from './keymap.js'
 
 const MIN_NODE_MAJOR = 22
 
-// Alternate Screen Buffer：启动接管整个终端（vim/lazygit/opencode 行为），
-// 退出恢复原 shell 内容。进入序列 + 清屏；退出序列在正常退出与进程退出时都写。
-const ALT_ENTER = '\x1b[?1049h\x1b[2J\x1b[H'
+// Alternate Screen Buffer exit fallback (Ink 7 handles normal enter/exit via alternateScreen: true).
 const ALT_EXIT = '\x1b[?1049l\x1b[0m'
 
 export async function main(argv = []) {
@@ -71,39 +70,93 @@ export function parseTuiOpts(argv = []) {
 // 非 TTY(--smoke/管道)直接用原始 stdin, 避免包装层在无 TTY 时阻塞。
 export function createTuiStdin(real) {
   const pt = new PassThrough()
+  const decoder = new StringDecoder('utf8')
+  let pendingEsc = ''
+  let flushTimer = null
+  const clearFlush = () => { if (flushTimer) { clearTimeout(flushTimer); flushTimer = null } }
+  const flushPending = () => {
+    clearFlush()
+    if (pendingEsc) {
+      const out = pendingEsc
+      pendingEsc = ''
+      pt.write(out)
+    }
+  }
   pt.isTTY = !!real.isTTY
   pt.setRawMode = (m) => { if (real.setRawMode) real.setRawMode(m); return pt }
   pt.setEncoding = (e) => { if (real.setEncoding) real.setEncoding(e); return pt }
   pt.ref = () => { if (real.ref) real.ref(); return pt }
   pt.unref = () => { if (real.unref) real.unref(); return pt }
   const onData = (chunk) => {
-    const s = String(chunk || '')
-    const cleaned = s.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_m, btn) => {
+    clearFlush()
+    const decoded = typeof chunk === 'string' ? chunk : decoder.write(chunk || Buffer.alloc(0))
+    if (!decoded) return
+    let s = pendingEsc + decoded
+    pendingEsc = ''
+    // Strip complete SGR mouse sequences (CSI <b;x;yM or m) and emit 'mouse' events.
+    s = s.replace(/\x1b\[<(\d+);(\d+);(\d+)([Mm])/g, (_m, btn) => {
       pt.emit('mouse', Number(btn))
       return ''
     })
-    if (cleaned) pt.write(cleaned)
+    // Hold an incomplete SGR mouse prefix at chunk tail until the next chunk arrives.
+    const partialMatch = s.match(/\x1b(?:\[(?:<[\d;]*)?)?$/)
+    if (partialMatch && partialMatch[0].length < 24) {
+      const tail = partialMatch[0]
+      if (tail.startsWith('\x1b[<') || tail === '\x1b[' || tail === '\x1b') {
+        pendingEsc = tail
+        s = s.slice(0, s.length - tail.length)
+        if (tail === '\x1b' || tail === '\x1b[') {
+          flushTimer = setTimeout(flushPending, 25)
+          if (typeof flushTimer.unref === 'function') flushTimer.unref()
+        }
+      }
+    }
+    if (s) pt.write(s)
   }
   real.on('data', onData)
   if (typeof real.resume === 'function') real.resume()
-  pt._cleanup = () => real.removeListener('data', onData)
+  pt._cleanup = () => {
+    clearFlush()
+    real.removeListener('data', onData)
+    flushPending()
+    const rest = decoder.end()
+    if (rest) pt.write(rest)
+  }
   return pt
 }
 
 function runInteractive(argv) {
   const { dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCmd, tuiLog, resumeContinue, resumeSessionId, resumeFork } = parseTuiOpts(argv)
   const tuiStdin = process.stdin.isTTY ? createTuiStdin(process.stdin) : process.stdin
-  // 进入 alt screen 前不输出任何内容（不留启动日志/横幅）
-  process.stdout.write(ALT_ENTER)
-  // 兜底：任何退出路径都恢复原终端内容
-  process.on('exit', () => { try { process.stdout.write(ALT_EXIT) } catch {} })
+  // Fallback exit cleanup in case of hard exit; Ink 7 alternateScreen handles normal teardown.
+  const restoreScreen = () => {
+    try { process.stdout.write('\x1b[?1000l\x1b[?1006l\x1b[?25h' + ALT_EXIT) } catch {}
+  }
+  process.on('exit', restoreScreen)
   return new Promise((resolve) => {
-    const { unmount, waitUntilExit } = render(h(App, { dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCmd, tuiLog, resumeContinue, resumeSessionId, resumeFork, stdin: tuiStdin }), { stdin: tuiStdin })
-    waitUntilExit().then(() => {
-      unmount()
-      process.stdout.write(ALT_EXIT)
-      resolve(0)
-    })
+    const { unmount, waitUntilExit } = render(
+      h(App, { dbPath, modelName, apiKey, apiUrl, apiFormat, statusLineCmd, tuiLog, resumeContinue, resumeSessionId, resumeFork, stdin: tuiStdin }),
+      {
+        stdin: tuiStdin,
+        stdout: process.stdout,
+        alternateScreen: true,
+        incrementalRendering: true,
+        maxFps: 30,
+        exitOnCtrlC: false,
+      },
+    )
+    const cleanup = (exitCode, err) => {
+      try { tuiStdin._cleanup?.() } catch {}
+      process.removeListener('exit', restoreScreen)
+      try { unmount() } catch {}
+      restoreScreen()
+      if (err) console.error(`error: TUI exited with error: ${err?.message || String(err)}`)
+      resolve(exitCode)
+    }
+    waitUntilExit().then(
+      () => cleanup(0),
+      (err) => cleanup(1, err),
+    )
   })
 }
 

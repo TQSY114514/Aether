@@ -191,6 +191,7 @@ async function runAgent({
   onStatus,
   onPlanStep,
   onText,
+  onStreamDelta,
   onUsage,
   onAskUser,
   onTodoUpdate,
@@ -253,6 +254,8 @@ async function runAgent({
         onText({ text: chunk?.text || '', done: chunk?.type === 'done' })
       }
     },
+    // Relay live assistant text deltas from every LLM round (consumed by TUI).
+    onStreamDelta,
     agentMode,
     maxIterations,
     options: { ...options },
@@ -281,7 +284,8 @@ async function runAgent({
           requestPermission,
           onToolCall: (entry) => { emit(entry); if (onToolCall) onToolCall(entry) },
           onAskUser,
-          // Never let an individual child's done event terminate the parent stream early.
+          // Never let an individual child's done event terminate the parent stream early,
+          // and don't relay untagged child deltas into the parent reply (they suppress result.text).
           onStream: (chunk) => {
             if (chunk?.text && onText) onText({ text: chunk.text, done: false })
           },

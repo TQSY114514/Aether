@@ -16,6 +16,7 @@ export function normalizeKey(input, key) {
   if (ctrl && input === 'c') return 'ctrl-c'
   if (ctrl && input === 'x') return 'ctrl-x'
   if (ctrl && (input === 'b' || key.name === 'b')) return 'ctrl-b' // 右侧边栏切换
+  if (ctrl && (input === 'o' || key.name === 'o')) return 'ctrl-o' // dsh-tui / Claude Code 详情折叠循环
   if (ctrl && input === 't') return 'ctrl-t'   // W1-t9: todo 清单面板
   if (ctrl && input === 'f') return 'ctrl-f'   // W3-t22: 模型收藏切换
   if (ctrl && input === 'p') return 'ctrl-p'
@@ -220,6 +221,8 @@ export const modeHandlers = {
   },
 
   permission: {
+    up: (ctx) => ctx.setPermIdx((i) => wrap(i, 4, -1)),
+    down: (ctx) => ctx.setPermIdx((i) => wrap(i, 4, 1)),
     left: (ctx) => ctx.setPermIdx((i) => wrap(i, 4, -1)),
     'char:h': (ctx) => ctx.setPermIdx((i) => wrap(i, 4, -1)),
     right: (ctx) => ctx.setPermIdx((i) => wrap(i, 4, 1)),
@@ -259,14 +262,24 @@ export const modeHandlers = {
     'char:r': (ctx) => ctx.doRollback(),
   },
 
-  // W3-t23: /diff 查看器模态: ↑↓ 切文件 · ←→ 切"全部/当前文件"视图 · Esc 关闭
+  // W3-t23: /diff 查看器模态: ↑↓ 切文件 · PgUp/PgDn/j/k 滚动 · ←→ 切"全部/当前文件"视图 · Esc 关闭
   diffView: {
-    up: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1) })),
-    'ctrl-p': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1) })),
-    down: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1) })),
-    'ctrl-n': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1) })),
-    left: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all' })),
-    right: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all' })),
+    up: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1), scroll: 0 })),
+    'ctrl-p': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, -1), scroll: 0 })),
+    down: (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1), scroll: 0 })),
+    'ctrl-n': (ctx) => ctx.setDiffView((v) => ({ ...v, idx: wrap(v.idx, v.files.length, 1), scroll: 0 })),
+    pageup: (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: Math.max(0, (v.scroll || 0) - 8) })),
+    pagedown: (ctx) => ctx.setDiffView((v) => {
+      const cap = Number.isFinite(ctx.diffMaxScroll) ? ctx.diffMaxScroll : Infinity
+      return { ...v, scroll: Math.min(cap, (v.scroll || 0) + 8) }
+    }),
+    'char:k': (ctx) => ctx.setDiffView((v) => ({ ...v, scroll: Math.max(0, (v.scroll || 0) - 1) })),
+    'char:j': (ctx) => ctx.setDiffView((v) => {
+      const cap = Number.isFinite(ctx.diffMaxScroll) ? ctx.diffMaxScroll : Infinity
+      return { ...v, scroll: Math.min(cap, (v.scroll || 0) + 1) }
+    }),
+    left: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all', scroll: 0 })),
+    right: (ctx) => ctx.setDiffView((v) => ({ ...v, mode: v.mode === 'all' ? 'file' : 'all', scroll: 0 })),
     esc: (ctx) => ctx.setDiffView(null),
   },
 
@@ -308,8 +321,8 @@ export const modeHandlers = {
     enter: (ctx) => {
       const choice = ['auto', 'manual', 'continue'][ctx.planChoice]
       ctx.dispatch({ type: 'PLAN_DONE', on: false })
-      if (choice === 'auto') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'auto-edits' }); ctx.startPlan() }
-      else if (choice === 'manual') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'manual' }); ctx.startPlan() }
+      if (choice === 'auto') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'auto-edits' }); ctx.startPlan('auto-edits') }
+      else if (choice === 'manual') { ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: 'manual' }); ctx.startPlan('manual') }
       // 'continue': 留在 plan 模式继续规划
     },
     esc: (ctx) => ctx.dispatch({ type: 'PLAN_DONE', on: false }),
@@ -378,6 +391,14 @@ export const modeHandlers = {
 
   base: {
     'alt-m': (ctx) => { if (!ctx.state.input) ctx.dispatch({ type: 'MODE_CYCLE' }) },
+    // Ctrl+O: 循环切换全部回合的思考与工具详情（compact → expanded → hidden）
+    'ctrl-o': (ctx) => {
+      const order = ['compact', 'expanded', 'hidden']
+      const cur = ctx.state.detailMode || 'compact'
+      const next = order[(order.indexOf(cur) + 1) % order.length]
+      ctx.dispatch({ type: 'DETAIL_MODE_SET', mode: next })
+      ctx.dispatch({ type: 'STATUS', text: `details: ${next} (Ctrl+O)` })
+    },
     // Ctrl+B: 开关右侧工作台侧边栏（不占字符输入，随时可用）
     'ctrl-b': (ctx) => {
       if (ctx.toggleSidebar) ctx.toggleSidebar()
@@ -393,9 +414,10 @@ export const modeHandlers = {
     // W3-t22: F2 循环最近使用模型（空输入才响应）
     f2: (ctx) => { if (!ctx.state.input && ctx.cycleRecentModel) ctx.cycleRecentModel() },
     'ctrl-x': (ctx) => { if (!ctx.state.input) ctx.setLeaderArmed(true) },
-    // Ctrl+C: 运行中 → 打断进入 follow-up; 空闲 → 退出
+    // Ctrl+C: 运行中 → 中止当前轮次并进入 follow-up; 空闲 → 退出
     'ctrl-c': (ctx) => {
       if (ctx.state.running) {
+        try { ctx.abortRef?.current?.abort() } catch {}
         ctx.dispatch({ type: 'STATUS', text: 'interrupted — type follow-up + Enter, or Ctrl+C to cancel' })
         // 光标置行尾: steering 输入按"逐字符追加"既有语义工作(todo 4 光标感知后)
         ctx.dispatch({ type: 'INPUT_LINE_END' })
@@ -409,6 +431,7 @@ export const modeHandlers = {
       const modes = ['manual', 'auto-edits', 'plan']
       const i = modes.indexOf(ctx.state.approvalMode)
       const next = modes[(i + 1) % modes.length]
+      ctx.clearApprovalModeOverride?.()
       ctx.dispatch({ type: 'APPROVAL_MODE_SET', mode: next })
       ctx.dispatch({ type: 'STATUS', text: `approval: ${next}${next === 'plan' ? ' — 只读规划' : ''} (Shift+Tab 循环)` })
     },
@@ -443,9 +466,22 @@ export const modeHandlers = {
     },
     'alt-up': (ctx) => { if (!ctx.state.input) ctx.dispatch({ type: 'MOVE_SELECT', dir: -1 }) },
     'alt-down': (ctx) => { if (!ctx.state.input) ctx.dispatch({ type: 'MOVE_SELECT', dir: 1 }) },
-    pageup: (ctx) => { if (!ctx.state.input) ctx.setScrollOffset((o) => o + 1) },
-    pagedown: (ctx) => { if (!ctx.state.input) ctx.setScrollOffset((o) => Math.max(0, o - 1)) },
+    pageup: (ctx) => {
+      const s = ctx.state
+      const sm = slashMatches(s)
+      const step = ctx.slashPageSize || 10
+      if (sm.length > 0) { ctx.setSlashIdx((i) => Math.max(0, (i || 0) - step)); return }
+      if (!s.input) ctx.setScrollOffset((o) => o + 1)
+    },
+    pagedown: (ctx) => {
+      const s = ctx.state
+      const sm = slashMatches(s)
+      const step = ctx.slashPageSize || 10
+      if (sm.length > 0) { ctx.setSlashIdx((i) => Math.min(sm.length - 1, (i || 0) + step)); return }
+      if (!s.input) ctx.setScrollOffset((o) => Math.max(0, o - 1))
+    },
     esc: (ctx) => {
+      if (ctx.sessionsOpen && ctx.setSessionsOpen && ctx.state.sessions?.length > 0) { ctx.setSessionsOpen(false); return }
       const s = ctx.state
       if (s.input) {
         // 有输入: 清空 + 草稿保留(opencode prompt.clear: ≥20 字符入历史; 斜杠态=取消补全)
@@ -464,6 +500,13 @@ export const modeHandlers = {
         return
       }
       ctx.escArmedRef.current = true
+      if (ctx.escTimerRef) {
+        if (ctx.escTimerRef.current) clearTimeout(ctx.escTimerRef.current)
+        ctx.escTimerRef.current = setTimeout(() => {
+          ctx.escArmedRef.current = false
+          ctx.escTimerRef.current = null
+        }, 1500)
+      }
       ctx.dispatch({ type: 'STATUS', text: 'Esc 再按一次退出 · Ctrl+X r rewind 检查点' })
     },
     tab: (ctx) => {
@@ -477,7 +520,11 @@ export const modeHandlers = {
         return
       }
       const sm = slashMatches(s)
-      if (sm.length > 0) { ctx.dispatch({ type: 'INPUT', value: sm[0], replace: true }); ctx.setSlashIdx(0) }
+      if (sm.length > 0) {
+        const safeIdx = Math.max(0, Math.min(ctx.slashIdx || 0, sm.length - 1))
+        ctx.dispatch({ type: 'INPUT', value: sm[safeIdx], replace: true })
+        ctx.setSlashIdx(0)
+      }
     },
     enter: (ctx) => {
       const s = ctx.state
@@ -511,13 +558,26 @@ export const modeHandlers = {
       }
       ctx.historyRef.current = [...ctx.historyRef.current.filter((x) => x !== text), text].slice(-100)
       ctx.historyIdxRef.current = -1
-      ctx.dispatch({ type: 'INPUT', value: '' })
       ctx.setScrollOffset(0)
       // opencode: exit / quit / :q 直接退出
-      if (text === 'exit' || text === 'quit' || text === ':q') { ctx.dispatch({ type: 'QUIT_INTENT' }); return }
-      if (text.startsWith('/')) { ctx.handleCommand(text); return }
+      if (text === 'exit' || text === 'quit' || text === ':q') {
+        ctx.dispatch({ type: 'INPUT', value: '' })
+        ctx.dispatch({ type: 'QUIT_INTENT' })
+        return
+      }
+      if (text.startsWith('/')) {
+        ctx.dispatch({ type: 'INPUT', value: '' })
+        ctx.handleCommand(text)
+        return
+      }
       // W3-t19: !shell 模式（'!' 开头且非 '!!' 转义）→ 不提交 agent, 执行命令
-      if (text.startsWith('!') && !text.startsWith('!!') && ctx.runShell) { ctx.runShell(text); return }
+      if (text.startsWith('!') && !text.startsWith('!!') && ctx.runShell) {
+        ctx.dispatch({ type: 'INPUT', value: '' })
+        ctx.runShell(text)
+        return
+      }
+      // IMPORTANT: do NOT clear INPUT before SUBMIT — reducer SUBMIT reads state.input
+      // (clearing first turned SUBMIT into a silent no-op, dropping every user+assistant message!).
       ctx.dispatch({ type: 'SUBMIT' })
       ctx.startSession(text)
     },
