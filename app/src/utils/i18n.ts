@@ -2082,6 +2082,8 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "settings.permissions.dryrun_decision": "Decision",
   "settings.permissions.dryrun_rule": "Rule",
   "settings.permissions.dryrun_unavailable": "Permission dry-run IPC is unavailable.",
+  "settings.permissions.advanced_toggle": "Advanced permission rules & dry-run",
+  "settings.permissions.advanced_hint": "Optional (most users rely on Ask / Auto / Plan mode)",
   "settings.dream.history_title": "Dream Consolidation History",
   "settings.dream.history_desc": "Recent consolidation snapshots stored in SQLite (max 10). Roll back to restore source entries and remove the digest.",
   "settings.dream.history_empty": "No consolidation runs recorded yet.",

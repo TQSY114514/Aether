@@ -1989,6 +1989,8 @@ const strings: Record<string, string> = {
   "settings.permissions.dryrun_decision": "判定",
   "settings.permissions.dryrun_rule": "命中規則",
   "settings.permissions.dryrun_unavailable": "權限預演 IPC 無法使用。",
+  "settings.permissions.advanced_toggle": "進階細粒度權限規則與預演",
+  "settings.permissions.advanced_hint": "選用（多數使用者直接使用 Ask / Auto / Plan 模式即可）",
   "settings.dream.history_title": "記憶整理快照歷史",
   "settings.dream.history_desc": "最近 10 次儲存在 SQLite 中的記憶整理快照，可回復還原原始條目。",
   "settings.dream.history_empty": "尚無記憶整理記錄。",

@@ -24,11 +24,7 @@ const { FindingsLedger } = require('./findingsLedger')
 
 const WORKSPACE_MUTATING_TOOLS = new Set(['write_file', 'edit_file', 'apply_patch', 'delete_file', 'run_command'])
 
-const SUBAGENT_SYSTEM_PROMPT = `You are a sub-agent spawned by the parent agent to handle a delegated task.
-You have your own isolated context — previous conversation history is not available.
-Focus solely on the task described. Use available tools as needed.
-When done, provide a clear, concise summary of your findings or actions as your final response.
-Do NOT call the task tool — nested sub-agents are not allowed.`
+const { SUBAGENT_SYSTEM_PROMPT } = require('./agentRoles')
 
 // ─── Subagent configuration ──────────────────────────────────────────────
 
