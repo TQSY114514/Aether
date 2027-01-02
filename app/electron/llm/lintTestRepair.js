@@ -78,7 +78,9 @@ function resolveWindowsPlan(prog, args) {
           if (isShellBinary(inv.file)) {
             const firstArg = String(inv.args?.[0] || '').toLowerCase()
             if (firstArg === '/c' || firstArg === '-c') {
-              return { kind: 'cmd', cmdArgs: (inv.args || []).slice(1) }
+              // Never pass PATH-derived resolved shim paths into cmd.exe /c strings
+              // (CodeQL js/shell-command-injection-from-environment, alert #180).
+              return { kind: 'cmd', cmdArgs: [prog, ...args] }
             }
             if (/powershell|pwsh/i.test(String(inv.file))) {
               return { kind: 'powershell', psFile: inv.file, psArgs: inv.args || [] }
@@ -88,7 +90,7 @@ function resolveWindowsPlan(prog, args) {
           return { kind: 'direct', directFile: inv.file, directArgs: inv.args || args }
         }
       }
-      return { kind: 'cmd', cmdArgs: [resolved, ...args] }
+      return { kind: 'cmd', cmdArgs: [prog, ...args] }
     }
     if (resolved) {
       if (isShellBinary(resolved)) {

@@ -86,5 +86,28 @@ describe('runProjectTest & runProjectLint argument validation', () => {
       expect(res.error).not.toContain('shell metacharacters')
     }
   })
+
+  it('resolveWindowsPlan never interpolates PATH-resolved .cmd paths into cmdArgs (CodeQL #180)', async () => {
+    const { createRequire } = await import('node:module')
+    const req = createRequire(import.meta.url)
+    const lspClient = req('../electron/context/lspClient')
+    const { resolveWindowsPlan } = req('../electron/llm/lintTestRepair')
+    const origResolve = lspClient.resolveCommandOnPath
+    const origBuild = lspClient.buildSpawnInvocation
+    const tainted = 'C:\\fake%PATH%&calc\\npm.cmd'
+    lspClient.resolveCommandOnPath = () => tainted
+    lspClient.buildSpawnInvocation = () => ({ file: 'cmd.exe', args: ['/c', tainted, 'test'] })
+    try {
+      const plan1 = resolveWindowsPlan('npm', ['test'])
+      expect(plan1).toEqual({ kind: 'cmd', cmdArgs: ['npm', 'test'] })
+
+      lspClient.buildSpawnInvocation = () => null
+      const plan2 = resolveWindowsPlan('npm', ['test'])
+      expect(plan2).toEqual({ kind: 'cmd', cmdArgs: ['npm', 'test'] })
+    } finally {
+      lspClient.resolveCommandOnPath = origResolve
+      lspClient.buildSpawnInvocation = origBuild
+    }
+  })
 })
 
