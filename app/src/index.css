@@ -1139,32 +1139,37 @@ pre.code-block.mc-copy-sweep::after {
   10%, 64%  { opacity: 1;    transform: scaleX(1); }
   67%, 100% { opacity: 0.18; transform: scaleX(0.35); }
 }
+.wm-frame {
+  --wm-cycle: calc(var(--dur-fast) * 60);       /* 9s ambient loop */
+  --wm-caret: calc(var(--dur-base) * 5.5);      /* 1.1s caret blink */
+  --wm-stagger: calc(var(--dur-press) * 1.5);   /* 180ms line stagger */
+}
 .wm-tree-active,
 .wm-tree-active-bar {
-  animation: wmTreeStep 9s steps(1, end) infinite;
+  animation: wmTreeStep var(--wm-cycle) steps(1, end) infinite;
 }
 .wm-scene-a {
-  animation: wmSceneA 9s var(--ease-out) infinite;
+  animation: wmSceneA var(--wm-cycle) var(--ease-out) infinite;
 }
 .wm-scene-b {
   opacity: 0;
-  animation: wmSceneB 9s var(--ease-out) infinite;
+  animation: wmSceneB var(--wm-cycle) var(--ease-out) infinite;
 }
 .wm-caret,
 .wm-caret-b {
-  animation: wmCaretBlink 1.1s steps(1, end) infinite;
+  animation: wmCaretBlink var(--wm-caret) steps(1, end) infinite;
 }
 .wm-line {
   transform-box: fill-box;
   transform-origin: left center;
 }
-.wm-line-1 { animation: wmLineWrite 9s var(--ease-out) -0.0s infinite both; }
-.wm-line-2 { animation: wmLineWrite 9s var(--ease-out) 0.18s infinite both; }
-.wm-line-3 { animation: wmLineWrite 9s var(--ease-out) 0.36s infinite both; }
-.wm-line-4 { animation: wmLineWrite 9s var(--ease-out) 0.54s infinite both; }
-.wm-line-5 { animation: wmLineWrite 9s var(--ease-out) 0.72s infinite both; }
-.wm-line-6 { animation: wmLineWrite 9s var(--ease-out) 0.9s infinite both; }
-.wm-line-7 { animation: wmLineWrite 9s var(--ease-out) 1.08s infinite both; }
+.wm-line-1 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) 0ms infinite both; }
+.wm-line-2 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) calc(var(--wm-stagger) * 1) infinite both; }
+.wm-line-3 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) calc(var(--wm-stagger) * 2) infinite both; }
+.wm-line-4 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) calc(var(--wm-stagger) * 3) infinite both; }
+.wm-line-5 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) calc(var(--wm-stagger) * 4) infinite both; }
+.wm-line-6 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) calc(var(--wm-stagger) * 5) infinite both; }
+.wm-line-7 { animation: wmLineWrite var(--wm-cycle) var(--ease-out) calc(var(--wm-stagger) * 6) infinite both; }
 
 [data-window-blurred="true"] .wm-frame * {
   animation-play-state: paused !important;
