@@ -386,10 +386,19 @@ function archiveCandidateSnapshot(sessionId, repoWorkspaceRoot, runId, candidate
   const cleanRels = (Array.isArray(relPaths) ? relPaths : [])
     .map((p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, ''))
     .filter((p) => p && !p.startsWith('..') && !path.isAbsolute(p))
+  let realWorkTree = ''
+  try { realWorkTree = fs.realpathSync(tempWorkTree) } catch { return { ok: false, ref: null, error: 'worktree_unavailable' } }
   const existingRels = cleanRels.filter((p) => {
     try {
-      const abs = path.resolve(tempWorkTree, p)
-      return fs.existsSync(abs)
+      const abs = path.resolve(realWorkTree, p)
+      const relLex = path.relative(realWorkTree, abs)
+      if (!relLex || relLex.startsWith('..') || path.isAbsolute(relLex)) return false
+      if (!fs.existsSync(abs)) return false
+      const lstat = fs.lstatSync(abs)
+      if (lstat.isSymbolicLink() || !lstat.isFile()) return false
+      const realAbs = fs.realpathSync(abs)
+      const relReal = path.relative(realWorkTree, realAbs)
+      return Boolean(relReal && !relReal.startsWith('..') && !path.isAbsolute(relReal))
     } catch { return false }
   })
   if (existingRels.length === 0) return { ok: false, ref: null, error: 'no_files' }

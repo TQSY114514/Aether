@@ -609,15 +609,22 @@ async function runObjectiveEvaluation({
         try {
           const callFn = completeChatMessageFn || completeChatMessage
           const prov = (db && typeof db.getProvider === 'function' ? db.getProvider(m.provider_id) : null) || {}
-          const callOptions = Number.isFinite(Number(maxOutputTokens)) && Number(maxOutputTokens) > 0
-            ? { max_tokens: Math.floor(Number(maxOutputTokens)) }
+          const apiFormat = String(m.api_format || prov.api_format || 'openai').toLowerCase()
+          const modelNameStr = String(m.model_name || '')
+          const maxOutVal = Number(maxOutputTokens)
+          const callOptions = Number.isFinite(maxOutVal) && maxOutVal > 0
+            ? (apiFormat === 'responses'
+              ? { max_output_tokens: Math.floor(maxOutVal) }
+              : (/^(?:o[134]|gpt-5)/i.test(modelNameStr)
+                ? { max_completion_tokens: Math.floor(maxOutVal) }
+                : { max_tokens: Math.floor(maxOutVal) }))
             : undefined
           const res = await callFn({
             provider: {
               id: m.provider_id,
               api_url: m.api_url || prov.api_url,
               api_key: m.api_key || prov.api_key,
-              api_format: m.api_format || prov.api_format || 'openai',
+              api_format: apiFormat,
             },
             model: m,
             messages: [
