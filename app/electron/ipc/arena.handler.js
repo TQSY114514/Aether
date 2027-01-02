@@ -145,6 +145,43 @@ function ensureArenaEvidenceTable(db) {
     files_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
   )`)
+  // Upgrade existing installations where `passed` was created as INTEGER NOT NULL DEFAULT 0.
+  try {
+    if (typeof db.prepare === 'function') {
+      const cols = db.prepare(`PRAGMA table_info(${ARENA_EVIDENCE_TABLE})`).all()
+      const passedCol = Array.isArray(cols) ? cols.find((c) => c.name === 'passed') : null
+      if (passedCol && Number(passedCol.notnull) === 1) {
+        const migrate = () => {
+          db.exec(`
+            CREATE TABLE ${ARENA_EVIDENCE_TABLE}_new (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              session_id INTEGER,
+              model_id TEXT,
+              model_name TEXT,
+              provider_name TEXT,
+              task_type TEXT NOT NULL DEFAULT 'general',
+              outcome TEXT NOT NULL,
+              passed INTEGER,
+              adopted INTEGER NOT NULL DEFAULT 0,
+              rejected_reason TEXT,
+              files_json TEXT NOT NULL DEFAULT '[]',
+              created_at TEXT NOT NULL
+            );
+            INSERT INTO ${ARENA_EVIDENCE_TABLE}_new
+              (id, session_id, model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason, files_json, created_at)
+            SELECT id, session_id, model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason, files_json, created_at
+            FROM ${ARENA_EVIDENCE_TABLE};
+            DROP TABLE ${ARENA_EVIDENCE_TABLE};
+            ALTER TABLE ${ARENA_EVIDENCE_TABLE}_new RENAME TO ${ARENA_EVIDENCE_TABLE};
+          `)
+        }
+        if (typeof db.transaction === 'function') db.transaction(migrate)()
+        else migrate()
+      }
+    }
+  } catch (e) {
+    log.warn('ensureArenaEvidenceTable migration failed:', e?.message || e)
+  }
   return true
 }
 

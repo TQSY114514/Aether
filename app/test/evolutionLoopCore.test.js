@@ -117,4 +117,105 @@ describe('evolution loop core (PR #203)', () => {
       fs.rmSync(tmpCand, { recursive: true, force: true })
     }
   })
+
+  it('keeps unknown cost behind known positive costs during tie-breaking', () => {
+    const er = require('../electron/llm/evolutionRanker')
+    const { winner, ranked } = er.selectEvolutionWinner([
+      { id: 'c_unknown', verifyPassed: true, blindReviewBlocked: false, addedLines: 5, deletedLines: 2, changedFiles: 1, costUsd: null, costKnown: false },
+      { id: 'c_priced', verifyPassed: true, blindReviewBlocked: false, addedLines: 5, deletedLines: 2, changedFiles: 1, costUsd: 0.05, costKnown: true },
+    ])
+    expect(winner.id).toBe('c_priced')
+    expect(ranked[0].id).toBe('c_priced')
+    expect(ranked[1].costUsd).toBeNull()
+  })
+
+  it('isolates archived candidate snapshots without leaking sibling files and preserves execute bit', () => {
+    const shadowGit = require('../electron/llm/shadowGit')
+    if (!shadowGit.isAvailable()) return
+    const { execFileSync } = require('child_process')
+    const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-iso-ws-'))
+    const tmpA = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-iso-a-'))
+    const tmpB = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-iso-b-'))
+    const sid = 920000000 + Math.floor(Math.random() * 999999)
+    let created = false
+    try {
+      const scriptPath = path.join(tmpA, 'run.sh')
+      fs.writeFileSync(scriptPath, '#!/bin/sh\necho ok\n')
+      fs.chmodSync(scriptPath, 0o755)
+      fs.writeFileSync(path.join(tmpB, 'only-b.txt'), 'b\n')
+
+      const archA = shadowGit.archiveCandidateSnapshot(sid, tmpWs, 'evo_iso', 'cand_a', tmpA, ['run.sh'])
+      created = Boolean(archA.ok)
+      expect(archA.ok).toBe(true)
+      const archB = shadowGit.archiveCandidateSnapshot(sid, tmpWs, 'evo_iso', 'cand_b', tmpB, ['only-b.txt'])
+      expect(archB.ok).toBe(true)
+
+      const repoDir = shadowGit.getShadowRepoDir(sid, tmpWs)
+      const lsA = execFileSync('git', [`--git-dir=${repoDir}`, 'ls-tree', archA.ref], { encoding: 'utf8' })
+      expect(lsA).toContain('100755')
+      expect(lsA).toContain('run.sh')
+      const lsB = execFileSync('git', [`--git-dir=${repoDir}`, 'ls-tree', archB.ref], { encoding: 'utf8' })
+      expect(lsB).toContain('only-b.txt')
+      expect(lsB).not.toContain('run.sh')
+    } finally {
+      if (created) shadowGit.deleteShadowRepo(sid)
+      fs.rmSync(tmpWs, { recursive: true, force: true })
+      fs.rmSync(tmpA, { recursive: true, force: true })
+      fs.rmSync(tmpB, { recursive: true, force: true })
+    }
+  })
+
+  it('skips unaffordable candidate without blocking cheaper later model and separates spendUnknown', async () => {
+    const Module = require('module')
+    const oaPath = require.resolve('../electron/llm/objectiveArena')
+    const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-cap-'))
+    const calls = []
+    const origLoad = Module._load
+    try {
+      fs.writeFileSync(path.join(tmpWs, 'x.js'), 'module.exports = 1\n')
+      delete require.cache[oaPath]
+      Module._load = function (request, parent, isMain) {
+        const mod = origLoad.apply(this, arguments)
+        if (request === './providerAdapter' && parent && String(parent.filename || '').includes('objectiveArena')) {
+          return {
+            ...mod,
+            completeChatMessage: async ({ model }) => {
+              calls.push(model.model_name)
+              return { content: 'no patch', usage: null }
+            },
+          }
+        }
+        return mod
+      }
+      const oa = require(oaPath)
+      const db = {
+        getSetting: (k) => (k === 'feature_flag.arena.evolutionLoop' ? 'true' : null),
+        getProvider: () => ({ id: 1, api_url: 'http://localhost', api_key: 'k', api_format: 'openai' }),
+      }
+      const models = [
+        { id: 1, model_name: 'expensive-model', provider_id: 1, provider_name: 'p', input_price_per_1k: 100, output_price_per_1k: 100 },
+        { id: 2, model_name: 'cheap-unpriced', provider_id: 1, provider_name: 'p', input_price_per_1k: 0, output_price_per_1k: 0 },
+      ]
+      const res = await oa.runEvolutionLoop({
+        goal: 'fix x.js',
+        workspaceDir: tmpWs,
+        models,
+        verifyCommand: 'node -e "process.exit(1)"',
+        spendCapUsd: 0.5,
+        confirmed: true,
+        db,
+      })
+      expect(res.ok).toBe(true)
+      expect(calls).toEqual(['cheap-unpriced'])
+      expect(res.spendUnknown).toBe(true)
+      expect(res.spendCapHit).toBe(true)
+    } finally {
+      Module._load = origLoad
+      delete require.cache[oaPath]
+      fs.rmSync(tmpWs, { recursive: true, force: true })
+    }
+  })
 })
+
+
+

@@ -648,7 +648,7 @@ async function runObjectiveEvaluation({
         const hasPricing = inPrice > 0 || outPrice > 0
         const usageKnown = Boolean(usage)
         const costKnown = usageKnown && hasPricing
-        const cost = costKnown ? computeCost(m, usage) : (usageKnown ? 0 : null)
+        const cost = costKnown ? computeCost(m, usage) : null
         const tokens = usage?.total_tokens || 0
         const genLatency = Date.now() - start
 
@@ -669,7 +669,7 @@ async function runObjectiveEvaluation({
           baseCwd,
         )
 
-        // Capture exact verified sandbox file contents for callers (e.g. runEvolutionLoop archiving)
+        // Capture exact verified sandbox file contents + mode bits for callers (e.g. runEvolutionLoop archiving)
         // before modelTempDir is cleaned up, instead of re-applying raw LLM text later.
         let archivedSnapshots = null
         if (patchRes.ok && patchRes.appliedCount > 0 && Array.isArray(patchRes.filesModified) && patchRes.filesModified.length > 0) {
@@ -680,7 +680,8 @@ async function runObjectiveEvaluation({
               const relCheck = path.relative(modelTempDir, abs)
               if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
               if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-                archivedSnapshots[rel.replace(/\\/g, '/')] = fs.readFileSync(abs)
+                const st = fs.statSync(abs)
+                archivedSnapshots[rel.replace(/\\/g, '/')] = { buf: fs.readFileSync(abs), mode: st.mode & 0o777 }
               } else {
                 archivedSnapshots[rel.replace(/\\/g, '/')] = null
               }
@@ -741,7 +742,7 @@ async function runObjectiveEvaluation({
       if (a.passed !== b.passed) return a.passed ? -1 : 1
       if (a.passed && b.passed) {
         if (a.latencyMs !== b.latencyMs) return a.latencyMs - b.latencyMs
-        return a.cost - b.cost
+        return (a.cost ?? Infinity) - (b.cost ?? Infinity)
       }
       return a.latencyMs - b.latencyMs
     })
@@ -890,7 +891,8 @@ async function runEvolutionLoop({
       const estCost = (estInputTokens / 1000) * inPrice + (estimatedOutputTokens / 1000) * outPrice
       if (spentUsd + estCost > capUsd) {
         spendCapHit = true
-        break
+        // Skip only this candidate so cheaper later models can still run.
+        continue
       }
     }
     const singleEval = await runObjectiveEvaluation({
@@ -903,18 +905,22 @@ async function runEvolutionLoop({
       db,
     })
     const entries = Array.isArray(singleEval?.models) ? singleEval.models : []
+    let sawUnknownInRound = false
     for (const entry of entries) {
       rawModels.push(entry)
       if (entry?.cost == null || !Number.isFinite(Number(entry.cost))) {
         spendUnknown = true
-        // Conservative stop when usage/cost cannot be measured under a hard cap.
-        spendCapHit = true
+        sawUnknownInRound = true
       } else {
         spentUsd += Math.max(0, Number(entry.cost))
       }
     }
-    if (spendCapHit || spentUsd >= capUsd) {
+    if (spentUsd >= capUsd) {
       spendCapHit = true
+      break
+    }
+    if (sawUnknownInRound) {
+      // Stop launching additional candidates once spending can no longer be tracked accurately.
       break
     }
   }
@@ -954,7 +960,7 @@ async function runEvolutionLoop({
   })
 
   // Archive verified candidate sandbox contents into the persistent bare repo keyed by (sessionId, workspaceDir)
-  // so arena:list-evolution-refs finds them and no orphan temp-dir repos accumulate.
+  // via isolated temp GIT_INDEX_FILE so sibling candidates and workspace checkpoints never leak into each other.
   const archivedRefs = []
   if (sessionId != null && shadowGit.isAvailable()) {
     const os = require('os')
@@ -962,17 +968,21 @@ async function runEvolutionLoop({
       if (c.filesModified.length === 0) continue
       const tmpCand = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-archive-'))
       try {
-        let affectedAbs = []
+        let relPaths = []
         if (c.archivedSnapshots && Object.keys(c.archivedSnapshots).length > 0) {
-          for (const [rel, buf] of Object.entries(c.archivedSnapshots)) {
+          for (const [rel, snap] of Object.entries(c.archivedSnapshots)) {
             const dstAbs = path.resolve(tmpCand, rel)
             const relCheck = path.relative(tmpCand, dstAbs)
             if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
-            if (buf != null) {
+            if (snap != null) {
               fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
+              const buf = Buffer.isBuffer(snap) ? snap : snap.buf
               fs.writeFileSync(dstAbs, buf)
+              if (!Buffer.isBuffer(snap) && typeof snap.mode === 'number') {
+                try { fs.chmodSync(dstAbs, snap.mode) } catch {}
+              }
             }
-            affectedAbs.push(dstAbs)
+            relPaths.push(relCheck.replace(/\\/g, '/'))
           }
         } else if (c.rawResponse) {
           for (const rel of c.filesModified) {
@@ -987,18 +997,22 @@ async function runEvolutionLoop({
           }
           const applied = extractAndApplyPatches(tmpCand, c.rawResponse)
           if (!applied || !applied.ok || !applied.appliedCount) continue
-          affectedAbs = (applied.filesModified || []).map((f) => path.resolve(tmpCand, f))
+          relPaths = (applied.filesModified || []).map((f) => String(f).replace(/\\/g, '/'))
         }
-        if (affectedAbs.length === 0) continue
-        const cp = shadowGit.commitCheckpoint(sessionId, tmpCand, {
-          affectedPaths: affectedAbs,
-          message: `${runId}_${c.candidateId}`,
-          repoWorkspaceRoot: workspaceDir,
-        })
-        if (cp && cp.ok && cp.commitHash) {
-          const arch = shadowGit.archiveCandidateRef(sessionId, workspaceDir, runId, c.candidateId, cp.commitHash)
-          if (arch && arch.ok) archivedRefs.push(arch)
-        }
+        if (relPaths.length === 0) continue
+        const arch = typeof shadowGit.archiveCandidateSnapshot === 'function'
+          ? shadowGit.archiveCandidateSnapshot(sessionId, workspaceDir, runId, c.candidateId, tmpCand, relPaths)
+          : (() => {
+            const cp = shadowGit.commitCheckpoint(sessionId, tmpCand, {
+              affectedPaths: relPaths.map((f) => path.resolve(tmpCand, f)),
+              message: `${runId}_${c.candidateId}`,
+              repoWorkspaceRoot: workspaceDir,
+            })
+            return (cp && cp.ok && cp.commitHash)
+              ? shadowGit.archiveCandidateRef(sessionId, workspaceDir, runId, c.candidateId, cp.commitHash)
+              : { ok: false }
+          })()
+        if (arch && arch.ok) archivedRefs.push(arch)
       } catch (err) {
         log.warn?.('runEvolutionLoop archive candidate failed:', err?.message || err)
       } finally {

@@ -30,7 +30,12 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
     }
     const sessionId = currentSessionId
     const runSeq = (_arenaRunSeqBySession.get(sessionId) ?? 0) + 1
+    _arenaRunSeqBySession.delete(sessionId)
     _arenaRunSeqBySession.set(sessionId, runSeq)
+    if (_arenaRunSeqBySession.size > 100) {
+      const oldestKey = _arenaRunSeqBySession.keys().next().value
+      if (oldestKey != null) _arenaRunSeqBySession.delete(oldestKey)
+    }
     const cfg = sessionConfigs[sessionId]
     const personaId = cfg?.personaId ?? defaultPersonaId
     const tempUserMsg: Message = {

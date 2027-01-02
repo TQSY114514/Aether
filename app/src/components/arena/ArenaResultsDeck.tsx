@@ -77,7 +77,19 @@ export default function ArenaResultsDeck({
   }, [results.length])
 
   useEffect(() => {
-    setPreviews({})
+    setPreviews((prev) => {
+      const next: Record<string, ValidatedPreview | null> = {}
+      let changed = false
+      for (const [k, v] of Object.entries(prev)) {
+        if (!v) continue
+        if (v.sessionId === (sessionId ?? null) && results.some((r) => r.content === v.content)) {
+          next[k] = v
+        } else {
+          changed = true
+        }
+      }
+      return changed ? next : prev
+    })
   }, [sessionId, results])
 
   useEffect(() => {

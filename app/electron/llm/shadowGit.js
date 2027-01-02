@@ -375,6 +375,52 @@ function listCandidateRefs(sessionId, workspaceRoot, runId) {
   }
 }
 
+/**
+ * Commit and archive a candidate snapshot inside the persistent bare repo keyed
+ * by `(sessionId, repoWorkspaceRoot)` using an isolated temporary GIT_INDEX_FILE
+ * + `commit-tree`. Never mutates the repo's default index or HEAD, so sibling
+ * candidates and later workspace checkpoints cannot inherit unadopted files.
+ */
+function archiveCandidateSnapshot(sessionId, repoWorkspaceRoot, runId, candidateId, tempWorkTree, relPaths = []) {
+  if (!isAvailable()) return { ok: false, ref: null, error: 'git_unavailable' }
+  const cleanRels = (Array.isArray(relPaths) ? relPaths : [])
+    .map((p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, ''))
+    .filter((p) => p && !p.startsWith('..') && !path.isAbsolute(p))
+  if (cleanRels.length === 0) return { ok: false, ref: null, error: 'no_files' }
+  const initRes = ensureShadowRepo(sessionId, repoWorkspaceRoot)
+  if (!initRes || !initRes.ok || !initRes.repoDir) {
+    return { ok: false, ref: null, error: 'shadow_repo_unavailable' }
+  }
+  const repoDir = initRes.repoDir
+  const safeRun = _sanitizeRefSegment(runId)
+  const safeCand = _sanitizeRefSegment(candidateId)
+  const ref = `refs/aether/arena/${safeRun}/${safeCand}`
+  const tmpIndex = path.join(os.tmpdir(), `aether-idx-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`)
+  const gitEnv = { ...process.env, GIT_INDEX_FILE: tmpIndex }
+  try {
+    execFileSync('git', [`--git-dir=${repoDir}`, 'read-tree', '--empty'], {
+      env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
+    })
+    execFileSync('git', [`--git-dir=${repoDir}`, `--work-tree=${tempWorkTree}`, 'add', '-A', '--', ...cleanRels], {
+      cwd: tempWorkTree, env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
+    })
+    const treeHash = execFileSync('git', [`--git-dir=${repoDir}`, 'write-tree'], {
+      env: gitEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
+    }).trim()
+    const commitHash = execFileSync('git', [`--git-dir=${repoDir}`, 'commit-tree', treeHash, '-m', `${safeRun}_${safeCand}`], {
+      env: gitEnv, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
+    }).trim()
+    execFileSync('git', [`--git-dir=${repoDir}`, 'update-ref', ref, commitHash], {
+      stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
+    })
+    return { ok: true, ref, commitHash }
+  } catch (e) {
+    return { ok: false, ref, error: String(e?.message || e) }
+  } finally {
+    try { fs.rmSync(tmpIndex, { force: true }) } catch {}
+  }
+}
+
 module.exports = {
   isAvailable,
   getShadowRepoDir,
@@ -384,5 +430,6 @@ module.exports = {
   getDiff,
   deleteShadowRepo,
   archiveCandidateRef,
+  archiveCandidateSnapshot,
   listCandidateRefs,
 }

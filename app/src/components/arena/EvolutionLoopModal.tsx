@@ -203,7 +203,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
             <div>winner: {result.winner ? result.winner.modelName || result.winner.candidateId : 'none'}</div>
             <div>archivedRefs: {Array.isArray(result.archivedRefs) ? result.archivedRefs.length : 0}</div>
             {result.spentUsd != null && (
-              <div>spent: ${Number(result.spentUsd).toFixed(4)}{result.spendCapHit ? ' (cap reached)' : ''}{result.aborted ? ' (stopped)' : ''}</div>
+              <div>spent: ${Number(result.spentUsd).toFixed(4)}{result.spendUnknown ? ' (spend unknown)' : (result.spendCapHit ? ' (cap reached)' : '')}{result.aborted ? ' (stopped)' : ''}</div>
             )}
           </div>
         )}
