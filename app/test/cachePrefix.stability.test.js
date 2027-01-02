@@ -145,10 +145,10 @@ describe('P0-1 Step 1d & 1b: Static Tool Surface Ordering & Insertion Point Quan
     const legacyNoMcpR2 = filterByStage(rawBuiltin, ['lsp'])
     const legacyNoMcpMetrics = measureToolInsertion(legacyNoMcpR1, legacyNoMcpR2)
 
-    // In legacy order, find_symbol is at index 4 in TOOLS (right after read_file, list_dir, glob_find, grep_search)
-    expect(legacyNoMcpMetrics.insertionIndex).toBe(4)
+    // In legacy order, find_symbol is at index 3 in TOOLS (right after read_file, list_dir, grep_search; glob_find is soft-hidden)
+    expect(legacyNoMcpMetrics.insertionIndex).toBe(3)
     expect(legacyNoMcpMetrics.beforeCount).toBe(legacyNoMcpR1.length)
-    expect(legacyNoMcpMetrics.reuseRatio).toBeCloseTo(4 / legacyNoMcpR1.length, 3)
+    expect(legacyNoMcpMetrics.reuseRatio).toBeCloseTo(3 / legacyNoMcpR1.length, 3)
 
     // 2. Legacy unsorted with 4 MCP tools at tail: Turn 1 ([]) -> Turn 2 (['lsp'])
     const mcpEntries = [
@@ -162,9 +162,9 @@ describe('P0-1 Step 1d & 1b: Static Tool Surface Ordering & Insertion Point Quan
     const legacyMcpR2 = filterByStage(rawWithMcp, ['lsp'])
     const legacyMcpMetrics = measureToolInsertion(legacyMcpR1, legacyMcpR2)
 
-    expect(legacyMcpMetrics.insertionIndex).toBe(4)
+    expect(legacyMcpMetrics.insertionIndex).toBe(3)
     expect(legacyMcpMetrics.beforeCount).toBe(legacyMcpR1.length)
-    expect(legacyMcpMetrics.reuseRatio).toBeCloseTo(4 / legacyMcpR1.length, 3)
+    expect(legacyMcpMetrics.reuseRatio).toBeCloseTo(3 / legacyMcpR1.length, 3)
 
     // 3. Cache-stable sorted without MCP: Turn 1 ([]) -> Turn 2 (['lsp']) -> Turn 3 (['lsp', 'agent']) -> Turn 4 (['lsp', 'agent', 'git'])
     const stableNoMcpR1 = filterByStage(sortedBuiltin, [])

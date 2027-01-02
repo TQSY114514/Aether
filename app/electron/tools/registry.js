@@ -17,6 +17,31 @@ const {
 } = require('./sandbox')
 const { normalizeAgentMode } = require('../llm/toolLoopUtils')
 
+// Legacy overlapping tool names kept in TOOLS / getTool() for backward compatibility,
+// but hidden from toolsPayload() and getMergedToolsPayload() unless includeLegacyTools is set.
+const SUPERSEDED_TOOL_NAMES = new Set([
+  'glob_find',      // superseded by glob_files (CORE_10_TOOLS)
+  'todo_write',     // superseded by session_plan (CORE_10_TOOLS, persists to SQLite)
+  'delegate_task',  // superseded by dispatch_subagent (CORE_10_TOOLS, supports parallel tasks)
+  'run_agent',      // superseded by dispatch_subagent (CORE_10_TOOLS, supports single role+task)
+])
+
+// Niche Electron/ASAR reverse-engineering tools gated behind feature flag 'tools.reverseEngineering' (default off).
+const REVERSE_ENG_TOOL_NAMES = new Set([
+  'inspect_app_bundle',
+  'extract_asar',
+  'audit_agent_bundle',
+])
+
+function isReverseEngineeringEnabled(db) {
+  try {
+    const featureFlags = require('../featureFlags')
+    return featureFlags.isEnabled(db, 'tools.reverseEngineering')
+  } catch {
+    return false
+  }
+}
+
 function isWorkspaceAskMode(mode) {
   return mode === 'ask'
 }
@@ -1702,12 +1727,14 @@ const TOOLS = [
       }
     }
 
-    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run' || toolName === 'consult_oracle' || toolName === 'send_agent_message' || toolName === 'read_inbox') {
+    if (toolName === 'python_exec' || toolName === 'wasm_plugin_run' || toolName === 'consult_oracle' || toolName === 'send_agent_message' || toolName === 'read_inbox' || REVERSE_ENG_TOOL_NAMES.has(toolName)) {
       const flagKey = toolName === 'python_exec'
         ? 'bridge.python'
         : (toolName === 'wasm_plugin_run'
           ? 'bridge.wasm'
-          : (toolName === 'consult_oracle' ? 'agent.oracleAndBlindReview' : 'agent.subagentMailbox'))
+          : (REVERSE_ENG_TOOL_NAMES.has(toolName)
+            ? 'tools.reverseEngineering'
+            : (toolName === 'consult_oracle' ? 'agent.oracleAndBlindReview' : 'agent.subagentMailbox')))
       try {
         const featureFlags = require('../featureFlags')
         if (!featureFlags.isEnabled(ctx?.db, flagKey)) {
@@ -2761,6 +2788,9 @@ TOOLS.push(
     }
   }},
   { name: 'inspect_app_bundle', description: 'Inspect an Electron application bundle or ASAR file. Analyzes package.json, directory structure, main/preload scripts, contextBridge exposed APIs, Electron fuses, and IPC channels.', risk: 'safe', parameters: { type: 'object', properties: { targetPath: { type: 'string', description: 'Path to an ASAR archive, application directory, or Electron binary' } }, required: ['targetPath'] }, run: async (args, ctx) => {
+    if (!isReverseEngineeringEnabled(ctx?.db)) {
+      return '[BLOCKED] Tool "inspect_app_bundle" is disabled by feature flag "tools.reverseEngineering".'
+    }
     const rawTarget = String(args.targetPath || '')
     if (!rawTarget) throw new Error('targetPath is required')
     const wsRoot = getWorkspaceRoot(ctx?.sessionId) || process.cwd()
@@ -2771,6 +2801,9 @@ TOOLS.push(
     return res.formattedSummary || String(res)
   }},
   { name: 'extract_asar', description: 'Safely unpack an Electron ASAR archive to a destination directory. DANGEROUS: writes unpacked files to disk.', risk: 'dangerous', parameters: { type: 'object', properties: { asarPath: { type: 'string', description: 'Path to the .asar archive file' }, outputDir: { type: 'string', description: 'Destination directory where unpacked files will be written' } }, required: ['asarPath', 'outputDir'] }, run: async (args, ctx) => {
+    if (!isReverseEngineeringEnabled(ctx?.db)) {
+      return '[BLOCKED] Tool "extract_asar" is disabled by feature flag "tools.reverseEngineering".'
+    }
     const rawAsar = String(args.asarPath || '')
     const rawOut = String(args.outputDir || '')
     if (!rawAsar) throw new Error('asarPath is required')
@@ -2793,6 +2826,9 @@ TOOLS.push(
     return res.formattedSummary || String(res)
   }},
   { name: 'audit_agent_bundle', description: 'Audit a JavaScript/TypeScript source file or unpacked application bundle for agent artifacts: embedded system prompts, tool schemas, API endpoints/wire formats, and lifecycle hooks.', risk: 'safe', parameters: { type: 'object', properties: { targetPath: { type: 'string', description: 'Path to a JS/TS source file, directory, or unpacked bundle' }, maxMatches: { type: 'number', description: 'Maximum matches to return per category (default: 50)' } }, required: ['targetPath'] }, run: async (args, ctx) => {
+    if (!isReverseEngineeringEnabled(ctx?.db)) {
+      return '[BLOCKED] Tool "audit_agent_bundle" is disabled by feature flag "tools.reverseEngineering".'
+    }
     const rawTarget = String(args.targetPath || '')
     if (!rawTarget) throw new Error('targetPath is required')
     const wsRoot = getWorkspaceRoot(ctx?.sessionId) || process.cwd()
@@ -3422,6 +3458,9 @@ function toolsPayload(mode, opts = {}) {
   if (!opts?.includeExtendedLedger) {
     list = list.filter(t => t.name !== 'report_finding')
   }
+  if (!opts?.includeLegacyTools) {
+    list = list.filter(t => !SUPERSEDED_TOOL_NAMES.has(t.name))
+  }
   try {
     const featureFlags = require('../featureFlags')
     if (opts?.db && !featureFlags.isEnabled(opts.db, 'agent.browser')) {
@@ -3445,9 +3484,12 @@ function toolsPayload(mode, opts = {}) {
     if (!featureFlags.isEnabled(opts?.db, 'agent.subagentMailbox')) {
       list = list.filter(t => t.name !== 'send_agent_message' && t.name !== 'read_inbox')
     }
+    if (!featureFlags.isEnabled(opts?.db, 'tools.reverseEngineering')) {
+      list = list.filter(t => !REVERSE_ENG_TOOL_NAMES.has(t.name))
+    }
   } catch {
     if (!opts?.includeRunScript) list = list.filter(t => t.name !== 'run_script')
-    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox')
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox' && !REVERSE_ENG_TOOL_NAMES.has(t.name))
   }
   const raw = list.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } }))
   if (opts && opts.cacheStable === false) return raw
@@ -3501,5 +3543,5 @@ function isWebNavigationAllowed(destUrl, ctx) {
   return true
 }
 
-module.exports = { TOOLS, getTool, toolsPayload, parseUnifiedDiff, applyHunks, formatConsoleLogs, isWebNavigationAllowed }
+module.exports = { TOOLS, getTool, toolsPayload, parseUnifiedDiff, applyHunks, formatConsoleLogs, isWebNavigationAllowed, SUPERSEDED_TOOL_NAMES, REVERSE_ENG_TOOL_NAMES }
 

@@ -230,6 +230,9 @@ function getMergedToolsPayload(mode, opts = {}) {
   if (!opts?.includeExtendedLedger) {
     list = list.filter(t => t.name !== 'report_finding')
   }
+  if (!opts?.includeLegacyTools && builtin.SUPERSEDED_TOOL_NAMES) {
+    list = list.filter(t => !builtin.SUPERSEDED_TOOL_NAMES.has(t.name))
+  }
   try {
     const featureFlags = require('../featureFlags')
     if (!featureFlags.isEnabled(opts?.db, 'bridge.python')) list = list.filter(t => t.name !== 'python_exec')
@@ -237,8 +240,11 @@ function getMergedToolsPayload(mode, opts = {}) {
     if (!featureFlags.isEnabled(opts?.db, 'gateway.sidecar')) list = list.filter(t => t.name !== 'gateway_sidecar')
     if (!featureFlags.isEnabled(opts?.db, 'agent.oracleAndBlindReview')) list = list.filter(t => t.name !== 'consult_oracle')
     if (!featureFlags.isEnabled(opts?.db, 'agent.subagentMailbox')) list = list.filter(t => t.name !== 'send_agent_message' && t.name !== 'read_inbox')
+    if (!featureFlags.isEnabled(opts?.db, 'tools.reverseEngineering') && builtin.REVERSE_ENG_TOOL_NAMES) {
+      list = list.filter(t => !builtin.REVERSE_ENG_TOOL_NAMES.has(t.name))
+    }
   } catch {
-    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox')
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox' && !(builtin.REVERSE_ENG_TOOL_NAMES && builtin.REVERSE_ENG_TOOL_NAMES.has(t.name)))
   }
 
   if (isLean) {
