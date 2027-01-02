@@ -1,6 +1,7 @@
 import { useStore } from '@/store'
-import { Terminal, FlaskConical, Keyboard, Server } from 'lucide-react'
+import { FlaskConical, Keyboard, Server } from 'lucide-react'
 import { t } from '@/utils/i18n'
+import WorkbenchMark from './WorkbenchMark'
 
 /** Render a calm, minimal workbench empty state with focused quick actions. */
 export default function EmptyState({ noSession: _noSession = false }: { noSession?: boolean }) {
@@ -31,10 +32,8 @@ export default function EmptyState({ noSession: _noSession = false }: { noSessio
   return (
     <div className="w-full flex flex-col items-center justify-center px-4 py-6 select-none pb-10">
       <div className="w-full max-w-md text-center">
-        {/* Minimal brand mark */}
-        <div className="w-8 h-8 rounded-md border border-[var(--border)] flex items-center justify-center mx-auto mb-3 shrink-0 bg-[var(--bg-secondary)]">
-          <Terminal size={15} className="text-[var(--text-primary)]" />
-        </div>
+        {/* Miniature themed workbench mark */}
+        <WorkbenchMark />
 
         <h2
           className="text-lg font-semibold mb-1 tracking-tight"
