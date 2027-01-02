@@ -369,25 +369,38 @@ function rgAvailable() {
   return _rgAvailableCache
 }
 
-function grepWithRipgrep({ cwd, glob: globPattern, pattern, filePath = null }) {
+function grepWithRipgrep({ cwd, glob: globPattern, pattern, filePath = null, signal = null }) {
   const pat = String(pattern || '')
   if (!pat) return Promise.resolve('')
+  if (signal?.aborted) return Promise.resolve('(no matches)')
   return new Promise((resolve) => {
     const args = ['--line-number', '--no-heading', '--max-count=50']
-    if (filePath) args.push('--with-filename')
+    if (filePath) args.push('--no-filename')
     if (globPattern && !filePath) args.push('--glob', globPattern)
-    args.push('--', pat, filePath ? path.basename(filePath) : '.')
+    let targetArg = '.'
+    if (filePath) {
+      const base = path.basename(filePath)
+      targetArg = base.startsWith('-') ? ('.' + path.sep + base) : base
+    }
+    args.push('--', pat, targetArg)
     let child
     const spawnCwd = filePath ? path.dirname(filePath) : (cwd || process.cwd())
     try { child = spawn('rg', args, { cwd: spawnCwd, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }) } catch { resolve(null); return }
     let stdout = ''; let stderr = ''; let done = false
     let killTimer = null
+    const onAbort = () => {
+      if (done) return
+      try { child.kill() } catch {}
+      finish(stdout)
+    }
     const finish = (val = stdout) => {
       if (done) return
       done = true
       if (killTimer) { clearTimeout(killTimer); killTimer = null }
+      if (signal) signal.removeEventListener('abort', onAbort)
       resolve(val)
     }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
     child.stdout.on('data', (d) => { stdout += d.toString(); if (stdout.length > MAX_GREP_BYTES) { try { child.kill() } catch {}; finish() } })
     child.stderr.on('data', (d) => { stderr += d.toString() })
     child.on('error', () => finish(null))
@@ -451,15 +464,33 @@ function formatShellResult(stdout, stderr, exitCode, timedOut) {
 // Split a simple command string into [exe, ...args] without invoking a shell.
 // Returns null if shell metacharacters, unmatched quotes, env assignments, or a
 // shell binary are present, so callers route those through cmd.exe / sh -c.
+const WIN_SHELL_BUILTINS = new Set([
+  'assoc', 'break', 'call', 'cd', 'chdir', 'cls', 'color', 'copy', 'date',
+  'del', 'dir', 'echo', 'endlocal', 'erase', 'exit', 'for', 'ftype', 'goto',
+  'if', 'md', 'mkdir', 'mklink', 'move', 'path', 'pause', 'popd', 'prompt',
+  'pushd', 'rd', 'rem', 'ren', 'rename', 'rmdir', 'set', 'setlocal', 'shift',
+  'start', 'time', 'title', 'type', 'ver', 'verify', 'vol',
+  // Common .cmd/.bat shims that require cmd.exe when shell: false
+  'npm', 'npx', 'pnpm', 'yarn',
+])
+const POSIX_SHELL_BUILTINS = new Set([
+  '.', 'alias', 'bg', 'builtin', 'cd', 'command', 'eval', 'exec', 'export',
+  'fg', 'hash', 'history', 'jobs', 'readonly', 'set', 'shift', 'source',
+  'times', 'trap', 'type', 'typeset', 'ulimit', 'umask', 'unalias', 'unset',
+])
+
 function parseSimpleArgv(cmd) {
   const raw = String(cmd ?? '').trim()
   if (!raw) return null
-  const shellMeta = process.platform === 'win32'
-    ? /[|&;`$(){}!<>~\n\r*?\[\]^%]/
+  const isWin = process.platform === 'win32'
+  const shellMeta = isWin
+    ? /[|&;`$(){}!<>~\n\r*?\[\]^%']/
     : /[|&;`$(){}!\\<>~\n\r*?\[\]]/
   if (shellMeta.test(raw)) return null
+  // Backslash before double quote has native cmd/CRT escaping differences — route via shell on Windows
+  if (isWin && raw.includes('\\"')) return null
   const tokens = []
-  let cur = '', quote = ''
+  let cur = '', quote = '', hasToken = false
   for (let i = 0; i < raw.length; i++) {
     const ch = raw[i]
     if (quote) {
@@ -467,18 +498,27 @@ function parseSimpleArgv(cmd) {
       else cur += ch
     } else if (ch === '"' || ch === "'") {
       quote = ch
+      hasToken = true
+    } else if (!isWin && ch === '#' && !hasToken) {
+      // Unquoted '#' at the start of a word begins a POSIX shell comment
+      return null
     } else if (/\s/.test(ch)) {
-      if (cur) { tokens.push(cur); cur = '' }
+      if (hasToken) { tokens.push(cur); cur = ''; hasToken = false }
     } else {
       cur += ch
+      hasToken = true
     }
   }
   if (quote) return null
-  if (cur) tokens.push(cur)
+  if (hasToken) tokens.push(cur)
   if (tokens.length === 0) return null
-  if (isShellBinary(tokens[0])) return null
+  const cmd0 = tokens[0]
+  const baseLower = path.basename(cmd0.replace(/\\/g, '/')).toLowerCase()
+  if (isShellBinary(cmd0)) return null
+  if (isWin && (WIN_SHELL_BUILTINS.has(baseLower) || baseLower.endsWith('.cmd') || baseLower.endsWith('.bat'))) return null
+  if (!isWin && POSIX_SHELL_BUILTINS.has(cmd0)) return null
   // Leading KEY=VAL assignment needs a shell
-  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(tokens[0])) return null
+  if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(cmd0)) return null
   return tokens
 }
 
@@ -547,6 +587,10 @@ function runCommandStreaming(cmd, { cwd, timeoutMs, signal, onChunk }) {
       if (settled) return
       settled = true
       cleanup()
+      if (e && e.code === 'ENOENT') {
+        resolve({ stdout, stderr: `${stderr}${stderr ? '\n' : ''}${e.message}`, exitCode: 127, timedOut: false })
+        return
+      }
       reject(e)
     })
     child.on('close', (code) => {
@@ -821,7 +865,13 @@ function resolveWorkspacePath(rawPath, ctx) {
   if (!p || path.isAbsolute(p)) return p
   try {
     const root = getWorkspaceRoot(ctx?.sessionId)
-    if (root) return path.join(root, p)
+    if (root) {
+      if (process.platform === 'win32') {
+        if (/^[A-Za-z]:/.test(p)) return path.resolve(root, p)
+        return path.join(root, p)
+      }
+      return root.endsWith(path.sep) ? `${root}${p}` : `${root}${path.sep}${p}`
+    }
   } catch {}
   return p
 }
@@ -836,7 +886,8 @@ function resolveWorkspaceDir(rawDir, ctx) {
   return process.cwd()
 }
 
-function grepSingleFileStream(filePath, re, { maxHits = 200, maxBytes = MAX_GREP_BYTES } = {}) {
+function grepSingleFileStream(filePath, re, { maxHits = 200, maxBytes = MAX_GREP_BYTES, signal = null } = {}) {
+  if (signal?.aborted) return Promise.resolve('(no matches)')
   return new Promise((resolve, reject) => {
     const hits = []
     const label = path.basename(filePath)
@@ -845,13 +896,16 @@ function grepSingleFileStream(filePath, re, { maxHits = 200, maxBytes = MAX_GREP
     let bytesOut = 0
     let finished = false
     const stream = fs.createReadStream(filePath, { encoding: 'utf8' })
+    const onAbort = () => done()
     const done = (err) => {
       if (finished) return
       finished = true
+      if (signal) signal.removeEventListener('abort', onAbort)
       try { stream.destroy() } catch {}
       if (err) reject(err)
       else resolve(hits.join('\n').slice(0, maxBytes) || '(no matches)')
     }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true })
     const checkLine = (line) => {
       lineNo += 1
       const cleaned = line.endsWith('\r') ? line.slice(0, -1) : line
@@ -918,26 +972,36 @@ const TOOLS = [
     let cwdStat = null
     try { cwdStat = fs.statSync(targetCwd) } catch (e) { if (e && e.code === 'ENOENT') throw e }
     if (cwdStat && cwdStat.isFile()) {
+      const base = path.basename(targetCwd)
       if (args.glob) {
         const globRe = simpleGlobToRegExp(String(args.glob))
-        const base = path.basename(targetCwd)
         let relPosix = base
         try {
           const root = getWorkspaceRoot(ctx?.sessionId)
           if (root) {
             const rel = path.relative(root, targetCwd)
-            if (rel && !rel.startsWith('..')) relPosix = process.platform === 'win32' ? rel.replace(/\\/g, '/') : rel
+            if (rel && rel !== '..' && !rel.startsWith('..' + path.sep)) relPosix = process.platform === 'win32' ? rel.replace(/\\/g, '/') : rel
           }
         } catch {}
         if (globRe && !globRe.test(base) && !globRe.test(relPosix)) return '(no matches)'
       }
       if (rgAvailable()) {
-        const o = await grepWithRipgrep({ cwd: path.dirname(targetCwd), pattern, filePath: targetCwd })
-        if (o !== null) return formatRipgrepLines(o, path.dirname(targetCwd))
+        const o = await grepWithRipgrep({ cwd: path.dirname(targetCwd), pattern, filePath: targetCwd, signal: ctx?.signal })
+        if (o !== null) {
+          const hits = []
+          for (const line of o.split('\n')) {
+            if (!line) continue
+            const idx = line.indexOf(':')
+            if (idx < 0) { hits.push(`${base}: ${line}`); continue }
+            hits.push(`${base}:${line.slice(0, idx)}: ${line.slice(idx + 1).trim().slice(0, 200)}`)
+            if (hits.length >= 200) break
+          }
+          return hits.join('\n') || '(no matches)'
+        }
       }
-      return grepSingleFileStream(targetCwd, re, { maxHits: 200, maxBytes: MAX_GREP_BYTES })
+      return grepSingleFileStream(targetCwd, re, { maxHits: 200, maxBytes: MAX_GREP_BYTES, signal: ctx?.signal })
     }
-    if (rgAvailable()) { const o = await grepWithRipgrep({ cwd: targetCwd, glob: args.glob, pattern }); if (o !== null) return formatRipgrepLines(o, targetCwd) }
+    if (rgAvailable()) { const o = await grepWithRipgrep({ cwd: targetCwd, glob: args.glob, pattern, signal: ctx?.signal }); if (o !== null) return formatRipgrepLines(o, targetCwd) }
     if (!/[.*+?^${}()|[\]\\]/.test(pattern)) {
       try {
         const rustEngine = require('../native/rustEngine')
@@ -1301,7 +1365,8 @@ const TOOLS = [
           : runShellCommand(cmd, { cwd: effectiveCwd, timeout: timeoutMs, maxBuffer: 32 * 1024, signal: ctx?.signal }))
           .then(({ stdout, stderr, exitCode, timedOut, aborted }) => {
             if (aborted) throw Object.assign(new Error('aborted'), { name: 'AbortError' })
-            return tapWrap(stdout, stderr, exitCode, timedOut)
+            const normExit = (exitCode === null && !timedOut && /\bENOENT\b/.test(String(stderr || ''))) ? 127 : exitCode
+            return tapWrap(stdout, stderr, normExit, timedOut)
           })
       }
       return runInDocker(cmd, timeoutMs, ctx?.db, ctx?.signal).then((dockerOut) => {

@@ -116,8 +116,16 @@ function maybeAutoCommitAfterTool({ toolName, args, sessionId, db, onStatus }) {
   try {
     const gitAutoCommit = require('./gitAutoCommit')
     if (!gitAutoCommit.getAutoCommitEnabled(db)) return
-    const filePath = String(args?.path || '')
+    let filePath = String(args?.path || '')
     if (!filePath) return
+    const pathMod = require('path')
+    if (!pathMod.isAbsolute(filePath)) {
+      try {
+        const sandbox = require('../tools/sandbox')
+        const wsRoot = sandbox.getWorkspaceRoot(sessionId)
+        if (wsRoot) filePath = pathMod.resolve(wsRoot, filePath)
+      } catch {}
+    }
     const operation = toolName === 'write_file' ? 'write' : toolName === 'edit_file' ? 'edit' : 'apply'
     const result = gitAutoCommit.gitCommit(filePath, operation)
     if (result.success && result.commitMessage) {

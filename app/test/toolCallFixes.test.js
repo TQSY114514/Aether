@@ -157,4 +157,67 @@ describe('tool call bug fixes', () => {
     expect(eaccesCalls).toBe(1)
     expect(Date.now() - t1).toBeLessThan(500)
   })
+
+  it('preserves empty quoted arguments and maps missing commands to exit 127', async () => {
+    const tool = getTool('run_command')
+    // Empty quoted arg must stay in argv instead of being dropped
+    const argOut = await tool.run(
+      { command: 'node -e "console.log(JSON.stringify(process.argv.slice(1)))" "" ok', description: 'empty quoted arg', cwd: tmpDir },
+      { agentMode: 'act' }
+    )
+    expect(argOut).toContain('["","ok"]')
+
+    // Missing executable on both streaming and buffered paths reports [COMMAND NOT FOUND]
+    const missStream = await tool.run(
+      { command: 'definitely_nonexistent_aether_cmd_xyz --version', description: 'missing streaming', cwd: tmpDir },
+      { agentMode: 'yolo', onStream: () => {} }
+    )
+    expect(missStream).toContain('[COMMAND NOT FOUND]')
+
+    const missBuf = await tool.run(
+      { command: 'definitely_nonexistent_aether_cmd_xyz --version', description: 'missing buffered', cwd: tmpDir },
+      { agentMode: 'yolo' }
+    )
+    expect(missBuf).toContain('[COMMAND NOT FOUND]')
+  })
+
+  it('handles POSIX comments, ..notes folder glob, dash-named files, and colon filenames in grep_search', async () => {
+    const tool = getTool('run_command')
+    if (process.platform !== 'win32') {
+      const commentOut = await tool.run(
+        { command: 'echo ready # status_comment', description: 'posix comment', cwd: tmpDir },
+        { agentMode: 'act' }
+      )
+      expect(commentOut).toContain('ready')
+      expect(commentOut).not.toContain('status_comment')
+    }
+
+    const sessionId = 999901
+    sandbox.setWorkspaceRootForSession(sessionId, tmpDir)
+    const grepSearch = getTool('grep_search')
+
+    // ..notes folder must not be mistaken for parent traversal '..'
+    const dotNotesDir = path.join(tmpDir, '..notes')
+    fs.mkdirSync(dotNotesDir, { recursive: true })
+    const dotNotesFile = path.join(dotNotesDir, 'log.txt')
+    fs.writeFileSync(dotNotesFile, 'needle_dotnotes\n', 'utf8')
+    const dotHits = await grepSearch.run(
+      { pattern: 'needle_dotnotes', cwd: dotNotesFile, glob: '..notes/*.txt' },
+      { sessionId, agentMode: 'act' }
+    )
+    expect(dotHits).toContain('log.txt:1:')
+
+    // File named '-' must not be treated as stdin by ripgrep
+    const dashFile = path.join(tmpDir, 'sub', '-')
+    fs.writeFileSync(dashFile, 'needle_dash\n', 'utf8')
+    delete process.env.AETHER_DISABLE_RG
+    const dashHits = await grepSearch.run({ pattern: 'needle_dash', cwd: dashFile }, { sessionId, agentMode: 'act' })
+    expect(dashHits).toContain('-:1:')
+
+    // Filename with colon must keep valid line number
+    const colonFile = path.join(tmpDir, 'sub', 'build:debug.log')
+    fs.writeFileSync(colonFile, 'header\nneedle_colon\n', 'utf8')
+    const colonHits = await grepSearch.run({ pattern: 'needle_colon', cwd: colonFile }, { sessionId, agentMode: 'act' })
+    expect(colonHits).toContain('build:debug.log:2:')
+  })
 })
