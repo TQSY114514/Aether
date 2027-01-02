@@ -227,13 +227,14 @@ function buildFallbackDraft({ session, history, goal, errorAnchors, plan }) {
   return sections.join('\n\n')
 }
 
-function deriveHandoffTitle(parentSession, goal) {
+function deriveHandoffTitle(parentSession, goal, locale = '') {
   const cleanGoal = String(goal || '').trim()
   if (cleanGoal) {
     const oneLine = cleanGoal.replace(/\s+/g, ' ').slice(0, 60)
     return `Handoff: ${oneLine}`
   }
-  const base = (parentSession?.title || 'Session').replace(/^Handoff:\s*/i, '').slice(0, 50)
+  const fallbackLabel = String(locale || '').toLowerCase().startsWith('zh') ? '会话' : 'Session'
+  const base = (parentSession?.title || fallbackLabel).replace(/^Handoff:\s*/i, '').slice(0, 50)
   return `Handoff: ${base}`
 }
 
@@ -288,7 +289,8 @@ async function generateHandoffDraft(opts = {}) {
   const resolved = resolveModelAndProvider(db, session)
   const targetProvider = opts.provider || resolved.provider
   const targetModel = opts.model || resolved.model
-  const title = deriveHandoffTitle(session, goal)
+  const locale = typeof db?.getSetting === 'function' ? (db.getSetting('language') || '') : ''
+  const title = deriveHandoffTitle(session, goal, locale)
 
   // Try LLM distillation when provider & model are available
   if (targetProvider && targetModel) {
@@ -536,9 +538,10 @@ function commitHandoff({ db, parentSessionId, prompt, title = null, modelId = nu
       }
     }
 
+    const locale = typeof db?.getSetting === 'function' ? (db.getSetting('language') || '') : ''
     const newTitle = (typeof title === 'string' && title.trim())
       ? title.trim().slice(0, 255)
-      : deriveHandoffTitle(parent, cleanPrompt.split('\n').find(l => l.trim() && !l.startsWith('#')) || '')
+      : deriveHandoffTitle(parent, cleanPrompt.split('\n').find(l => l.trim() && !l.startsWith('#')) || '', locale)
 
     const parentCfg = parseSessionConfig(parent.config)
     const targetModelId = modelId != null ? Number(modelId) : (parentCfg?.modelId ?? parent.model_id ?? null)

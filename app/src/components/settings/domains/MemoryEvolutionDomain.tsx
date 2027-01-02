@@ -261,7 +261,7 @@ export default function MemoryEvolutionDomain() {
                             type="button"
                             onClick={() => void handleRemoveRule(entry.id)}
                             aria-label={t('settings.drafts.remove_rule')}
-                            className="p-0.5 rounded hover:bg-[var(--bg-secondary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
+                            className="p-0.5 rounded hover:bg-[var(--bg-secondary)] motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
                             style={{ color: 'var(--text-muted)' }}
                           >
                             <Trash2 size={12} />
@@ -288,7 +288,7 @@ export default function MemoryEvolutionDomain() {
                 type="button"
                 onClick={() => void loadDrafts()}
                 aria-label={t('common.refresh')}
-                className="p-1 rounded border hover:bg-[var(--bg-secondary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                className="p-1 rounded border hover:bg-[var(--bg-secondary)] motion-safe:active:scale-95 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
               >
                 <RefreshCw size={12} />
@@ -313,7 +313,7 @@ export default function MemoryEvolutionDomain() {
                         <button
                           type="button"
                           onClick={() => void handleDraftAction(d, 'enable')}
-                          className="px-2 py-0.5 text-[10px] rounded border cursor-pointer transition-colors motion-reduce:transition-none hover:bg-[var(--accent-subtle,var(--bg-secondary))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 disabled:opacity-45 disabled:cursor-not-allowed"
+                          className="px-2 py-0.5 text-[10px] rounded border cursor-pointer transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] motion-safe:active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed"
                           style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
                         >
                           {t('settings.drafts.enable')}
@@ -322,7 +322,7 @@ export default function MemoryEvolutionDomain() {
                         <button
                           type="button"
                           onClick={() => void handleDraftAction(d, 'disable')}
-                          className="px-2 py-0.5 text-[10px] rounded border cursor-pointer transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 disabled:opacity-45 disabled:cursor-not-allowed"
+                          className="px-2 py-0.5 text-[10px] rounded border cursor-pointer transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] motion-safe:active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed"
                           style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
                         >
                           {t('settings.drafts.disable')}
@@ -333,7 +333,7 @@ export default function MemoryEvolutionDomain() {
                           type="button"
                           onClick={() => void handleDraftAction(d, 'rollback')}
                           aria-label={t('settings.drafts.rollback')}
-                          className="p-1 rounded border hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-95 motion-reduce:scale-100 motion-reduce:transition-none disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                          className="p-1 rounded border hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] motion-safe:active:scale-95 motion-reduce:transition-none disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
                           style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
                         >
                           <RotateCcw size={11} />

@@ -226,24 +226,28 @@ export default function AgentsTasksPanel({
     void fetchTasksAndCron(false)
   }, [effectiveSessionId, fetchSubagents, fetchTasksAndCron])
 
+  const ipcSubagentsRef = useRef(ipcSubagents)
+  useEffect(() => { ipcSubagentsRef.current = ipcSubagents }, [ipcSubagents])
+
   useEffect(() => {
     const api = getSubagentApi()
     if (!api) return
-    const knownIds = new Set(ipcSubagents.map((s) => s.subagentId).filter(Boolean))
     const belongsToView = (p: any) => {
       if (filterScope === 'all') return true
       if (effectiveSessionId == null) return false
       const owner = p?.rootSessionId ?? p?.parentSessionId
       if (owner != null && Number(owner) === Number(effectiveSessionId)) return true
-      if (p?.subagentId && knownIds.has(p.subagentId)) return true
-      return p?.childSessionId != null && ipcSubagents.some((s) => s.childSessionId != null && Number(s.childSessionId) === Number(p.childSessionId))
+      const currentList = ipcSubagentsRef.current
+      const incomingId = p?.subagentId ?? p?.id
+      if (incomingId && currentList.some((s) => (s.id ?? s.subagentId) === incomingId)) return true
+      return p?.childSessionId != null && currentList.some((s) => s.childSessionId != null && Number(s.childSessionId) === Number(p.childSessionId))
     }
     const unsubs: Array<() => void> = []
     if (api.onStream) unsubs.push(api.onStream((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentStreamDelta(prev, p)) }))
     if (api.onTool) unsubs.push(api.onTool((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentToolDelta(prev, p)) }))
     if (api.onProgress) unsubs.push(api.onProgress((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentProgressDelta(prev, p)) }))
     return () => { unsubs.forEach((fn) => { try { fn() } catch {} }) }
-  }, [effectiveSessionId, filterScope, ipcSubagents])
+  }, [effectiveSessionId, filterScope])
 
   const allMergedSubagents = useMemo(
     () => mergeSubagentSources({ ipcItems: ipcSubagents, storeByMessage: subagentsByMessage, liveDeltas, activeSessionId: effectiveSessionId, filterScope: 'all' }),

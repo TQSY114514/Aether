@@ -572,13 +572,15 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
 
       const sid = useStore.getState().currentSessionId
       if (sid) {
-        window.electronAPI.message.addNormal({
+        return window.electronAPI.message.addNormal({
           session_id: sid,
           role: 'assistant',
           content: msg,
           model_used: 'system:help',
         }).then(() => {
           useStore.getState().loadMessages(sid)
+        }).catch((err) => {
+          showToast(err instanceof Error ? err.message : String(err), { type: 'error' })
         })
       } else {
         showToast(t('chat.error.no_session', '请先新建或选择一个会话'), { type: 'info' })

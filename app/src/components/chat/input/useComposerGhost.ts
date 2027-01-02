@@ -250,9 +250,13 @@ export function useComposerGhost({
       setShowSlash(false)
       setSlashQuery('')
       applyComposerText('')
-      Promise.resolve(cmd.action()).catch((err) => {
+      try {
+        Promise.resolve(cmd.action()).catch((err) => {
+          console.warn('[slash] action failed:', err)
+        })
+      } catch (err) {
         console.warn('[slash] action failed:', err)
-      })
+      }
       return
     }
     const lines = input.split('\n')
