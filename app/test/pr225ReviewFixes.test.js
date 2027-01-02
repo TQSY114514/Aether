@@ -107,7 +107,13 @@ describe('PR #225 CodeRabbit + Greptile + Amazon Q review fixes', () => {
   })
 
   it('patchEngine does not shrink an explicit range when start is numbered and end is unnumbered', () => {
-    const src = fs.readFileSync(path.join(__dirname, '../electron/tools/patchEngine.js'), 'utf8')
-    expect(src).toContain('const isSingleLineAnchor = sHash === eHash && endHintIdx === startHintIdx')
+    const { computeLineHash, applyHashlinePatch } = require('../electron/tools/patchEngine')
+    const dup = 'const marker = true;'
+    const h = computeLineHash(dup)
+    const content = [dup, 'line two', dup, 'line four'].join('\n')
+    const res = applyHashlinePatch(content, [{ startLine: 1, startHash: h, endHash: h, replace: 'REPLACED' }])
+    expect(res.applied).toBe(1)
+    expect(res.conflicts).toEqual([])
+    expect(res.content).toBe('REPLACED\nline four')
   })
 })

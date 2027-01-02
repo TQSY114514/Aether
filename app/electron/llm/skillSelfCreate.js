@@ -364,6 +364,16 @@ function promoteToLive(db, signature, options = {}) {
     const fp = path.join(liveDir, 'SKILL.md')
     fs.writeFileSync(fp, body, 'utf8')
     try {
+      fs.writeFileSync(
+        path.join(liveDir, '.aether-managed'),
+        JSON.stringify({ managedBy: 'skillDraftLifecycle', skillName, source: 'promoteToLive' }),
+        'utf8'
+      )
+    } catch (markerErr) {
+      try { fs.rmSync(fp, { force: true }) } catch {}
+      throw markerErr
+    }
+    try {
       const skillsMod = require('./skills')
       skillsMod.upsertSkill(skillName, { name: skillName, description, filePath: fp, baseDir: liveDir, body, projectScope: ws, source: 'project_draft' })
       if (typeof db.updateSkillState === 'function') db.updateSkillState(skillName, 'active')

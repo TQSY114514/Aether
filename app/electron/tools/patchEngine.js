@@ -401,7 +401,7 @@ function applyHashlinePatch(content, blocks) {
     const sHash = block.startHash.toLowerCase()
     const eHash = block.endHash ? block.endHash.toLowerCase() : sHash
     const startHintIdx = Number.isInteger(block.startLine) && block.startLine >= 1 ? block.startLine - 1 : -1
-    const endHintIdx = Number.isInteger(block.endLine) && block.endLine >= 1 ? block.endLine - 1 : startHintIdx
+    const endHintIdx = Number.isInteger(block.endLine) && block.endLine >= 1 ? block.endLine - 1 : -1
 
     let startIdx = -1
     if (startHintIdx >= 0 && startHintIdx < lines.length && computeLineHash(lines[startHintIdx]) === sHash) {
@@ -433,14 +433,18 @@ function applyHashlinePatch(content, blocks) {
     }
 
     let endIdx = -1
-    const isSingleLineAnchor = block.endHash == null || (sHash === eHash && block.endLine != null && block.endLine === block.startLine)
+    const isSingleLineAnchor =
+      block.endHash == null ||
+      (sHash === eHash && block.startLine == null && block.endLine == null) ||
+      (sHash === eHash && block.startLine != null && block.endLine === block.startLine)
     if (isSingleLineAnchor) {
       endIdx = startIdx
     } else if (endHintIdx >= startIdx && endHintIdx < lines.length && computeLineHash(lines[endHintIdx]) === eHash) {
       endIdx = endHintIdx
     } else {
       const endMatches = []
-      for (let j = startIdx; j < lines.length; j++) {
+      const searchFrom = (block.endHash != null && sHash === eHash && block.startLine != null && block.endLine == null) ? startIdx + 1 : startIdx
+      for (let j = searchFrom; j < lines.length; j++) {
         if (computeLineHash(lines[j]) === eHash) endMatches.push(j)
       }
       if (endMatches.length === 0) {

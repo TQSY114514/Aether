@@ -1567,6 +1567,16 @@ function _collectAncestorSessionIds(record) {
 function persistSubagentArchive(db, record) {
   if (!record?.subagentId || !ensureArchiveTable(db) || typeof db.prepare !== 'function') return false
   try {
+    // Do not resurrect transcripts if the owning session was already deleted.
+    if (record.rootSessionId != null) {
+      try {
+        const hasSessionTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session' LIMIT 1").get()
+        if (hasSessionTable) {
+          const exists = db.prepare('SELECT 1 FROM session WHERE id = ? LIMIT 1').get(Number(record.rootSessionId))
+          if (!exists) return false
+        }
+      } catch {}
+    }
     const msgs = (record.completedMessages || []).slice(-20).map((msg) => ({
       role: msg?.role || 'assistant',
       content: typeof msg?.content === 'string' ? msg.content.slice(0, 1200) : JSON.stringify(msg?.content || '').slice(0, 1200),

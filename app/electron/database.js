@@ -1316,7 +1316,7 @@ function deleteSession(id) {
         db.prepare("DELETE FROM subagent_tombstones WHERE root_session_id = ? OR subagent_id = ?").run(String(targetId), String(targetId));
       } catch {}
       try {
-        db.prepare("DELETE FROM subagent_archive WHERE root_session_id = ? OR parent_session_id = ? OR subagent_id = ?").run(String(targetId), String(targetId), String(targetId));
+        db.prepare("DELETE FROM subagent_archive WHERE root_session_id = ? OR parent_session_id = ? OR subagent_id = ? OR subagent_id = ?").run(String(targetId), String(targetId), String(targetId), `session_${targetId}`);
       } catch {}
       try {
         const tasks = db.prepare("SELECT id, config FROM scheduled_task").all();

@@ -3394,12 +3394,17 @@ TOOLS.push(
         rootSessionId: ctx?.rootSessionId ?? null,
         record: myRec,
       })
-      const idsArg = Array.isArray(args?.ids) ? args.ids : null
+      const rawIds = Array.isArray(args?.ids) ? args.ids : null
+      const validIds = rawIds ? rawIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0) : null
+      if (rawIds && rawIds.length > 0 && validIds.length === 0) {
+        return 'Inbox is empty.'
+      }
+      const hasIds = Boolean(validIds && validIds.length > 0)
       const res = mailbox.readInbox(db, {
         rootSessionId,
         toAgentId: myAgentId,
-        ids: idsArg,
-        onlyUnread: args?.onlyUnread === undefined ? !(idsArg && idsArg.length > 0) : args.onlyUnread !== false,
+        ids: hasIds ? validIds : null,
+        onlyUnread: args?.onlyUnread === undefined ? !hasIds : args.onlyUnread !== false,
         markRead: args?.markRead !== false,
         limit: args?.limit != null ? Number(args.limit) : 10,
       })

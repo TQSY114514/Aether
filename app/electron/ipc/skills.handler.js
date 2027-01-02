@@ -205,12 +205,36 @@ function registerSkillsHandlers(ipcMain, db) {
           let fp = ''
           let liveDir = ''
           if (paths) {
+            for (const target of [paths.skillFile, paths.markerFile]) {
+              try {
+                if (fs.lstatSync(target).isSymbolicLink()) {
+                  throw new Error('skill_target_is_symlink')
+                }
+              } catch (stErr) {
+                if (stErr && stErr.message === 'skill_target_is_symlink') throw stErr
+                if (stErr && stErr.code !== 'ENOENT') throw stErr
+              }
+            }
             if (fs.existsSync(paths.skillFile) && !fs.existsSync(paths.markerFile)) {
               throw new Error('handwritten_skill_conflict')
             }
             fs.mkdirSync(paths.liveDir, { recursive: true })
+            const realLiveDir = fs.realpathSync(paths.liveDir)
+            const realRoot = fs.realpathSync(res.projectScope)
+            const relLive = path.relative(realRoot, realLiveDir)
+            if (!relLive || relLive.startsWith('..') || path.isAbsolute(relLive)) {
+              throw new Error('path_escapes_workspace')
+            }
+            const hadSkillBefore = fs.existsSync(paths.skillFile)
             fs.writeFileSync(paths.skillFile, injected.body, 'utf8')
-            fs.writeFileSync(paths.markerFile, JSON.stringify({ managedBy: 'skillDraftLifecycle', skillName: res.skillName, version: res.version }), 'utf8')
+            try {
+              fs.writeFileSync(paths.markerFile, JSON.stringify({ managedBy: 'skillDraftLifecycle', skillName: res.skillName, version: res.version }), 'utf8')
+            } catch (markerErr) {
+              if (!hadSkillBefore) {
+                try { fs.rmSync(paths.skillFile, { force: true }) } catch {}
+              }
+              throw markerErr
+            }
             fp = paths.skillFile
             liveDir = paths.liveDir
           }

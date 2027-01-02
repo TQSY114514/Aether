@@ -62,8 +62,9 @@ async function* retryStream(attemptFn, markCooldown) {
       return
     } catch (err) {
       lastErr = err
-      if (hasYielded || !isRetryable(err)) break
+      if (!isRetryable(err)) break
       try { markCooldown() } catch {}
+      if (hasYielded) break
     }
   }
   throw lastErr

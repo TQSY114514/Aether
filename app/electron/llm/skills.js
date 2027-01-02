@@ -290,6 +290,14 @@ function removeSkill(name, opts = {}) {
   const scope = opts && opts.projectScope ? String(opts.projectScope) : null
   if (scope) {
     _skills.delete(_scopedKey(name, scope))
+    const bare = _skills.get(name)
+    if (bare) {
+      const managedPrefix = path.resolve(scope, '.aetherai', 'skills') + path.sep
+      const barePath = bare.filePath ? path.resolve(bare.filePath) : (bare.baseDir ? path.resolve(bare.baseDir) : '')
+      if (bare.projectScope === scope || (barePath && barePath.startsWith(managedPrefix))) {
+        _skills.delete(name)
+      }
+    }
     invalidateSkillStateCache()
     return
   }
