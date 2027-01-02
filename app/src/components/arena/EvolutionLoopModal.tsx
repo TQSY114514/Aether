@@ -205,7 +205,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
             {result.spentUsd != null && (
               <div>
                 {t('evolve.result.spent', Number(result.spentUsd).toFixed(4))}
-                {result.spendCapHit ? t('evolve.result.cap_reached') : ''}
+                {result.spendUnknown ? ` ${t('evolve.spend_unknown')}` : (result.spendCapHit ? t('evolve.result.cap_reached') : '')}
                 {result.aborted ? t('evolve.result.stopped') : ''}
               </div>
             )}

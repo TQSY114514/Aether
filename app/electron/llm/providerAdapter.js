@@ -90,15 +90,28 @@ async function executeWithResilience(methodName, { provider, model, messages, si
     }
   }
 
+  let emittedCallbackOutput = false
+  const wrappedOptions = (methodName !== 'streamChat' && (typeof options.onStreamDelta === 'function' || typeof options.onThinkingDelta === 'function'))
+    ? {
+      ...options,
+      onStreamDelta: typeof options.onStreamDelta === 'function'
+        ? (delta) => { if (delta) emittedCallbackOutput = true; return options.onStreamDelta(delta) }
+        : undefined,
+      onThinkingDelta: typeof options.onThinkingDelta === 'function'
+        ? (delta, meta) => { if (delta) emittedCallbackOutput = true; return options.onThinkingDelta(delta, meta) }
+        : undefined,
+    }
+    : options
+
   const run = async (p, m) => {
     const adapter = adapterFor(p)
     const fn = adapter[`${methodName}WithRetry`] || adapter[methodName]
-    return fn({ provider: p, model: m, messages, signal, options })
+    return fn({ provider: p, model: m, messages, signal, options: wrappedOptions })
   }
 
   try {
     if (methodName === 'streamChat') {
-      return await wrapStreamFallback(run, targetProvider, targetModel, messages, signal, options, triedProviders)
+      return await wrapStreamFallback(run, targetProvider, targetModel, messages, signal, wrappedOptions, triedProviders)
     } else {
       const startedAt = Date.now()
       const res = await run(targetProvider, targetModel)
@@ -107,7 +120,7 @@ async function executeWithResilience(methodName, { provider, model, messages, si
     }
   } catch (err) {
     recordHealthErr(targetProvider, err)
-    if (db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
+    if (!emittedCallbackOutput && db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
       const status = err.status || err.statusCode
       if (status === 429 || status >= 500) {
         const alternates = getAlternateProviders(db, model.model_name).filter(p => !triedProviders.has(p.id))
@@ -134,21 +147,26 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
   const db = options.db
   let iterator
   const startedAt = Date.now()
+  let hasYielded = false
   try {
     const iter = await run(p, m)
     // Support both async generator and normal generator
     iterator = iter[Symbol.asyncIterator] ? iter[Symbol.asyncIterator]() : iter[Symbol.iterator]()
     const first = await iterator.next()
-    if (!first.done) yield first.value
+    if (!first.done) {
+      hasYielded = true
+      yield first.value
+    }
     while (true) {
       const step = await iterator.next()
       if (step.done) break
+      hasYielded = true
       yield step.value
     }
     recordHealthOk(p, startedAt)
   } catch (err) {
     recordHealthErr(p, err)
-    if (db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
+    if (!hasYielded && db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
       const status = err.status || err.statusCode
       if (status === 429 || status >= 500) {
         const alternates = getAlternateProviders(db, m.model_name).filter(alt => !triedProviders.has(alt.id))
@@ -169,14 +187,6 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
       }
     }
     throw err
-  }
-  
-  if (iterator) {
-    while (true) {
-      const next = await iterator.next()
-      if (next.done) break
-      yield next.value
-    }
   }
 }
 

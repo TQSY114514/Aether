@@ -139,12 +139,51 @@ function ensureArenaEvidenceTable(db) {
     provider_name TEXT,
     task_type TEXT NOT NULL DEFAULT 'general',
     outcome TEXT NOT NULL,
-    passed INTEGER NOT NULL DEFAULT 0,
+    passed INTEGER,
     adopted INTEGER NOT NULL DEFAULT 0,
     rejected_reason TEXT,
     files_json TEXT NOT NULL DEFAULT '[]',
     created_at TEXT NOT NULL
   )`)
+  // Upgrade existing installations where `passed` was created as INTEGER NOT NULL DEFAULT 0.
+  try {
+    if (typeof db.prepare === 'function') {
+      const cols = db.prepare(`PRAGMA table_info(${ARENA_EVIDENCE_TABLE})`).all()
+      const passedCol = Array.isArray(cols) ? cols.find((c) => c.name === 'passed') : null
+      if (passedCol && Number(passedCol.notnull) === 1) {
+        const migrate = () => {
+          db.exec(`
+            CREATE TABLE ${ARENA_EVIDENCE_TABLE}_new (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              session_id INTEGER,
+              model_id TEXT,
+              model_name TEXT,
+              provider_name TEXT,
+              task_type TEXT NOT NULL DEFAULT 'general',
+              outcome TEXT NOT NULL,
+              passed INTEGER,
+              adopted INTEGER NOT NULL DEFAULT 0,
+              rejected_reason TEXT,
+              files_json TEXT NOT NULL DEFAULT '[]',
+              created_at TEXT NOT NULL
+            );
+            INSERT INTO ${ARENA_EVIDENCE_TABLE}_new
+              (id, session_id, model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason, files_json, created_at)
+            SELECT id, session_id, model_id, model_name, provider_name, task_type, outcome,
+              CASE WHEN outcome = 'adopted' THEN NULL ELSE passed END,
+              adopted, rejected_reason, files_json, created_at
+            FROM ${ARENA_EVIDENCE_TABLE};
+            DROP TABLE ${ARENA_EVIDENCE_TABLE};
+            ALTER TABLE ${ARENA_EVIDENCE_TABLE}_new RENAME TO ${ARENA_EVIDENCE_TABLE};
+          `)
+        }
+        if (typeof db.transaction === 'function') db.transaction(migrate)()
+        else migrate()
+      }
+    }
+  } catch (e) {
+    log.warn('ensureArenaEvidenceTable migration failed:', e?.message || e)
+  }
   return true
 }
 
@@ -162,7 +201,7 @@ function recordArenaPatchEvidence(db, entry) {
       entry.providerName ? String(entry.providerName) : null,
       String(entry.taskType || 'general'),
       String(entry.outcome || 'unknown'),
-      entry.passed ? 1 : 0,
+      entry.passed == null ? null : (entry.passed ? 1 : 0),
       entry.adopted ? 1 : 0,
       entry.rejectedReason ? String(entry.rejectedReason).slice(0, 500) : null,
       JSON.stringify(Array.isArray(entry.filesModified) ? entry.filesModified : []),
@@ -729,23 +768,26 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
         }
       }
 
-      const { extractAndApplyPatches } = require('../llm/objectiveArena')
+      const { extractAndApplyPatches, cleanDiffHeaderPath, extractTargetFilePath } = require('../llm/objectiveArena')
       if (dryRun) {
         // Preview patches in an isolated temporary directory copy without mutating wsRoot
         const os = require('os')
         const tempRoot = fsMod.mkdtempSync(path.join(os.tmpdir(), 'aether-arena-preview-'))
         try {
-          // Discover referenced candidate paths from unified diffs / SEARCH blocks
+          // Discover referenced candidate paths from unified diffs / SEARCH blocks using shared parsers
           const candidateSet = new Set()
           const lines = content.replace(/\r\n/g, '\n').split('\n')
           let lastTargetPath = null
           for (let i = 0; i < lines.length; i++) {
             const rawLine = lines[i]
-            const mUnified = rawLine.match(/^\+\+\+\s+(?:b\/)?(.+?)\s*$/)
-            if (mUnified && mUnified[1] && mUnified[1] !== '/dev/null') candidateSet.add(mUnified[1].trim())
-            const cleaned = rawLine.replace(/^[#*\-\s`]+/, '').replace(/[`:\s]+$/, '').trim()
-            if (cleaned && !rawLine.trim().startsWith('```') && !rawLine.trim().startsWith('<<<<<<<') && !cleaned.includes(' ') && cleaned.length < 240 && (cleaned.includes('/') || cleaned.includes('\\') || /\.[a-z0-9]{1,10}$/i.test(cleaned))) {
-              lastTargetPath = cleaned.replace(/^(?:file|path):\s*/i, '')
+            const mUnified = rawLine.match(/^(?:---|\+\+\+)\s+(.+)$/)
+            if (mUnified && mUnified[1]) {
+              const cleanedHeader = cleanDiffHeaderPath(mUnified[1])
+              if (cleanedHeader && cleanedHeader !== '/dev/null') candidateSet.add(cleanedHeader.replace(/\\/g, '/'))
+            }
+            const parsedTarget = extractTargetFilePath(rawLine)
+            if (parsedTarget) {
+              lastTargetPath = parsedTarget.replace(/\\/g, '/')
             }
             if (rawLine.trim() === '<<<<<<< SEARCH' && lastTargetPath) {
               candidateSet.add(lastTargetPath)
@@ -754,13 +796,14 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
           const beforeHashes = {}
           const beforeContents = {}
           for (const rel of candidateSet) {
+            const normKey = rel.replace(/\\/g, '/')
             const srcAbs = path.resolve(wsRoot, rel)
             const relCheck = path.relative(wsRoot, srcAbs)
             if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
             if (!fsMod.existsSync(srcAbs) || !fsMod.statSync(srcAbs).isFile()) continue
             const raw = fsMod.readFileSync(srcAbs)
-            beforeHashes[rel] = crypto.createHash('sha256').update(raw).digest('hex')
-            beforeContents[rel] = raw.toString('utf-8')
+            beforeHashes[normKey] = crypto.createHash('sha256').update(raw).digest('hex')
+            beforeContents[normKey] = raw.toString('utf-8')
             const dstAbs = path.join(tempRoot, relCheck)
             fsMod.mkdirSync(path.dirname(dstAbs), { recursive: true })
             fsMod.writeFileSync(dstAbs, raw)
@@ -798,7 +841,8 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
       recordArenaPatchEvidence(db, {
         ...evidenceMeta,
         outcome: appliedOk ? 'adopted' : 'conflict',
-        passed: appliedOk,
+        // Only record passed=true/false when an actual host verifier ran; clean patch apply is adoption only.
+        passed: appliedOk ? null : false,
         adopted: appliedOk,
         rejectedReason: appliedOk ? null : (Array.isArray(result.conflicts) && result.conflicts[0] ? String(result.conflicts[0]) : 'conflict'),
         filesModified: result.filesModified || [],
@@ -959,7 +1003,7 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
         modelName: r.model_name || r.model_id,
         providerName: r.provider_name || null,
         taskType: r.task_type || 'general',
-        passed: Boolean(r.passed),
+        passed: r.passed == null ? null : Boolean(r.passed),
         adopted: Boolean(r.adopted),
         rejectedReason: r.rejected_reason || null,
       }))

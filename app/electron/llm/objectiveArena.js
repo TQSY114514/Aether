@@ -481,6 +481,7 @@ async function runObjectiveEvaluation({
   signal,
   onProgress,
   completeChatMessageFn,
+  maxOutputTokens,
 }) {
   const baseCwd = path.resolve(cwd || process.cwd())
   const selectedModels = Array.isArray(models) ? models : []
@@ -608,18 +609,29 @@ async function runObjectiveEvaluation({
         try {
           const callFn = completeChatMessageFn || completeChatMessage
           const prov = (db && typeof db.getProvider === 'function' ? db.getProvider(m.provider_id) : null) || {}
+          const apiFormat = String(m.api_format || prov.api_format || 'openai').toLowerCase()
+          const modelNameStr = String(m.model_name || '')
+          const maxOutVal = Number(maxOutputTokens)
+          const callOptions = Number.isFinite(maxOutVal) && maxOutVal > 0
+            ? (apiFormat === 'responses'
+              ? { max_output_tokens: Math.floor(maxOutVal) }
+              : (/^(?:o[134]|gpt-5)/i.test(modelNameStr)
+                ? { max_completion_tokens: Math.floor(maxOutVal) }
+                : { max_tokens: Math.floor(maxOutVal) }))
+            : undefined
           const res = await callFn({
             provider: {
               id: m.provider_id,
               api_url: m.api_url || prov.api_url,
               api_key: m.api_key || prov.api_key,
-              api_format: m.api_format || prov.api_format || 'openai',
+              api_format: apiFormat,
             },
             model: m,
             messages: [
               { role: 'system', content: systemPrompt },
               { role: 'user', content: enrichedUserPrompt },
             ],
+            ...(callOptions ? { options: callOptions } : {}),
             signal,
           })
           answer = res.content || ''
@@ -636,14 +648,21 @@ async function runObjectiveEvaluation({
             stderr: `Generation failed: ${e.message}`,
             durationMs: Date.now() - start,
             latencyMs: Date.now() - start,
-            cost: 0,
+            cost: null,
+            usageKnown: false,
+            costKnown: false,
             tokens: 0,
             patchApplied: false,
             filesModified: [],
           }
         }
 
-        const cost = usage ? computeCost(m, usage) : 0
+        const hasInRate = m.input_price_per_1k != null && Number.isFinite(Number(m.input_price_per_1k))
+        const hasOutRate = m.output_price_per_1k != null && Number.isFinite(Number(m.output_price_per_1k))
+        const hasPricing = hasInRate && hasOutRate
+        const usageKnown = Boolean(usage)
+        const costKnown = usageKnown && hasPricing
+        const cost = costKnown ? computeCost(m, usage) : null
         const tokens = usage?.total_tokens || 0
         const genLatency = Date.now() - start
 
@@ -663,6 +682,31 @@ async function runObjectiveEvaluation({
           timeoutMs,
           baseCwd,
         )
+
+        // Capture exact verified sandbox file contents + mode bits for callers (e.g. runEvolutionLoop archiving)
+        // before modelTempDir is cleaned up, instead of re-applying raw LLM text later.
+        let archivedSnapshots = null
+        if (patchRes.ok && patchRes.appliedCount > 0 && Array.isArray(patchRes.filesModified) && patchRes.filesModified.length > 0) {
+          archivedSnapshots = {}
+          const realTempRoot = fs.realpathSync(modelTempDir)
+          for (const rel of patchRes.filesModified) {
+            try {
+              const abs = path.resolve(realTempRoot, rel)
+              const relCheck = path.relative(realTempRoot, abs)
+              if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+              if (fs.existsSync(abs)) {
+                const lstat = fs.lstatSync(abs)
+                if (lstat.isSymbolicLink() || !lstat.isFile()) continue
+                const realAbs = fs.realpathSync(abs)
+                const relReal = path.relative(realTempRoot, realAbs)
+                if (!relReal || relReal.startsWith('..') || path.isAbsolute(relReal)) continue
+                archivedSnapshots[rel.replace(/\\/g, '/')] = { buf: fs.readFileSync(realAbs), mode: lstat.mode & 0o777 }
+              } else {
+                archivedSnapshots[rel.replace(/\\/g, '/')] = null
+              }
+            } catch {}
+          }
+        }
 
         const baselineValid = !baselineAlreadyPassed || allowPassingBaseline
         return {
@@ -684,10 +728,13 @@ async function runObjectiveEvaluation({
           durationMs: verifyRes.durationMs,
           latencyMs: genLatency + verifyRes.durationMs,
           cost,
+          usageKnown,
+          costKnown,
           tokens,
           rawResponse: answer,
           patchApplied: patchRes.ok,
           filesModified: patchRes.filesModified,
+          archivedSnapshots,
         }
       })
     )
@@ -714,7 +761,7 @@ async function runObjectiveEvaluation({
       if (a.passed !== b.passed) return a.passed ? -1 : 1
       if (a.passed && b.passed) {
         if (a.latencyMs !== b.latencyMs) return a.latencyMs - b.latencyMs
-        return a.cost - b.cost
+        return (a.cost ?? Infinity) - (b.cost ?? Infinity)
       }
       return a.latencyMs - b.latencyMs
     })
@@ -845,14 +892,38 @@ async function runEvolutionLoop({
   const capUsd = Number(launch.spendCapUsd) || 1.0
   let spentUsd = 0
   let spendCapHit = false
+  let skippedOverBudget = false
+  let spendUnknown = false
   const rawModels = []
+  const defaultMaxOutputTokens = 4096
 
-  // Run candidates respecting spendCapUsd hard stop at 100%
+  // Run candidates respecting spendCapUsd hard stop (with pre-flight estimate + output token cap + conservative missing-usage handling)
   for (const m of models) {
     if (signal && signal.aborted) break
     if (spentUsd >= capUsd) {
       spendCapHit = true
       break
+    }
+    const inPrice = Number(m?.input_price_per_1k) || 0
+    const outPrice = Number(m?.output_price_per_1k) || 0
+    let candidateMaxOutputTokens = defaultMaxOutputTokens
+    if (inPrice > 0 || outPrice > 0) {
+      // Conservative upper bound covering goal + max 24KB workspace source context snapshot.
+      const estInputTokens = Math.ceil(String(goal || '').length / 3) + 8500
+      const estInputCost = (estInputTokens / 1000) * inPrice
+      const remainingAfterInput = capUsd - spentUsd - estInputCost
+      if (remainingAfterInput < 0) {
+        skippedOverBudget = true
+        continue
+      }
+      if (outPrice > 0) {
+        const affordableOut = Math.floor((remainingAfterInput / outPrice) * 1000)
+        if (affordableOut < 256) {
+          skippedOverBudget = true
+          continue
+        }
+        candidateMaxOutputTokens = Math.min(defaultMaxOutputTokens, affordableOut)
+      }
     }
     const singleEval = await runObjectiveEvaluation({
       prompt: String(goal).trim(),
@@ -862,16 +933,30 @@ async function runEvolutionLoop({
       updateScores: false,
       signal,
       db,
+      maxOutputTokens: candidateMaxOutputTokens,
     })
     const entries = Array.isArray(singleEval?.models) ? singleEval.models : []
+    let sawUnknownInRound = false
     for (const entry of entries) {
       rawModels.push(entry)
-      spentUsd += Math.max(0, Number(entry?.cost) || 0)
+      if (entry?.cost == null || !Number.isFinite(Number(entry.cost))) {
+        spendUnknown = true
+        sawUnknownInRound = true
+      } else {
+        spentUsd += Math.max(0, Number(entry.cost))
+      }
     }
     if (spentUsd >= capUsd) {
       spendCapHit = true
       break
     }
+    if (sawUnknownInRound) {
+      // Stop launching additional candidates once spending can no longer be tracked accurately.
+      break
+    }
+  }
+  if (skippedOverBudget && rawModels.length === 0) {
+    spendCapHit = true
   }
 
   const candidates = rawModels.map((m, idx) => {
@@ -899,42 +984,76 @@ async function runEvolutionLoop({
       addedLines,
       deletedLines,
       changedFiles,
-      costUsd: Math.max(0, Number(m?.cost) || 0),
+      costUsd: m?.cost != null && Number.isFinite(Number(m.cost)) ? Math.max(0, Number(m.cost)) : null,
+      costKnown: m?.costKnown === true,
       latencyMs: Math.max(0, Number(m?.latencyMs) || 0),
       rawResponse: patchText,
       filesModified: filesMod,
+      archivedSnapshots: m?.archivedSnapshots || null,
     }
   })
 
-  // Archive each candidate's actual applied patch inside a throwaway temp dir (never host workspaceDir)
+  // Archive verified candidate sandbox contents into the persistent bare repo keyed by (sessionId, workspaceDir)
+  // via isolated temp GIT_INDEX_FILE so sibling candidates and workspace checkpoints never leak into each other.
   const archivedRefs = []
   if (sessionId != null && shadowGit.isAvailable()) {
     const os = require('os')
     for (const c of candidates) {
-      if (c.filesModified.length === 0 || !c.rawResponse) continue
+      if (c.filesModified.length === 0) continue
       const tmpCand = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-archive-'))
       try {
-        for (const rel of c.filesModified) {
-          const srcAbs = path.resolve(workspaceDir, rel)
-          const relCheck = path.relative(workspaceDir, srcAbs)
-          if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
-          if (fs.existsSync(srcAbs) && fs.statSync(srcAbs).isFile()) {
-            const dstAbs = path.join(tmpCand, relCheck)
-            fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
-            fs.copyFileSync(srcAbs, dstAbs)
+        const realTmpCand = fs.realpathSync(tmpCand)
+        let relPaths = []
+        if (c.archivedSnapshots && Object.keys(c.archivedSnapshots).length > 0) {
+          for (const [rel, snap] of Object.entries(c.archivedSnapshots)) {
+            if (snap == null) continue
+            const dstAbs = path.resolve(realTmpCand, rel)
+            const relCheck = path.relative(realTmpCand, dstAbs)
+            if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+            const parentDir = path.dirname(dstAbs)
+            fs.mkdirSync(parentDir, { recursive: true })
+            const realParent = fs.realpathSync(parentDir)
+            const relParent = path.relative(realTmpCand, realParent)
+            if (relParent.startsWith('..') || path.isAbsolute(relParent)) continue
+            const buf = Buffer.isBuffer(snap) ? snap : snap.buf
+            fs.writeFileSync(dstAbs, buf)
+            if (!Buffer.isBuffer(snap) && typeof snap.mode === 'number') {
+              try { fs.chmodSync(dstAbs, snap.mode) } catch {}
+            }
+            relPaths.push(relCheck.replace(/\\/g, '/'))
           }
+        } else if (c.rawResponse) {
+          for (const rel of c.filesModified) {
+            const srcAbs = path.resolve(workspaceDir, rel)
+            const relCheck = path.relative(workspaceDir, srcAbs)
+            if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+            if (fs.existsSync(srcAbs) && fs.statSync(srcAbs).isFile()) {
+              const dstAbs = path.join(realTmpCand, relCheck)
+              fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
+              fs.copyFileSync(srcAbs, dstAbs)
+            }
+          }
+          const applied = extractAndApplyPatches(realTmpCand, c.rawResponse)
+          if (!applied || !applied.ok || !applied.appliedCount) continue
+          relPaths = (applied.filesModified || []).map((f) => String(f).replace(/\\/g, '/'))
         }
-        const applied = extractAndApplyPatches(tmpCand, c.rawResponse)
-        const paths = (applied.filesModified || c.filesModified).map((f) => path.resolve(tmpCand, f))
-        const cp = shadowGit.commitCheckpoint(sessionId, tmpCand, {
-          affectedPaths: paths,
-          message: `${runId}_${c.candidateId}`,
-        })
-        if (cp && cp.ok && cp.commitHash) {
-          const arch = shadowGit.archiveCandidateRef(sessionId, tmpCand, runId, c.candidateId, cp.commitHash)
-          if (arch && arch.ok) archivedRefs.push(arch)
-        }
-      } catch {} finally {
+        if (relPaths.length === 0) continue
+        const arch = typeof shadowGit.archiveCandidateSnapshot === 'function'
+          ? shadowGit.archiveCandidateSnapshot(sessionId, workspaceDir, runId, c.candidateId, realTmpCand, relPaths)
+          : (() => {
+            const cp = shadowGit.commitCheckpoint(sessionId, realTmpCand, {
+              affectedPaths: relPaths.map((f) => path.resolve(realTmpCand, f)),
+              message: `${runId}_${c.candidateId}`,
+              repoWorkspaceRoot: workspaceDir,
+            })
+            return (cp && cp.ok && cp.commitHash)
+              ? shadowGit.archiveCandidateRef(sessionId, workspaceDir, runId, c.candidateId, cp.commitHash)
+              : { ok: false }
+          })()
+        if (arch && arch.ok) archivedRefs.push(arch)
+      } catch (err) {
+        log.warn?.('runEvolutionLoop archive candidate failed:', err?.message || err)
+      } finally {
         try { fs.rmSync(tmpCand, { recursive: true, force: true }) } catch {}
       }
     }
@@ -950,6 +1069,7 @@ async function runEvolutionLoop({
     spendCapUsd: capUsd,
     spentUsd: Number(spentUsd.toFixed(6)),
     spendCapHit,
+    spendUnknown,
     aborted: Boolean(signal && signal.aborted),
     allowedModels: launch.allowedModels,
     winner: selection.winner,

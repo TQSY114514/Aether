@@ -218,6 +218,24 @@ function createEmptyDatabase(dbPath) {
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
   )`);
 
+  target.exec(`CREATE TABLE IF NOT EXISTS subagent_tombstones (
+    subagent_id TEXT PRIMARY KEY,
+    root_session_id TEXT,
+    killed_at TEXT NOT NULL
+  )`);
+
+  target.exec(`CREATE TABLE IF NOT EXISTS subagent_archive (
+    subagent_id TEXT PRIMARY KEY,
+    root_session_id TEXT,
+    parent_session_id TEXT,
+    parent_subagent_id TEXT,
+    ancestor_chain_json TEXT,
+    status TEXT,
+    final_output TEXT,
+    messages_json TEXT,
+    updated_at TEXT NOT NULL
+  )`);
+
   try {
     target.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
       content,

@@ -300,16 +300,16 @@ describe('Phase 02 live wiring: arena:apply-patch + arena:evidence:summary', () 
     })
     expect(conflictRes.ok).toBe(false)
 
-    // 1 adopted -> insufficient_evidence
+    // 1 unverified adopted apply -> no_valid_candidate (no host verifier run yet)
     expect((await handlers.get('arena:apply-patch')({}, {
       content: patch1, cwd: ws, modelId: 'm-good', modelName: 'GoodModel', taskType: 'ts_repair',
     })).ok).toBe(true)
 
     const s1 = handlers.get('arena:evidence:summary')({}, { taskType: 'ts_repair', minSamples: 3 })
     expect(s1.ok).toBe(true)
-    expect(s1.outcome).toBe('insufficient_evidence')
+    expect(s1.outcome).toBe('no_valid_candidate')
 
-    // 3 adopted -> winner
+    // 3 unverified adopted applies -> no_valid_candidate (patch apply alone is NOT verification)
     expect((await handlers.get('arena:apply-patch')({}, {
       content: patch2, cwd: ws, modelId: 'm-good', modelName: 'GoodModel', taskType: 'ts_repair',
     })).ok).toBe(true)
@@ -319,8 +319,9 @@ describe('Phase 02 live wiring: arena:apply-patch + arena:evidence:summary', () 
 
     const s2 = handlers.get('arena:evidence:summary')({}, { taskType: 'ts_repair', minSamples: 3 })
     expect(s2.ok).toBe(true)
-    expect(s2.outcome).toBe('winner')
-    expect(s2.winner.modelId).toBe('m-good')
+    expect(s2.outcome).toBe('no_valid_candidate')
+    expect(s2.models.find((m) => m.modelId === 'm-good')?.passedCount).toBe(0)
+    expect(s2.models.find((m) => m.modelId === 'm-good')?.adoptedCount).toBe(3)
     expect(s2.models.length).toBe(3)
   })
 })

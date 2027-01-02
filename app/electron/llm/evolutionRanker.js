@@ -53,19 +53,24 @@ function computeSimplicityPenalty(candidate = {}) {
 function rankEvolutionCandidates(candidates = []) {
   const list = Array.isArray(candidates) ? candidates.filter((c) => c && typeof c === 'object') : []
   return list
-    .map((c) => ({
-      ...c,
-      verifyPassed: c.verifyPassed === true,
-      blindReviewBlocked: c.blindReviewBlocked === true,
-      simplicityPenalty: computeSimplicityPenalty(c),
-      costUsd: Math.max(0, _sanitizeNumber(c.costUsd, 0)),
-      latencyMs: Math.max(0, _sanitizeNumber(c.latencyMs, 0)),
-    }))
+    .map((c) => {
+      const hasKnownCost = c.costKnown !== false && c.costUsd != null && Number.isFinite(Number(c.costUsd))
+      return {
+        ...c,
+        verifyPassed: c.verifyPassed === true,
+        blindReviewBlocked: c.blindReviewBlocked === true,
+        simplicityPenalty: computeSimplicityPenalty(c),
+        costUsd: hasKnownCost ? Math.max(0, Number(c.costUsd)) : null,
+        latencyMs: Math.max(0, _sanitizeNumber(c.latencyMs, 0)),
+      }
+    })
     .sort((a, b) => {
       if (a.verifyPassed !== b.verifyPassed) return a.verifyPassed ? -1 : 1
       if (a.blindReviewBlocked !== b.blindReviewBlocked) return a.blindReviewBlocked ? 1 : -1
       if (a.simplicityPenalty !== b.simplicityPenalty) return a.simplicityPenalty - b.simplicityPenalty
-      if (a.costUsd !== b.costUsd) return a.costUsd - b.costUsd
+      const ac = a.costUsd == null ? Infinity : a.costUsd
+      const bc = b.costUsd == null ? Infinity : b.costUsd
+      if (ac !== bc) return ac - bc
       return a.latencyMs - b.latencyMs
     })
 }

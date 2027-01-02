@@ -3,7 +3,7 @@ import type { Message } from "@/types"
 import type { AppState } from "./types"
 import { ensureArenaListener } from "./listeners"
 
-let _arenaRunSeq = 0
+const _arenaRunSeqBySession = new Map<number, number>()
 let _arenaVoteInFlight = false
 
 export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>> = (set, get) => ({
@@ -12,8 +12,10 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
   arenaPending: 0,
   arenaModelIds: [],
   arenaError: null,
+  arenaCancelled: false,
   arenaVoted: false,
   arenaVoteWinnerId: null as number | null,
+  arenaVoteWinnerVariant: null as string | null,
   // Arena 2.0 (review P0-3): same-model multi-temperature comparison.
   // null = single run per model; [0.2, 0.8] = two variants per model.
   arenaTemperatures: null as number[] | null,
@@ -26,8 +28,14 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
     if (!currentSessionId || arenaModelIds.length < 2) {
       set({ arenaError: "请先选择至少 2 个模型" }); return
     }
-    const runSeq = ++_arenaRunSeq
     const sessionId = currentSessionId
+    const runSeq = (_arenaRunSeqBySession.get(sessionId) ?? 0) + 1
+    _arenaRunSeqBySession.delete(sessionId)
+    _arenaRunSeqBySession.set(sessionId, runSeq)
+    if (_arenaRunSeqBySession.size > 100) {
+      const oldestKey = _arenaRunSeqBySession.keys().next().value
+      if (oldestKey != null) _arenaRunSeqBySession.delete(oldestKey)
+    }
     const cfg = sessionConfigs[sessionId]
     const personaId = cfg?.personaId ?? defaultPersonaId
     const tempUserMsg: Message = {
@@ -37,16 +45,27 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
       created_at: new Date().toISOString(), attachment: null,
     }
     const tempCount = (arenaTemperatures && arenaTemperatures.length > 0) ? arenaTemperatures.length : 1
-    set({ sending: true, arenaResults: [], arenaError: null, arenaVoted: false, arenaVoteWinnerId: null, arenaResultsSessionId: sessionId, arenaPending: arenaModelIds.length * tempCount, messages: [...get().messages, tempUserMsg] })
+    set({
+      sending: true,
+      arenaResults: [],
+      arenaError: null,
+      arenaCancelled: false,
+      arenaVoted: false,
+      arenaVoteWinnerId: null,
+      arenaVoteWinnerVariant: null,
+      arenaResultsSessionId: sessionId,
+      arenaPending: arenaModelIds.length * tempCount,
+      messages: [...get().messages, tempUserMsg],
+    })
     set((s) => ({ streamingBySession: { ...s.streamingBySession, [sessionId]: { content: "", messageId: null } } }))
     get().loadSessions()
     ensureArenaListener()
     try {
       const { results, cancelled } = await window.electronAPI.arena.send({ sessionId, content, modelIds: arenaModelIds, personaId, temperatures: get().arenaTemperatures || undefined })
-      if (_arenaRunSeq !== runSeq) return
+      if (_arenaRunSeqBySession.get(sessionId) !== runSeq) return
       const clearStream = (s: AppState) => { const n = { ...s.streamingBySession }; delete n[sessionId]; return { streamingBySession: n, sending: Object.keys(n).length > 0, arenaPending: 0 } }
       if (cancelled) {
-        set(clearStream)
+        set((s) => ({ ...clearStream(s), ...(s.arenaResultsSessionId === sessionId ? { arenaCancelled: true } : {}) }))
         return
       }
       if (get().currentSessionId !== sessionId) {
@@ -57,11 +76,11 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
         set((s) => ({ ...clearStream(s), arenaError: "没有返回结果，请检查模型/网络" }))
         return
       }
-      set((s) => ({ ...clearStream(s), arenaResults: results, arenaError: null }))
+      set((s) => ({ ...clearStream(s), arenaResults: results, arenaError: null, arenaCancelled: false }))
       get().loadMessages(sessionId)
       get().loadSessions()
     } catch (err: unknown) {
-      if (_arenaRunSeq !== runSeq) return
+      if (_arenaRunSeqBySession.get(sessionId) !== runSeq) return
       set((s) => {
         const n = { ...s.streamingBySession }
         delete n[sessionId]
@@ -71,8 +90,8 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
   },
 
   arenaVote: async (winner, losers) => {
-    const { messages, arenaResults, arenaVoteWinnerId, arenaResultsSessionId, currentSessionId } = get()
-    if (arenaVoteWinnerId || _arenaVoteInFlight) return
+    const { messages, arenaResults, arenaVoted, arenaVoteWinnerId, arenaCancelled, arenaResultsSessionId, currentSessionId } = get()
+    if (arenaVoted || arenaVoteWinnerId != null || arenaCancelled || _arenaVoteInFlight) return
     _arenaVoteInFlight = true
     const voteSessionId = arenaResultsSessionId ?? currentSessionId
     const latestUserMsg = [...messages].reverse().find((m) => m.role === "user")
@@ -87,10 +106,10 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
         loserModelNames: dedupLosers.map(l => l.model_name),
       })
       if (result?.success) {
+        const winnerVariant = winner.variant ?? null
         if (voteSessionId) {
           await window.electronAPI.message.deleteArena(voteSessionId)
-          const winnerVariant = (winner as any).variant
-          const winnerResult = arenaResults.find((r) => r.model_id === winner.model_id && (winnerVariant == null || r.variant === winnerVariant))
+          const winnerResult = arenaResults.find((r) => r.model_id === winner.model_id && (winnerVariant == null || (r.variant ?? null) === winnerVariant))
             || arenaResults.find((r) => r.model_id === winner.model_id)
           if (winnerResult) {
             await window.electronAPI.message.addNormal({
@@ -110,6 +129,7 @@ export const createArenaSlice: StateCreator<AppState, [], [], Partial<AppState>>
         set({
           arenaVoted: true,
           arenaVoteWinnerId: winner.model_id,
+          arenaVoteWinnerVariant: winnerVariant,
         })
       } else {
         set({ arenaError: "投票失败，请重试" })
