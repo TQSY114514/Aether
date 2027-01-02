@@ -87,7 +87,7 @@ node cli.js tui
 node cli.js tui --session 42
 ```
 
-> **Note**: The interactive Ink 7 terminal TUI (`app/tui/`) currently runs from a source checkout after installing dependencies in both `app/` (for `better-sqlite3` and the shared runtime) and `app/tui/`; the published `aetherai` npm tarball ships the headless CLI and Electron-free SDK (`aetherai/sdk`).
+> **Note**: The interactive Ink 7 terminal TUI (`app/tui/`) currently runs from a source checkout after installing dependencies in both `app/` (for `better-sqlite3` and the shared runtime) and `app/tui/`. See [docs/tui-keys.md](./docs/tui-keys.md) for TUI shortcuts (`Shift+Tab`, `Ctrl+O`, `/diff`, `/undo`, `/compact`, `/compress-fast`). The published `aetherai` npm tarball ships the headless CLI and Electron-free SDK (`aetherai/sdk`).
 
 ### 3. Configure Providers
 
@@ -108,7 +108,7 @@ cd Aether
 # Windows: installs deps, builds frontend, launches Electron
 .\start.bat          # PowerShell (auto-rebuilds when git HEAD changes; pass --build to force)
 
-# macOS / Linux: install TUI deps once, then launch Terminal TUI (add --desktop for Electron GUI)
+# macOS / Linux: install TUI deps once (start.sh handles app/), then launch TUI (add --desktop for GUI)
 (cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
@@ -217,6 +217,16 @@ Additional runtime capabilities:
 </details>
 
 <details>
+<summary><strong>6. Polyglot Native Core, Multi-Agent Mailbox & Provider Hardening</strong></summary>
+
+- **Zero-Dependency Rust & Go Core**: Optional `native/aether-core` (Rust, zero crates) speeds up `grep` (`6.8×`), 160 KB `estimateTokens` (`2.7×`), `scanSecrets` (`1.7×`), and `walk` (`1.6×`) on `app/src`, with a `<4096`-char JS fast-path; `services/aether-gateway` is a zero-dependency Go stdlib sidecar.
+- **Subagent Mailbox, Teams & Tombstones**: Non-interrupting unread inbox notices (`send_agent_message` / `read_inbox` behind `agent.subagentMailbox`), explicit collaborating teams, write-lease conflict guards (`fileOwnership.js`), and persistent `subagent_tombstones` across restarts.
+- **Provider-Aware Reasoning & Self-Healing**: Handles Moonshot/Kimi, Z.ai/GLM, Volcengine/Doubao, DeepSeek v3.1–v4, Claude 4+ `output_config.effort`, explicit `off`/`disabled`, HTTP 400/422 refused-parameter strip-and-retry-once (`refusedParams.js`), and transient EOF/socket retries without retrying `AbortError`.
+- **Localization & Visual QA**: 15 generated locales (`en`, `zh-CN`, `zh-TW` at 100%; community coverage tracked by `app/scripts/check-i18n.js`), RTL code blocks forced LTR, and an 8-scenario headless Chrome multi-theme audit (`npm run audit:ui`).
+
+</details>
+
+<details>
 <summary><strong>Optional Sidebar Companion (Aether-chan)</strong></summary>
 
 <p align="center">
@@ -233,9 +243,9 @@ Additional runtime capabilities:
 
 ## Acknowledgements
 
-Aether draws core runtime and UX inspiration from [Claude Code](https://claude.ai/code), [OpenAI Codex CLI](https://github.com/openai/codex), [pi (`pi-mono`)](https://github.com/badlogic/pi-mono), [oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi), [Aider](https://github.com/Aider-AI/aider), [OpenClaw](https://github.com/openclaw/openclaw), [Hermes Agent](https://github.com/NousResearch/hermes-agent), [Alma](https://github.com/yetone/alma), and [springy-cursor](https://github.com/TQSY114514/springy-cursor).
+Aether draws core runtime, multi-agent, and UX inspiration from [Claude Code](https://claude.ai/code), [OpenAI Codex CLI](https://github.com/openai/codex), [pi (`pi-mono`)](https://github.com/badlogic/pi-mono), [oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi), [Aider](https://github.com/Aider-AI/aider), [OpenClaw](https://github.com/openclaw/openclaw), [Hermes Agent](https://github.com/NousResearch/hermes-agent), [DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness), [Qwen Code](https://github.com/QwenLM/qwen-code), [OpenCode](https://github.com/sst/opencode), [Alma](https://github.com/yetone/alma), and [springy-cursor](https://github.com/TQSY114514/springy-cursor).
 
-See the full list of inspirations and ecosystem credits in [docs/acknowledgements.md](./docs/acknowledgements.md) and bundled npm production dependencies in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
+Thanks also to [GitHub CodeQL](https://codeql.github.com/), [OSV-Scanner](https://github.com/google/osv-scanner), [CodeRabbit](https://coderabbit.ai), [Greptile](https://greptile.com), [Sourcery](https://sourcery.ai), and [Amazon Q Developer](https://aws.amazon.com/q/developer/) for security and PR review tooling. Full ecosystem credits live in [docs/acknowledgements.md](./docs/acknowledgements.md) and bundled npm production dependencies in [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
 
 ---
 

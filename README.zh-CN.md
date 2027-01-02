@@ -87,7 +87,7 @@ node cli.js tui
 node cli.js tui --session 42
 ```
 
-> **说明**：交互式 Ink 7 终端 TUI（`app/tui/`）目前通过源码检出并在 `app/`（含 `better-sqlite3` 与共享运行时）及 `app/tui/` 安装依赖后运行；已发布的 `aetherai` npm 包包含无头 CLI 与无 Electron 依赖的 SDK（`aetherai/sdk`）。
+> **说明**：交互式 Ink 7 终端 TUI（`app/tui/`）目前通过源码检出并在 `app/`（含 `better-sqlite3` 与共享运行时）及 `app/tui/` 安装依赖后运行。快捷键见 [docs/tui-keys.md](./docs/tui-keys.md)（`Shift+Tab`、`Ctrl+O`、`/diff`、`/undo`、`/compact`、`/compress-fast`）。已发布的 `aetherai` npm 包包含无头 CLI 与无 Electron 依赖的 SDK（`aetherai/sdk`）。
 
 ### 3. 配置模型提供商
 
@@ -108,7 +108,7 @@ cd Aether
 # Windows：自动安装依赖、编译前端并启动 Electron
 .\start.bat          # PowerShell（检测到 git HEAD 变更自动重编前端；加 --build 强制重编）
 
-# macOS / Linux：首次安装 TUI 依赖后启动终端 TUI；加 --desktop 启动桌面 GUI
+# macOS / Linux：首次安装 TUI 依赖（start.sh 自动处理 app/）后启动终端 TUI；加 --desktop 启动桌面 GUI
 (cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
@@ -217,6 +217,16 @@ flowchart LR
 </details>
 
 <details>
+<summary><strong>6. 零依赖原生内核、子代理收件箱与多厂商自愈</strong></summary>
+
+- **零依赖 Rust & Go 内核**：可选 `native/aether-core`（Rust 零第三方 crate）实测 `app/src`（197 文件）加速：`grep` **6.8×**、160 KB `estimateTokens` **2.7×**（`<4096` 字符走 JS 快路径）、`scanSecrets` **1.7×**、`walk` **1.6×**；`services/aether-gateway` 为纯 Go 标准库侧车网关。
+- **子代理收件箱、协作团队与墓碑**：非打断式未读信封（`send_agent_message` / `read_inbox`，由 `agent.subagentMailbox` 控制）、显式协作团队、写入租约冲突保护（`fileOwnership.js`）以及跨重启持久化的 `subagent_tombstones`。
+- **分厂商自适应思考与拒参自愈**：覆盖 Moonshot/Kimi、Z.ai/GLM、Volcengine/Doubao、DeepSeek v3.1–v4、Claude 4+ `output_config.effort` 与显式 `off`/`disabled`；支持 HTTP 400/422 剔除拒收参数重试一次（`refusedParams.js`），以及流式 EOF/断连重试（绝不重试 `AbortError`）。
+- **国际化与视觉审计**：生成 15 种语言（`en`/`zh-CN`/`zh-TW` 已达 100%，其余社区语种由 `app/scripts/check-i18n.js` 持续追踪），RTL 下代码块强制 LTR，并配备 8 场景无头 Chrome 多主题截图审计（`npm run audit:ui`）。
+
+</details>
+
+<details>
 <summary><strong>可选侧栏桌面伙伴（Aether 娘）</strong></summary>
 
 <p align="center">
@@ -233,9 +243,9 @@ flowchart LR
 
 ## 致谢 (Acknowledgements)
 
-Aether 的核心架构与交互启发自 [Claude Code](https://claude.ai/code)、[OpenAI Codex CLI](https://github.com/openai/codex)、[pi (`pi-mono`)](https://github.com/badlogic/pi-mono)、[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi)、[Aider](https://github.com/Aider-AI/aider)、[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes Agent](https://github.com/NousResearch/hermes-agent)、[Alma](https://github.com/yetone/alma) 与 [springy-cursor](https://github.com/TQSY114514/springy-cursor)。
+Aether 的核心架构、多代理编排与交互启发自 [Claude Code](https://claude.ai/code)、[OpenAI Codex CLI](https://github.com/openai/codex)、[pi (`pi-mono`)](https://github.com/badlogic/pi-mono)、[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi)、[Aider](https://github.com/Aider-AI/aider)、[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes Agent](https://github.com/NousResearch/hermes-agent)、[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[OpenCode](https://github.com/sst/opencode)、[Alma](https://github.com/yetone/alma) 与 [springy-cursor](https://github.com/TQSY114514/springy-cursor)。
 
-完整的启发项目与基础设施生态清单见 [docs/acknowledgements.md](./docs/acknowledgements.md)；随包分发的 npm 生产依赖详见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
+同时感谢 [GitHub CodeQL](https://codeql.github.com/)、[OSV-Scanner](https://github.com/google/osv-scanner)、[CodeRabbit](https://coderabbit.ai)、[Greptile](https://greptile.com)、[Sourcery](https://sourcery.ai) 与 [Amazon Q Developer](https://aws.amazon.com/q/developer/) 提供的安全扫描与 PR 审查支持。完整的启发项目与基础设施生态清单见 [docs/acknowledgements.md](./docs/acknowledgements.md)；随包分发的 npm 生产依赖详见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
 ---
 
