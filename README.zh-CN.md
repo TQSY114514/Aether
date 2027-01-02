@@ -222,7 +222,7 @@ flowchart LR
 - **零依赖 Rust & Go 内核**：可选 `native/aether-core`（Rust 零第三方 crate）实测 `app/src`（197 文件）加速：`grep` **6.8×**、160 KB `estimateTokens` **2.7×**（`<4096` 字符走 JS 快路径）、`scanSecrets` **1.7×**、`walk` **1.6×**；`services/aether-gateway` 为纯 Go 标准库侧车网关。
 - **子代理收件箱、协作团队与墓碑**：非打断式未读信封（`send_agent_message` / `read_inbox`，由 `agent.subagentMailbox` 控制）、显式协作团队、写入租约冲突保护（`fileOwnership.js`）以及跨重启持久化的 `subagent_tombstones`。
 - **分厂商自适应思考与拒参自愈**：覆盖 Moonshot/Kimi、Z.ai/GLM、Volcengine/Doubao、DeepSeek v3.1–v4、Claude 4+ `output_config.effort` 与显式 `off`/`disabled`；支持 HTTP 400/422 剔除拒收参数重试一次（`refusedParams.js`），以及流式 EOF/断连重试（绝不重试 `AbortError`）。
-- **国际化与视觉审计**：生成 15 种语言（`en`/`zh-CN`/`zh-TW` 已达 100%，其余社区语种由 `app/scripts/check-i18n.js` 持续追踪），RTL 下代码块强制 LTR，并配备 8 场景无头 Chrome 多主题截图审计（`npm run audit:ui`）。
+- **国际化与视觉审计**：生成 14 种语言（`en`/`zh-CN`/`zh-TW` 已达 100%，其余社区语种由 `app/scripts/check-i18n.js` 持续追踪），RTL 下代码块强制 LTR，并配备 8 场景无头 Chrome 多主题截图审计（`cd app && npm run build && npm run audit:ui`）。
 
 </details>
 

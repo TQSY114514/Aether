@@ -169,7 +169,7 @@ flowchart LR
 - **ゼロ依存 Rust & Go コア**：任意の `native/aether-core`（Rust・外部 crate ゼロ）により `app/src`（197 ファイル）で `grep` **6.8×**・160 KB `estimateTokens` **2.7×**（`<4096` 文字は JS 高速経路）・`scanSecrets` **1.7×**・`walk` **1.6×** 高速化；`services/aether-gateway` は Go 標準ライブラリのみのサイドカー。
 - **サブエージェント受信箱・チーム・墓標**：非割り込み未読通知（`send_agent_message` / `read_inbox`、`agent.subagentMailbox` フラグ制御）、明示的コラボチーム、書き込みリース競合ガード（`fileOwnership.js`）、再起動を跨ぐ `subagent_tombstones`。
 - **ベンダー別思考制御 & 拒否パラメータ自動回避**：Moonshot/Kimi・Z.ai/GLM・Volcengine/Doubao・DeepSeek v3.1〜v4・Claude 4+ `output_config.effort`・明示 `off`/`disabled` に対応。HTTP 400/422 拒否パラメータ除外リトライ（`refusedParams.js`）および `AbortError` を除外した EOF/ソケット再試行を実装。
-- **多言語 & 視覚監査**：15 言語生成（`en`/`zh-CN`/`zh-TW` 100%、他ロケールは `app/scripts/check-i18n.js` で追跡）、RTL 時のコードブロック LTR 固定、8 シナリオのヘッドレス Chrome マルチテーマ監査（`npm run audit:ui`）。
+- **多言語 & 視覚監査**：14 言語生成（`en`/`zh-CN`/`zh-TW` 100%、他ロケールは `app/scripts/check-i18n.js` で追跡）、RTL 時のコードブロック LTR 固定、8 シナリオのヘッドレス Chrome マルチテーマ監査（`cd app && npm run build && npm run audit:ui`）。
 
 </details>
 

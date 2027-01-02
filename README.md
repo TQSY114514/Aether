@@ -222,7 +222,7 @@ Additional runtime capabilities:
 - **Zero-Dependency Rust & Go Core**: Optional `native/aether-core` (Rust, zero crates) speeds up `grep` (`6.8×`), 160 KB `estimateTokens` (`2.7×`), `scanSecrets` (`1.7×`), and `walk` (`1.6×`) on `app/src`, with a `<4096`-char JS fast-path; `services/aether-gateway` is a zero-dependency Go stdlib sidecar.
 - **Subagent Mailbox, Teams & Tombstones**: Non-interrupting unread inbox notices (`send_agent_message` / `read_inbox` behind `agent.subagentMailbox`), explicit collaborating teams, write-lease conflict guards (`fileOwnership.js`), and persistent `subagent_tombstones` across restarts.
 - **Provider-Aware Reasoning & Self-Healing**: Handles Moonshot/Kimi, Z.ai/GLM, Volcengine/Doubao, DeepSeek v3.1–v4, Claude 4+ `output_config.effort`, explicit `off`/`disabled`, HTTP 400/422 refused-parameter strip-and-retry-once (`refusedParams.js`), and transient EOF/socket retries without retrying `AbortError`.
-- **Localization & Visual QA**: 15 generated locales (`en`, `zh-CN`, `zh-TW` at 100%; community coverage tracked by `app/scripts/check-i18n.js`), RTL code blocks forced LTR, and an 8-scenario headless Chrome multi-theme audit (`npm run audit:ui`).
+- **Localization & Visual QA**: 14 generated locales (`en`, `zh-CN`, `zh-TW` at 100%; community coverage tracked by `app/scripts/check-i18n.js`), RTL code blocks forced LTR, and an 8-scenario headless Chrome multi-theme audit (`cd app && npm run build && npm run audit:ui`).
 
 </details>
 
