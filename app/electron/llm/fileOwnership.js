@@ -24,12 +24,14 @@ function normalizeTarget(rawPath, workspaceRoot = null) {
       target = rel
     }
   }
-  return target
+  let normalized = target
     .replace(/\\/g, '/')
-    .replace(/^\.\//, '')
     .replace(/\/{2,}/g, '/')
+  normalized = path.posix.normalize(normalized)
+    .replace(/^\.\//, '')
     .replace(/\/$/, '')
-    .toLowerCase()
+  if (normalized === '.') normalized = ''
+  return (process.platform === 'win32' || process.platform === 'darwin') ? normalized.toLowerCase() : normalized
 }
 
 function patternsOverlap(a, b) {

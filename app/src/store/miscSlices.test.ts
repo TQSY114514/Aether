@@ -203,7 +203,7 @@ describe("arenaSlice", () => {
         onModelDone: () => () => {},
         scores: async () => [],
       },
-      session: { list: async () => [], pin: async () => {}, setConfig: async () => {} },
+      session: { list: async () => [{ id: 5, title: 's' }], pin: async () => {}, setConfig: async () => {} },
       message: { list: async () => [] },
     })
     useStore.setState({

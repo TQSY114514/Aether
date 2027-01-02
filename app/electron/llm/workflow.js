@@ -173,7 +173,7 @@ ${context || '(no previous context — this is the first step)'}`
     return {
       success: !failed,
       output: result.content,
-      error: failed ? (result.errorMessage || (result.wasTimeout ? 'timeout' : 'subagent error')) : undefined,
+      error: failed ? (result.errorMessage || result.error || (result.wasTimeout ? 'timeout' : 'subagent error')) : undefined,
       childSessionId: result.childSessionId,
       wasTimeout: result.wasTimeout,
       callsUsed: 1,

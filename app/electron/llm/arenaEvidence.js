@@ -311,6 +311,16 @@ function adoptVerifiedPatch({ workspaceDir, targetFile, expectedHash, patchedCon
   if (!fs.existsSync(abs)) {
     return { ok: false, error: 'file_missing', writes: 0 }
   }
+  try {
+    const realRoot = fs.realpathSync(path.resolve(workspaceDir))
+    const realTarget = fs.realpathSync(abs)
+    const realRel = path.relative(realRoot, realTarget)
+    if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+      return { ok: false, error: 'forbidden_path', writes: 0 }
+    }
+  } catch {
+    return { ok: false, error: 'forbidden_path', writes: 0 }
+  }
   const currentRaw = fs.readFileSync(abs)
   const currentHash = sha256Hex(currentRaw)
   if (expectedHash && currentHash !== expectedHash) {

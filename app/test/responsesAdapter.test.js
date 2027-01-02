@@ -35,7 +35,8 @@ describe('toResponsesInput — tool calls', () => {
         ],
       },
     ])
-    expect(input[0].output).toEqual([
+    expect(input).toEqual([
+      { role: 'assistant', content: 'let me check' },
       { type: 'function_call', call_id: 'call_1', name: 'read_file', arguments: '{"path":"/a"}' },
     ])
   })
@@ -44,7 +45,7 @@ describe('toResponsesInput — tool calls', () => {
     const input = toResponsesInput([
       { role: 'assistant', content: '', tool_calls: [{ id: 'c', type: 'function', function: { name: 'f', arguments: { a: 1 } } }] },
     ])
-    expect(input[0].output[0].arguments).toBe(JSON.stringify({ a: 1 }))
+    expect(input[0].arguments).toBe(JSON.stringify({ a: 1 }))
   })
 })
 

@@ -87,12 +87,12 @@ async function detectAndLearn({ db, provider, model, userMessage, assistantReply
 function isProposed(db, key) {
   try {
     const row = db.prepare('SELECT proposed FROM user_habit WHERE key=?').get(key)
-    return Number(row?.proposed) === 1
+    return Number(row?.proposed) >= 1
   } catch { return false }
 }
 
 function markProposed(db, key) {
-  try { db.run('UPDATE user_habit SET proposed=1 WHERE key=?', [key]) } catch {}
+  try { db.run('UPDATE user_habit SET proposed=1 WHERE key=? AND COALESCE(proposed, 0) = 0', [key]) } catch {}
 }
 
 // User accepted → promote now (rewrites the user-habits skill).
@@ -124,8 +124,16 @@ function normalizeKey(s) {
 // The `proposed` column is migrated at database.js init time (run once per app start).
 function bumpOccurrence(db, key, imperative, reason) {
   try {
-    db.run('INSERT INTO user_habit (key, imperative, reason, occurrences) VALUES (?, ?, ?, 1) ON CONFLICT(key) DO UPDATE SET occurrences=occurrences+1, last_seen=CURRENT_TIMESTAMP, imperative=excluded.imperative, reason=excluded.reason',
-      [key, imperative, reason])
+    db.run(
+      `INSERT INTO user_habit (key, imperative, reason, occurrences) VALUES (?, ?, ?, 1)
+       ON CONFLICT(key) DO UPDATE SET
+         occurrences = occurrences + 1,
+         last_seen = CURRENT_TIMESTAMP,
+         proposed = CASE WHEN lower(trim(user_habit.imperative)) != lower(trim(excluded.imperative)) THEN 0 ELSE user_habit.proposed END,
+         imperative = excluded.imperative,
+         reason = excluded.reason`,
+      [key, imperative, reason]
+    )
   } catch {}
   let occ = 0
   try {

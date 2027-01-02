@@ -694,6 +694,18 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
           if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
             return { ok: false, error: 'forbidden_path' }
           }
+          if (fsMod.existsSync(absTarget)) {
+            try {
+              const realRoot = fsMod.realpathSync(wsRoot)
+              const realTarget = fsMod.realpathSync(absTarget)
+              const realRel = path.relative(realRoot, realTarget)
+              if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+                return { ok: false, error: 'forbidden_path' }
+              }
+            } catch {
+              return { ok: false, error: 'forbidden_path' }
+            }
+          }
           const currentSha = hashFile(absTarget)
           if (currentSha !== expectedSha) {
             staleFiles.push({ path: relPath, expected: expectedSha, actual: currentSha })
@@ -906,8 +918,10 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
     const evoKey = `evolution:${sessionId ?? 'global'}`
     const c = abortControllers.get(evoKey)
     if (c) {
+      if (c.signal && c.signal.aborted) {
+        return { ok: true, stopped: false }
+      }
       try { c.abort() } catch {}
-      abortControllers.delete(evoKey)
       return { ok: true, stopped: true }
     }
     return { ok: true, stopped: false }

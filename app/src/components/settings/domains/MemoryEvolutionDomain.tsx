@@ -220,7 +220,10 @@ export default function MemoryEvolutionDomain() {
                 type="text"
                 value={newRule}
                 onChange={(e) => setNewRule(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void handleAddRule() } }}
+                onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing || e.keyCode === 229) return
+                  if (e.key === 'Enter') { e.preventDefault(); void handleAddRule() }
+                }}
                 placeholder="Add strategy rule..."
                 className="flex-1 px-2.5 py-1.5 text-xs rounded border outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
                 style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)', color: 'var(--text-primary)' }}

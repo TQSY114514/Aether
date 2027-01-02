@@ -22,6 +22,7 @@ function withTimeout(signal) {
 const { retryPromise, retryStream } = require('../utils/retry')
 const { applyAnthropicCache } = require('./cachePolicy')
 const { fetchWithRefusedParamsFallback } = require('./refusedParams')
+const log = require('../logger')
 
 function headers(provider) {
   // Anthropic uses x-api-key + anthropic-version, NOT Bearer.
@@ -328,8 +329,10 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
         const txt = handleStreamLine(buffer)
         if (txt !== null) yield txt
       }
-      for (const tb of _toolBlocks.values()) finalizeToolBlock(tb)
-      _toolBlocks.clear()
+      if (_toolBlocks.size > 0) {
+        log.warn?.('anthropicAdapter: dropping unfinished tool_use block(s) at stream EOF:', _toolBlocks.size)
+        _toolBlocks.clear()
+      }
       const rawUsage = (initialUsage || deltaUsage) ? {
         input_tokens: (initialUsage?.input_tokens || 0),
         output_tokens: (deltaUsage?.output_tokens || initialUsage?.output_tokens || 0),
@@ -556,8 +559,10 @@ async function completeChatMessage({ provider, model, messages, signal, options 
       for (const line of lines) handleLine(line)
     }
     if (buffer.trim()) handleLine(buffer)
-    for (const tb of _toolBlocks.values()) finalizeToolBlock(tb)
-    _toolBlocks.clear()
+    if (_toolBlocks.size > 0) {
+      log.warn?.('anthropicAdapter: dropping unfinished tool_use block(s) at stream EOF:', _toolBlocks.size)
+      _toolBlocks.clear()
+    }
 
     const rawUsage = (initialUsage || deltaUsage) ? {
       input_tokens: (initialUsage?.input_tokens || 0),

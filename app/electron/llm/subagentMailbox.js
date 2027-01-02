@@ -78,10 +78,23 @@ function resolveRootSessionId({ sessionId = null, rootSessionId = null, record =
   return null
 }
 
-function sanitizeSummary(raw) {
-  const cleaned = String(raw ?? '').replace(/\s+/g, ' ').trim()
-  if (!cleaned) return ''
-  return cleaned.length > MAX_SUMMARY_CHARS ? `${cleaned.slice(0, MAX_SUMMARY_CHARS - 1)}…` : cleaned
+function sanitizeSummary(raw, { rootSessionId = null, workspaceRoot = null, db = null } = {}) {
+  let text = String(raw ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  // Pre-clip well below MAX_TOOL_RESULT_CHARS so oversized subjects never spill to disk.
+  const preClip = text.slice(0, MAX_SUMMARY_CHARS * 4)
+  try {
+    text = String(applyMiddleware(preClip, {
+      tool: 'subagent_mailbox_summary',
+      sessionId: rootSessionId,
+      workspaceRoot,
+      db,
+    }) || '').replace(/\s+/g, ' ').trim()
+  } catch {
+    text = preClip
+  }
+  if (!text) return ''
+  return text.length > MAX_SUMMARY_CHARS ? `${text.slice(0, MAX_SUMMARY_CHARS - 1)}…` : text
 }
 
 function sanitizeBody(raw, { rootSessionId = null, workspaceRoot = null } = {}) {
@@ -195,7 +208,7 @@ function sendMessage(db, {
   })
   if (!auth.ok) return auth
 
-  const normSummary = sanitizeSummary(summary || body)
+  const normSummary = sanitizeSummary(summary || body, { rootSessionId: normRoot, workspaceRoot, db })
   if (!normSummary) return { ok: false, error: 'summary_required' }
 
   const normKind = VALID_KINDS.has(String(kind)) ? String(kind) : 'note'
@@ -323,7 +336,10 @@ function readInbox(db, {
 
   const normRoot = String(rootSessionId)
   const normTo = String(toAgentId)
-  const cap = Math.max(1, Math.min(50, Number(limit) || 10))
+  const rawLim = Number(limit)
+  const cap = (Number.isFinite(rawLim) && rawLim > 0)
+    ? Math.max(1, Math.min(50, Math.floor(rawLim)))
+    : 10
   const idList = Array.isArray(ids)
     ? ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
     : []

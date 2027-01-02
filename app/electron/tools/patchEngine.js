@@ -441,7 +441,8 @@ function applyHashlinePatch(content, blocks) {
     }
 
     let endIdx = -1
-    if (sHash === eHash && (endHintIdx < 0 || endHintIdx === startIdx)) {
+    const isSingleLineAnchor = sHash === eHash && endHintIdx === startHintIdx
+    if (isSingleLineAnchor) {
       endIdx = startIdx
     } else if (endHintIdx >= startIdx && endHintIdx < lines.length && computeLineHash(lines[endHintIdx]) === eHash) {
       endIdx = endHintIdx

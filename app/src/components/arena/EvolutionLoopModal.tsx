@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { GitBranch, Play, X } from 'lucide-react'
 import { t } from '@/utils/i18n'
@@ -12,6 +12,7 @@ interface EvolutionLoopModalProps {
 
 export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: EvolutionLoopModalProps) {
   const currentSessionId = useStore((s) => s.currentSessionId)
+  const launchedSessionIdRef = useRef<number | null>(null)
   const allModels = useStore((s) => s.allModels)
   const [goal, setGoal] = useState(initialGoal)
   const [verifyCommand, setVerifyCommand] = useState('')
@@ -60,12 +61,13 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
       setError(t('evolve.invalid_cap', 'Spend cap must be greater than 0.'))
       return
     }
+    launchedSessionIdRef.current = currentSessionId ?? null
     setRunning(true)
     setError(null)
     setResult(null)
     try {
       const res = await window.electronAPI?.arena?.runEvolution?.({
-        sessionId: currentSessionId ?? undefined,
+        sessionId: launchedSessionIdRef.current ?? undefined,
         goal: goal.trim(),
         verifyCommand: verifyCommand.trim() || undefined,
         spendCapUsd: cap,
@@ -210,7 +212,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
           {running && (
             <button
               type="button"
-              onClick={() => { void window.electronAPI?.arena?.stopEvolution?.(currentSessionId ?? null) }}
+              onClick={() => { void window.electronAPI?.arena?.stopEvolution?.(launchedSessionIdRef.current ?? null) }}
               className="px-3 py-1.5 text-xs rounded-[6px] border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--error)]"
               style={{ borderColor: 'var(--error)', color: 'var(--error)' }}
             >

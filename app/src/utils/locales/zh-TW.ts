@@ -2046,7 +2046,7 @@ const strings: Record<string, string> = {
   "slash.goal_cleared": "目標已清除並中止目前輪次。",
   "settings.flags.desc.git.autoDelivery": "按工作階段顯式開啟的 PR 自動交付狀態機（CI 失敗、衝突、Draft 轉 Ready 與合併提示）",
   "settings.flags.desc.agent.manualTakeover": "手動原地接管任務：寫入帳本、磁碟核對與跨模型授權續跑",
-  "settings.flags.desc.agent.subagentMailbox": "非插隊子代理收件匣：支援子→父回報與顯式團隊成員互發（僅提示信封摘要，按需拉取內文）",
+  "settings.flags.desc.agent.subagentMailbox": "非插隊子代理收件匣：支援子代理向父代理回報與顯式團隊成員互發（僅提示信封摘要，按需拉取內文）",
   "models.quota.label": "配額",
   "models.quota.req": "請求 {0}/{1}",
   "models.quota.tok": "Token {0}/{1}",
