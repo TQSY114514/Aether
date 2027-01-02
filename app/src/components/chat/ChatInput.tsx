@@ -18,7 +18,7 @@ import { useFeatureFlag } from '@/utils/featureFlags'
 
 import { DEFAULT_COMMANDS, executeTypedSlashCommand, type SlashCommand, type AgentMode } from './slashCommands'
 import { composePromptWithSnippets } from '@/utils/exportMarkdown'
-import type { QueuedMessageItem } from '@/store/types'
+import type { QueuedMessageItem, EffortLevel } from '@/store/types'
 import ModelSelector from './input/ModelSelector'
 import PersonaSelector from './input/PersonaSelector'
 import EffortControl from './input/EffortControl'
@@ -201,26 +201,36 @@ export default function ChatInput() {
     ? (sessionConfigs[currentSessionId]?.personaId ?? null)
     : defaultPersonaId
 
-  const isBinaryReasoning = useMemo(() => {
-    if (!activeModelId) return false
+  const supportedEfforts = useMemo<EffortLevel[]>(() => {
+    if (!activeModelId) return []
     const m = allModels.find(x => x.id === activeModelId)
     const name = (m?.model_name || '').toLowerCase()
-    return /deepseek[_-](r\d|reasoner)/i.test(name) || /deephermes/i.test(name)
+    if (!name) return []
+    if (/^o[134]|^gpt-5/i.test(name)) return ['off', 'low', 'medium', 'high']
+    if (/claude/i.test(name)) return ['off', 'minimal', 'low', 'medium', 'high', 'max']
+    if (/deepseek[_-](r\d|reasoner|v3\.[12]|v4|chat)/i.test(name)) return ['off', 'high']
+    if (/(?:^|[/:])(kimi(?:[_-]|$)|moonshot(?:[_-]|$))/i.test(name)) {
+      return /kimi[_-]?k3/i.test(name) ? ['off', 'low', 'high', 'max'] : ['off', 'high']
+    }
+    if (/(?:^|[/:])glm[_-]?(?:4\.[5-9]|[5-9])/i.test(name)) {
+      return /glm[_-]?5/i.test(name) ? ['off', 'high', 'max'] : ['off', 'high']
+    }
+    if (/(?:^|[/:])(?:doubao|seed)[_-]?(?:1\.[5-9]|[2-9]|thinking|seed)/i.test(name)) {
+      return ['off', 'low', 'medium', 'high']
+    }
+    if (/deephermes/i.test(name)) return ['off', 'high']
+    if (/(hermes[_-]?[34]|nous[_-]hermes)/i.test(name)) return ['off', 'minimal', 'low', 'medium', 'high', 'max']
+    if (name.startsWith('qwq') || name.startsWith('qwen3') || (name.startsWith('qwen') && (name.includes('-thinking') || name.includes('-reason') || name.includes('_thinking') || name.includes('_reason')))) return ['off', 'minimal', 'low', 'medium', 'high', 'max']
+    if (name.includes('gemini-2.5') || name.includes('gemini-3') || (name.includes('gemini') && name.includes('thinking'))) return ['off', 'minimal', 'low', 'medium', 'high', 'max']
+    return []
   }, [activeModelId, allModels])
 
-  const supportsReasoningControl = useMemo(() => {
-    if (!activeModelId) return false
-    const m = allModels.find(x => x.id === activeModelId)
-    const name = (m?.model_name || '').toLowerCase()
-    if (!name) return false
-    if (/^o[134]|^gpt-5/i.test(name)) return true
-    if (/claude/i.test(name)) return true
-    if (/deepseek[_-](r\d|reasoner)/i.test(name)) return true
-    if (/(deephermes|hermes[_-]?[34]|nous[_-]hermes)/i.test(name)) return true
-    if (name.startsWith('qwq') || name.startsWith('qwen3') || (name.startsWith('qwen') && (name.includes('-thinking') || name.includes('-reason') || name.includes('_thinking') || name.includes('_reason')))) return true
-    if (name.includes('gemini-2.5') || name.includes('gemini-3') || (name.includes('gemini') && name.includes('thinking'))) return true
-    return false
-  }, [activeModelId, allModels])
+  const isBinaryReasoning = useMemo(() => {
+    const nonOff = supportedEfforts.filter((e) => e !== 'off')
+    return nonOff.length === 1 && nonOff[0] === 'high'
+  }, [supportedEfforts])
+
+  const supportsReasoningControl = supportedEfforts.length > 0
 
   const sessionIdRef = useRef(currentSessionId)
   useEffect(() => { sessionIdRef.current = currentSessionId }, [currentSessionId])
@@ -874,6 +884,7 @@ export default function ChatInput() {
                 level={effortLevel}
                 onLevelChange={setEffortLevel}
                 isBinary={isBinaryReasoning}
+                supportedEfforts={supportedEfforts}
                 unsupported={!supportsReasoningControl}
                 compact
               />

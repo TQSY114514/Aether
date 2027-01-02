@@ -187,8 +187,8 @@ export default function FeatureFlagsCard() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder={t('settings.flags.expand', '展开逐项开关')}
-              aria-label="Filter feature flags"
+              placeholder={t('settings.flags.search_placeholder')}
+              aria-label={t('settings.flags.search_label')}
               className="w-full bg-transparent outline-none text-xs"
               style={{ color: 'var(--text-primary)' }}
             />
@@ -206,7 +206,7 @@ export default function FeatureFlagsCard() {
                     ? { borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }
                     : { borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)', color: 'var(--text-muted)' }}
                 >
-                  {cat === 'all' ? 'all' : t(`settings.flags.category.${cat}`, cat)}
+                  {cat === 'all' ? t('settings.flags.category.all') : t(`settings.flags.category.${cat}`)}
                 </button>
               )
             })}
@@ -227,15 +227,15 @@ export default function FeatureFlagsCard() {
                     className="text-[10px] px-1.5 py-0.2 rounded border font-mono"
                     style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
                   >
-                    {t(`settings.flags.category.${flag.category}`, flag.category)}
+                    {t(`settings.flags.category.${flag.category}`)}
                   </span>
                 </div>
                 <p
                   className="text-[11px] mt-0.5 truncate"
-                  title={t(`settings.flags.desc.${flag.key}`, flag.description)}
+                  title={t(`settings.flags.desc.${flag.key}`)}
                   style={{ color: 'var(--text-muted)' }}
                 >
-                  {t(`settings.flags.desc.${flag.key}`, flag.description)}
+                  {t(`settings.flags.desc.${flag.key}`)}
                 </p>
               </div>
               <button

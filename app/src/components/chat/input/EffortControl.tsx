@@ -17,6 +17,7 @@ export interface EffortControlProps {
   level: EffortLevel
   onLevelChange: (v: EffortLevel) => void
   isBinary?: boolean
+  supportedEfforts?: EffortLevel[]
   compact?: boolean
   unsupported?: boolean
 }
@@ -27,6 +28,7 @@ export default function EffortControl({
   level,
   onLevelChange,
   isBinary = false,
+  supportedEfforts,
   compact = false,
   unsupported = false,
 }: EffortControlProps) {
@@ -49,9 +51,32 @@ export default function EffortControl({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [dropdownOpen])
 
-  const currentLevel = level === 'off' ? 'medium' : level
-  const idx = Math.max(0, EFFORT_LEVELS.findIndex((l) => l.value === currentLevel))
-  const fill = (idx / (EFFORT_LEVELS.length - 1)) * 100
+  const visibleLevels = supportedEfforts && supportedEfforts.length > 0
+    ? EFFORT_LEVELS.filter((l) => supportedEfforts.includes(l.value))
+    : EFFORT_LEVELS
+  const safeLevels = visibleLevels.length > 0 ? visibleLevels : EFFORT_LEVELS
+  const rawLevel = level === 'off' ? 'medium' : level
+  // Resolve effective level matching backend clamping (e.g. GLM-5 medium -> high, GPT-5 max -> high).
+  const resolveEffectiveIndex = (): number => {
+    const exact = safeLevels.findIndex((l) => l.value === rawLevel)
+    if (exact >= 0) return exact
+    const rawGlobal = EFFORT_LEVELS.findIndex((l) => l.value === rawLevel)
+    if (rawLevel === 'max') {
+      const highIdx = safeLevels.findIndex((l) => l.value === 'high')
+      if (highIdx >= 0) return highIdx
+      return safeLevels.length - 1
+    }
+    if (rawGlobal >= 0) {
+      const higher = safeLevels.findIndex((l) => EFFORT_LEVELS.findIndex((e) => e.value === l.value) > rawGlobal)
+      if (higher >= 0) return higher
+    }
+    const highIdx = safeLevels.findIndex((l) => l.value === 'high')
+    if (highIdx >= 0) return highIdx
+    return safeLevels.length - 1
+  }
+  const idx = Math.max(0, resolveEffectiveIndex())
+  const effectiveLevel = safeLevels[idx]
+  const fill = safeLevels.length > 1 ? (idx / (safeLevels.length - 1)) * 100 : 100
 
   if (compact) {
     if (unsupported) return null
@@ -60,7 +85,7 @@ export default function EffortControl({
         <button
           type="button"
           onClick={() => onToggleThinking(!thinkingEnabled)}
-          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           title={t('effort.tooltip')}
           aria-label={t('effort.tooltip')}
         >
@@ -76,15 +101,15 @@ export default function EffortControl({
       )
     }
 
-    const curLabel = thinkingEnabled ? t(EFFORT_LEVELS[idx]?.labelKey || 'effort.medium') : t('thinking.off', 'Off')
-    const itemCls = 'w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none cursor-pointer'
+    const curLabel = thinkingEnabled ? t(effectiveLevel?.labelKey || 'effort.medium') : t('thinking.off', 'Off')
+    const itemCls = 'w-full flex items-center justify-between px-1.5 py-1 rounded-md text-[11px] hover:bg-[var(--bg-secondary)] motion-safe:active:scale-[0.98] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors motion-reduce:transition-none cursor-pointer'
     return (
       <div ref={dropdownRef} className="relative inline-block">
         <button
           ref={triggerRef}
           type="button"
           onClick={() => setDropdownOpen(!dropdownOpen)}
-          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors hover:bg-[var(--bg-secondary)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transform-none motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
+          className="h-6.5 flex items-center gap-1 px-1.5 rounded-[6px] border border-transparent hover:border-[var(--border)] text-[11px] font-medium transition-colors hover:bg-[var(--bg-secondary)] motion-safe:active:scale-[0.98] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] cursor-pointer"
           title={t('effort.tooltip')}
           aria-label={t('effort.tooltip')}
           aria-expanded={dropdownOpen}
@@ -124,8 +149,8 @@ export default function EffortControl({
               </span>
             </button>
 
-            {EFFORT_LEVELS.map((lvl) => {
-              const isCur = thinkingEnabled && currentLevel === lvl.value
+            {safeLevels.map((lvl) => {
+              const isCur = thinkingEnabled && effectiveLevel?.value === lvl.value
               return (
                 <button
                   key={lvl.value}
@@ -168,16 +193,19 @@ export default function EffortControl({
           <input
             type="range"
             min={0}
-            max={4}
+            max={Math.max(0, safeLevels.length - 1)}
             step={1}
             value={idx}
-            onChange={(e) => onLevelChange(EFFORT_LEVELS[parseInt(e.target.value, 10)].value)}
+            onChange={(e) => {
+              const picked = safeLevels[parseInt(e.target.value, 10)]
+              if (picked) onLevelChange(picked.value)
+            }}
             className="effort-slider w-16 sm:w-20"
-            disabled={!thinkingEnabled}
+            disabled={!thinkingEnabled || safeLevels.length <= 1}
             style={{ ['--fill' as string]: `${fill}%` }}
           />
           <span className="text-[10px] w-6 tabular-nums" style={{ color: 'var(--text-muted)' }}>
-            {t(EFFORT_LEVELS[idx].labelKey)}
+            {t(effectiveLevel.labelKey)}
           </span>
         </>
       )}

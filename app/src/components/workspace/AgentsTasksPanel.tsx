@@ -177,7 +177,7 @@ export default function AgentsTasksPanel({
   const fetchSubagents = useCallback(async (silent = false) => {
     const api = getSubagentApi()
     if (!api?.list) return
-    if (effectiveSessionId == null) {
+    if (filterScope === 'current' && effectiveSessionId == null) {
       setIpcSubagents([])
       return
     }
@@ -226,6 +226,9 @@ export default function AgentsTasksPanel({
     void fetchTasksAndCron(false)
   }, [effectiveSessionId, fetchSubagents, fetchTasksAndCron])
 
+  const ipcSubagentsRef = useRef(ipcSubagents)
+  useEffect(() => { ipcSubagentsRef.current = ipcSubagents }, [ipcSubagents])
+
   useEffect(() => {
     const api = getSubagentApi()
     if (!api) return
@@ -233,7 +236,11 @@ export default function AgentsTasksPanel({
       if (filterScope === 'all') return true
       if (effectiveSessionId == null) return false
       const owner = p?.rootSessionId ?? p?.parentSessionId
-      return owner != null && Number(owner) === Number(effectiveSessionId)
+      if (owner != null && Number(owner) === Number(effectiveSessionId)) return true
+      const currentList = ipcSubagentsRef.current
+      const incomingId = p?.subagentId ?? p?.id
+      if (incomingId && currentList.some((s) => (s.id ?? s.subagentId) === incomingId)) return true
+      return p?.childSessionId != null && currentList.some((s) => s.childSessionId != null && Number(s.childSessionId) === Number(p.childSessionId))
     }
     const unsubs: Array<() => void> = []
     if (api.onStream) unsubs.push(api.onStream((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentStreamDelta(prev, p)) }))

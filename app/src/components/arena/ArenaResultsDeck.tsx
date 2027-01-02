@@ -133,7 +133,7 @@ export default function ArenaResultsDeck({
         content,
       }
       if (!res.ok || !isPreviewComplete(candidate, sessionId, content)) {
-        const errMsg = res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', '')
+        const errMsg = res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', t('chat.unknown_error'))
         setApplyError(prev => ({ ...prev, [key]: errMsg }))
         setPreviews(prev => ({ ...prev, [key]: null }))
         toast(errMsg, { type: 'error' })
@@ -144,7 +144,7 @@ export default function ArenaResultsDeck({
         }))
       }
     } catch (err: any) {
-      const msg = err?.message || 'Preview error'
+      const msg = err?.message || t('chat.arena.preview_error')
       setApplyError(prev => ({ ...prev, [key]: msg }))
       toast(msg, { type: 'error' })
     } finally {
@@ -169,7 +169,7 @@ export default function ArenaResultsDeck({
       if (!res.ok) {
         const errMsg = res.error === 'stale_file_hash'
           ? t('chat.arena.patch_stale')
-          : (res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', ''))
+          : (res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', t('chat.unknown_error')))
         setApplyError(prev => ({ ...prev, [key]: errMsg }))
         setPreviews(prev => ({ ...prev, [key]: null }))
         toast(errMsg, { type: 'error' })
@@ -180,7 +180,7 @@ export default function ArenaResultsDeck({
         toast(t('chat.arena.patch_applied', files.join(', ') || modelName), { type: 'success' })
       }
     } catch (err: any) {
-      const msg = err?.message || 'Apply error'
+      const msg = err?.message || t('chat.arena.apply_error')
       setApplyError(prev => ({ ...prev, [key]: msg }))
       toast(msg, { type: 'error' })
     } finally {

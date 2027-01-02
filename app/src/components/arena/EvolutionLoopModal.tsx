@@ -199,11 +199,15 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
             className="rounded-[6px] border p-2.5 text-xs space-y-1 font-mono"
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-primary)', color: 'var(--text-secondary)' }}
           >
-            <div>runId: {result.runId}</div>
-            <div>winner: {result.winner ? result.winner.modelName || result.winner.candidateId : 'none'}</div>
-            <div>archivedRefs: {Array.isArray(result.archivedRefs) ? result.archivedRefs.length : 0}</div>
+            <div>{t('evolve.result.run_id', result.runId)}</div>
+            <div>{t('evolve.result.winner', result.winner ? (result.winner.modelName || result.winner.candidateId) : t('evolve.result.none'))}</div>
+            <div>{t('evolve.result.archived_refs', String(Array.isArray(result.archivedRefs) ? result.archivedRefs.length : 0))}</div>
             {result.spentUsd != null && (
-              <div>spent: ${Number(result.spentUsd).toFixed(4)}{result.spendUnknown ? ` ${t('evolve.spend_unknown')}` : (result.spendCapHit ? ` ${t('evolve.cap_reached')}` : '')}{result.aborted ? ` ${t('evolve.stopped')}` : ''}</div>
+              <div>
+                {t('evolve.result.spent', Number(result.spentUsd).toFixed(4))}
+                {result.spendUnknown ? ` ${t('evolve.spend_unknown')}` : (result.spendCapHit ? t('evolve.result.cap_reached') : '')}
+                {result.aborted ? t('evolve.result.stopped') : ''}
+              </div>
             )}
           </div>
         )}
