@@ -53,7 +53,7 @@ describe('audit bug fixes — tool calling, cancel lease release, and memory', (
           tools: [{ type: 'function', function: { name: 'read_file', description: 'read', parameters: { type: 'object' } } }],
         },
       })
-      expect(capturedBody.tools[0]).toEqual({ type: 'function', name: 'read_file', description: 'read', parameters: { type: 'object' } })
+      expect(capturedBody.tools[0]).toEqual({ type: 'function', name: 'read_file', description: 'read', parameters: { type: 'object' }, strict: false })
       const fcItem = capturedBody.input.find((i) => i.type === 'function_call')
       expect(fcItem).toEqual({ type: 'function_call', call_id: 'c0', name: 'glob_files', arguments: '{"pattern":"*.js"}' })
       expect(res.tool_calls[0].function.name).toBe('read_file')
@@ -96,13 +96,14 @@ describe('audit bug fixes — tool calling, cancel lease release, and memory', (
     }
   })
 
-  it('anthropicAdapter captures stop_reason, parses data: without space, and preserves truncated JSON', async () => {
+  it('anthropicAdapter captures stop_reason, parses data: without space, preserves closed truncated JSON, and drops unclosed EOF blocks', async () => {
     const origFetch = globalThis.fetch
     const adapter = require('../electron/llm/anthropicAdapter')
     try {
       globalThis.fetch = async () => new Response(
         'data:{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu_1","name":"write_file"}}\n' +
         'data:{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"x.js"}}\n' +
+        'data:{"type":"content_block_stop","index":0}\n' +
         'data:{"type":"message_delta","delta":{"stop_reason":"max_tokens"},"usage":{"output_tokens":50}}\n',
         { status: 200, headers: { 'content-type': 'text/event-stream' } }
       )
@@ -114,6 +115,19 @@ describe('audit bug fixes — tool calling, cancel lease release, and memory', (
       expect(res.stop_reason).toBe('max_tokens')
       expect(res.tool_calls).toHaveLength(1)
       expect(res.tool_calls[0].function.arguments).toBe('{"path":"x.js')
+
+      // Unclosed tool_use block truncated mid-stream at EOF must be dropped
+      globalThis.fetch = async () => new Response(
+        'data:{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"tu_eof","name":"write_file"}}\n' +
+        'data:{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\\"path\\":\\"x.js"}}\n',
+        { status: 200, headers: { 'content-type': 'text/event-stream' } }
+      )
+      const eofRes = await adapter.completeChatMessage({
+        provider: { api_url: 'https://example.test/v1', api_key: 'k' },
+        model: { model_name: 'claude-test' },
+        messages: [{ role: 'user', content: 'write' }],
+      })
+      expect(eofRes.tool_calls ?? []).toEqual([])
     } finally {
       globalThis.fetch = origFetch
     }
