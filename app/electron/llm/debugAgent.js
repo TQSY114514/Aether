@@ -13,7 +13,7 @@
 
 const { completeChat } = require('./providerAdapter')
 const { detectPrimaryLanguage } = require('../languages/detect')
-const { resolveToolchain } = require('../languages/toolchain')
+const { resolveToolchain, findCsharpTarget } = require('../languages/toolchain')
 const { resolveWindowsPlan, safeIsCommandOnPath } = require('./lintTestRepair')
 
 const MAX_CYCLES = 5
@@ -32,6 +32,7 @@ function findTestCommand(projectType, rootDir) {
     const tc = resolveToolchain(rootDir, {
       language: lang,
       commandExists: safeIsCommandOnPath,
+      omitDynamicTarget: true,
     })
     return tc?.test || null
   } catch {}
@@ -102,7 +103,26 @@ async function runDebugLoop({ provider, model, signal, sessionId, userMessage, o
     try { onStatus?.({ kind: 'debug_cycle', text: `🔧 调试循环 ${cycle}/${effectiveMaxCycles}: 运行 ${testCmd}...` }) } catch {}
 
     let result
-    try { result = await runCommand(testCmd, root, TEST_TIMEOUT_MS) }
+    try {
+      const csharpMatch = (projectType === 'csharp') ? testCmd.match(/^dotnet\s+(test|build)(?:\s+(.*))?$/) : null
+      if (csharpMatch && !/[|&><;]/.test(testCmd)) {
+        const sub = csharpMatch[1]
+        const extra = csharpMatch[2] ? splitCmd(`dotnet ${csharpMatch[2]}`)[1] : []
+        const hasExplicitTarget = extra.some((a) => /\.(?:sln|csproj)$/i.test(a))
+        const target = hasExplicitTarget ? null : findCsharpTarget(root)
+        const argv = target ? [sub, target, ...extra] : [sub, ...extra]
+        const { runCommand: spawnRun } = require('../tools/exec')
+        const raw = await spawnRun('dotnet', argv, { cwd: root, timeout: TEST_TIMEOUT_MS, maxBuffer: 64 * 1024 })
+        result = {
+          exitCode: raw.exitCode ?? -1,
+          stdout: (raw.stdout || '').slice(0, MAX_ERROR_OUTPUT),
+          stderr: (raw.stderr || '').slice(0, MAX_ERROR_OUTPUT),
+          timedOut: raw.timedOut,
+        }
+      } else {
+        result = await runCommand(testCmd, root, TEST_TIMEOUT_MS)
+      }
+    }
     catch (e) { return { success: false, cycles: cycle, error: `command failed: ${e.message}`, cycleResults } }
 
     if (result.exitCode === 0) return { success: true, cycles: cycle, summary: `测试通过 (${cycle} 轮)`, cycleResults }

@@ -109,5 +109,24 @@ describe('runProjectTest & runProjectLint argument validation', () => {
       lspClient.buildSpawnInvocation = origBuild
     }
   })
+
+  it('resolveTestCommand omits dynamic C# .sln targets so shell fallback never receives fs.readdirSync names (CodeQL #180)', async () => {
+    const fs = await import('node:fs')
+    const os = await import('node:os')
+    const path = await import('node:path')
+    const { createRequire } = await import('node:module')
+    const req = createRequire(import.meta.url)
+    const { resolveToolchain } = req('../electron/languages/toolchain')
+    const { resolveTestCommand } = req('../electron/llm/lintTestRepair')
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-cs-codeql-'))
+    try {
+      fs.writeFileSync(path.join(tmp, 'App.sln'), '', 'utf8')
+      fs.writeFileSync(path.join(tmp, 'App.csproj'), '<Project></Project>', 'utf8')
+      expect(resolveToolchain(tmp, { language: 'csharp' }).test).toBe('dotnet test App.sln')
+      expect(resolveTestCommand(null, tmp, 'csharp')).toBe('dotnet test')
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true })
+    }
+  })
 })
 

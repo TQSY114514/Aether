@@ -21,7 +21,7 @@ const path = require('path')
 const { getWorkspaceRoot, checkCommand, isWorkspaceTrusted } = require('../tools/sandbox')
 const { runCommand, runShellCommand, runScriptLauncher, isShellBinary, quoteCmdArg } = require('../tools/exec')
 const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
-const { resolveToolchain } = require('../languages/toolchain')
+const { resolveToolchain, findCsharpTarget } = require('../languages/toolchain')
 const { parseDiagnostics } = require('../languages/outputParsers')
 
 function getProjectToolchainOverride(db, root, key, sessionId) {
@@ -163,6 +163,24 @@ async function runOne(cmd, cwd, timeoutMs) {
   return { ok: exitCode === 0 && !result.timedOut, output, exitCode, timedOut: !!result.timedOut }
 }
 
+async function runToolchainCommand(cmd, cwd, timeoutMs, projectType) {
+  const csharpMatch = (projectType === 'csharp') ? String(cmd || '').match(/^dotnet\s+(test|build)(?:\s+(.*))?$/) : null
+  if (csharpMatch && !/[|&><;]/.test(String(cmd || ''))) {
+    const guard = checkCommand(cmd)
+    if (!guard.ok) return { ok: false, output: `[blocked by sandbox] ${guard.reason}`, exitCode: null, timedOut: false }
+    const sub = csharpMatch[1]
+    const extra = csharpMatch[2] ? splitCmd(`dotnet ${csharpMatch[2]}`)[1] : []
+    const hasExplicitTarget = extra.some((a) => /\.(?:sln|csproj)$/i.test(a))
+    const target = hasExplicitTarget ? null : findCsharpTarget(cwd)
+    const argv = target ? [sub, target, ...extra] : [sub, ...extra]
+    const result = await runCommand('dotnet', argv, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim().slice(0, MAX_ERROR_OUTPUT)
+    const exitCode = result.exitCode ?? -1
+    return { ok: exitCode === 0 && !result.timedOut, output, exitCode, timedOut: !!result.timedOut }
+  }
+  return runOne(cmd, cwd, timeoutMs)
+}
+
 // Resolve the effective lint command for a workspace.
 // Priority: user `lint_command` setting > trusted `.aether/config.json` toolchain.lint > Language Pack Registry.
 function resolveLintCommand(db, root, projectType, sessionId) {
@@ -173,7 +191,7 @@ function resolveLintCommand(db, root, projectType, sessionId) {
   const projOverride = getProjectToolchainOverride(db, root, 'lint', sessionId)
   if (projOverride) return projOverride
   if (!root) return null
-  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
+  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null, omitDynamicTarget: true })
   return tc?.lint || null
 }
 
@@ -187,7 +205,7 @@ function resolveTestCommand(db, root, projectType, sessionId) {
   const projOverride = getProjectToolchainOverride(db, root, 'test', sessionId)
   if (projOverride) return projOverride
   if (!root) return null
-  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
+  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null, omitDynamicTarget: true })
   return tc?.test || null
 }
 
@@ -228,10 +246,10 @@ async function check({ db, sessionId, onStatus, cwd } = {}) {
   const testCmd = resolveTestCommand(db, targetRoot, projectType, sessionId)
 
   const lint = lintCmd
-    ? await runOne(lintCmd, targetRoot, RUN_TIMEOUT_MS)
+    ? await runToolchainCommand(lintCmd, targetRoot, RUN_TIMEOUT_MS, projectType)
     : { ok: true, output: null, exitCode: null, timedOut: false }
   const test = testCmd
-    ? await runOne(testCmd, targetRoot, RUN_TIMEOUT_MS)
+    ? await runToolchainCommand(testCmd, targetRoot, RUN_TIMEOUT_MS, projectType)
     : { ok: true, output: null, exitCode: null, timedOut: false }
 
   const errors = []
@@ -383,7 +401,7 @@ async function runProjectTest(db, { cwd, sessionId, args = '', timeoutMs = RUN_T
   }
 
   const effectiveCmd = cleanArgs ? `${baseCmd} ${cleanArgs}` : baseCmd
-  const res = await runOne(effectiveCmd, root, timeoutMs)
+  const res = await runToolchainCommand(effectiveCmd, root, timeoutMs, projectType)
 
   let suggestedRepairPrompt = null
   if (!res.ok) {
@@ -441,7 +459,7 @@ async function runProjectLint(db, { cwd, sessionId, args = '', timeoutMs = RUN_T
   }
 
   const effectiveCmd = cleanArgs ? `${baseCmd} ${cleanArgs}` : baseCmd
-  const res = await runOne(effectiveCmd, root, timeoutMs)
+  const res = await runToolchainCommand(effectiveCmd, root, timeoutMs, projectType)
 
   let suggestedRepairPrompt = null
   if (!res.ok) {

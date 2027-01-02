@@ -169,7 +169,7 @@ function findCsharpTarget(rootDir) {
  * @param {{ rootDir: string, pack: object, packageManager: string | null, commandExists?: ((prog: string) => boolean) | null }} ctx
  * @returns {string[]}
  */
-function filterCandidates(candidates, { rootDir, pack, packageManager, commandExists = null }) {
+function filterCandidates(candidates, { rootDir, pack, packageManager, commandExists = null, omitDynamicTarget = false }) {
   const ordered = prioritizeByManager(candidates, packageManager, pack.id)
   const pkg = pack.id === 'node' ? readPackageJson(rootDir) : null
   const composer = pack.id === 'php' ? readComposerJson(rootDir) : null
@@ -193,7 +193,7 @@ function filterCandidates(candidates, { rootDir, pack, packageManager, commandEx
     existsFile(path.join(rootDir, 'gradlew')) ||
     existsFile(path.join(rootDir, 'gradlew.bat'))
   )
-  const csharpTarget = pack.id === 'csharp' ? findCsharpTarget(rootDir) : null
+  const csharpTarget = (pack.id === 'csharp' && !omitDynamicTarget) ? findCsharpTarget(rootDir) : null
   const isRubyRspec = pack.id === 'ruby' && (() => {
     try {
       if (fs.statSync(path.join(rootDir, 'spec')).isDirectory()) return true
@@ -284,7 +284,7 @@ function resolveToolchain(rootDir, opts = {}) {
 
   const packageManager = detectPackageManagerForPack(root, pack)
   const commandExists = typeof opts.commandExists === 'function' ? opts.commandExists : null
-  const ctx = { rootDir: root, pack, packageManager, commandExists }
+  const ctx = { rootDir: root, pack, packageManager, commandExists, omitDynamicTarget: Boolean(opts.omitDynamicTarget) }
 
   const categories = ['test', 'lint', 'format', 'typecheck', 'build']
   /** @type {Record<string, string[]>} */
@@ -342,6 +342,7 @@ function resolveTestPath(rootDir, packId, name = 'test_first_tmp') {
 module.exports = {
   resolveToolchain,
   resolveTestPath,
+  findCsharpTarget,
   isNodeScriptPresent,
   prioritizeByManager,
   getProgramToken,
