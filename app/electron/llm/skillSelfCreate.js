@@ -362,15 +362,35 @@ function promoteToLive(db, signature, options = {}) {
   try {
     fs.mkdirSync(liveDir, { recursive: true })
     const fp = path.join(liveDir, 'SKILL.md')
+    const markerPath = path.join(liveDir, '.aether-managed')
+    const realWs = fs.realpathSync(ws)
+    const realLiveDir = fs.realpathSync(liveDir)
+    const relLive = path.relative(realWs, realLiveDir)
+    if (!relLive || relLive.startsWith('..') || path.isAbsolute(relLive)) {
+      throw new Error('skill_path_escapes_workspace')
+    }
+    for (const target of [fp, markerPath]) {
+      try {
+        if (fs.lstatSync(target).isSymbolicLink()) {
+          throw new Error('skill_target_is_symlink')
+        }
+      } catch (stErr) {
+        if (stErr && stErr.message === 'skill_target_is_symlink') throw stErr
+        if (stErr && stErr.code !== 'ENOENT') throw stErr
+      }
+    }
+    const hadSkillBefore = fs.existsSync(fp)
     fs.writeFileSync(fp, body, 'utf8')
     try {
       fs.writeFileSync(
-        path.join(liveDir, '.aether-managed'),
+        markerPath,
         JSON.stringify({ managedBy: 'skillDraftLifecycle', skillName, source: 'promoteToLive' }),
         'utf8'
       )
     } catch (markerErr) {
-      try { fs.rmSync(fp, { force: true }) } catch {}
+      if (!hadSkillBefore) {
+        try { fs.rmSync(fp, { force: true }) } catch {}
+      }
       throw markerErr
     }
     try {

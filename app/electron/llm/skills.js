@@ -294,7 +294,9 @@ function removeSkill(name, opts = {}) {
     if (bare) {
       const managedPrefix = path.resolve(scope, '.aetherai', 'skills') + path.sep
       const barePath = bare.filePath ? path.resolve(bare.filePath) : (bare.baseDir ? path.resolve(bare.baseDir) : '')
-      if (bare.projectScope === scope || (barePath && barePath.startsWith(managedPrefix))) {
+      const isManagedDir = Boolean(barePath && barePath.startsWith(managedPrefix))
+      const markerPath = isManagedDir ? path.join(bare.baseDir || path.dirname(barePath), '.aether-managed') : ''
+      if (bare.projectScope === scope || (isManagedDir && markerPath && fs.existsSync(markerPath))) {
         _skills.delete(name)
       }
     }
