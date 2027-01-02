@@ -161,7 +161,7 @@ condensed rules; this is the detailed reference with root causes.
 
 ### 24. TUI has its own module rules
 **Pitfall:** `aether tui` fails to load components or pulls in Electron.
-**Why:** `app/tui` is a bare-Node Ink v5 app with a local `{"type":"module"}` package.json and no bundler — Node does not load `.jsx`, and Electron APIs do not exist under plain Node.
+**Why:** `app/tui` is a bare-Node Ink 7 app with a local `{"type":"module"}` package.json and no bundler — Node does not load `.jsx`, and Electron APIs do not exist under plain Node.
 **Fix:** Write components with `react.createElement` (no JSX, no bundler); keep pure logic in `reducer.js` / `keymap.js` / etc.; never `require('electron')` in TUI or SDK; run with Node ≥ 22.
 **Where:** `app/tui/`, `app/electron/sdk/` | **Status:** current
 

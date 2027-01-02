@@ -24,6 +24,7 @@ Aether keeps architecture, security, design, and release guides under `docs/`. S
 
 - [roadmap.md](roadmap.md) — prioritized P0/P1/P2 roadmap and non-goals
 - [releasing.md](releasing.md) — verification gate, tagging, and installer build workflow
+- [acknowledgements.md](acknowledgements.md) — full list of design inspirations and ecosystem credits
 - [evals/](evals/) — evaluation harnesses and notes
 
 ## Maintenance

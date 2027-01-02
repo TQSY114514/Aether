@@ -1,0 +1,31 @@
+# Acknowledgements
+
+Aether builds on ideas from the open-source projects, developer tools, and engineering work below. These entries credit design inspiration; npm production dependencies bundled with Aether are listed in [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md).
+
+## Core Design Inspirations
+
+- **[Claude Code](https://claude.ai/code) (Anthropic)** — Cascading project-instruction discovery, a lifecycle hook model, and a progressive permission ladder for the agent runtime.
+- **[OpenAI Codex CLI](https://github.com/openai/codex)** — Evidence-based verification loops, single-key approval shortcuts, and checkpoint rewind.
+- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — Decoupling agent messages from the wire, a unified event stream, and mid-execution steering.
+- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — Hash-anchored edits, symbol-aware code intelligence, local word/bigram ghost completion, and multi-worktree subagent orchestration.
+- **[Aider](https://github.com/Aider-AI/aider)** — A fault-tolerant SEARCH/REPLACE patch workflow and Git-native editing.
+- **[OpenClaw](https://github.com/openclaw/openclaw)** — Context compaction planning, malformed tool-call repair, and secret-redacting tool results.
+- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — Iteration budgets with graceful wrap-up, SQLite + FTS5 long-term memory, local prompt-cache telemetry, and history ghost text with next-prompt prediction.
+- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — A zero-dependency stdlib Go sidecar gateway, smooth gliding caret, word-level streaming fade, and a low-jank, sidebar-first desktop shell.
+- **[springy-cursor](https://github.com/TQSY114514/springy-cursor)** (based on Neovide-Cursor, MIT) — 4-corner analytical critically-damped spring physics for the composer's HiDPI canvas caret.
+- **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — Loopback binding and HTTP Host header validation for local gateways, plus a dense sidebar layout.
+- **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Multi-model arena runs isolated in Git worktrees and adaptive thinking parameters.
+
+## Additional UX & Workflow Inspiration
+
+- **Coding agents, terminals & editor tools**: [OpenCode](https://github.com/sst/opencode) · [ZCode](https://github.com/zai-org/ZCode) · [Gemini CLI](https://github.com/google-gemini/gemini-cli) · [aichat](https://github.com/sigoden/aichat) · [Cline](https://github.com/cline/cline) · [Roo Code](https://github.com/RooVetGit/Roo-Code) · [Continue](https://github.com/continuedev/continue) · [Cursor](https://cursor.com) · [Trae](https://trae.ai) · [Crush](https://github.com/charmbracelet/crush) · [Search](https://github.com/driceroland/Search) · [Warp Agent CLI](https://www.warp.dev/agent-cli) · [Kiro](https://aws.amazon.com/q/developer/) · [DS4](https://gist.github.com/antirez) · [Evolver](https://github.com/EvoMap/evolver) · [Google DeepMind Antigravity](https://deepmind.google).
+- **Memory, safety & architecture**: [AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo) · [Wish](https://github.com/WindustH/wish-core) · [Open Math Harness](https://github.com/openmathmodel/open-math-harness).
+- **Evaluation, orchestration & code review**: [LMSYS Chatbot Arena](https://chat.lmsys.org/) · [SWE-bench](https://www.swebench.com/) · [Paperclip](https://github.com/paperclipai/paperclip) · [OpenHands](https://github.com/All-Hands-AI/OpenHands) · [Jules](https://jules.google.com) · [Grok Build](https://x.ai) · [Amp](https://ampcode.com) · [Devin Desktop (Windsurf)](https://windsurf.com) · [CodeRabbit](https://coderabbit.ai) · [Sourcery](https://sourcery.ai) · [Greptile](https://greptile.com) · [Amazon Q Developer](https://aws.amazon.com/q/developer/) · [Kilo Code](https://kilocode.ai) · [GitHub CodeQL](https://codeql.github.com/).
+
+## Core Infrastructure & UI Ecosystem
+
+- **Runtime, Build & Polyglot Core**: [Electron](https://www.electronjs.org) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (Joshua Wise) · [Ink 7](https://github.com/vadimdemedes/ink) (Vadim Demedes) · [React](https://react.dev) · [Zustand](https://github.com/pmndrs/zustand) (Poimandres) · [Tailwind CSS](https://tailwindcss.com) · [Vite](https://vite.dev) / [Rolldown](https://rolldown.rs) · [Rust](https://www.rust-lang.org) · [Go](https://go.dev) · [Python](https://www.python.org) ([uv](https://docs.astral.sh/uv/)) · [WebAssembly](https://webassembly.org).
+- **Testing & Verification**: [Vitest](https://vitest.dev) · [Playwright](https://playwright.dev).
+- **UI, Editor & Rendering Pipeline**: [CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [Motion](https://motion.dev) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org).
+- **Design Engineering & Motion**: [Microsoft Fluent 2](https://fluent2.microsoft.design/layout) · [IBM Carbon](https://carbondesignsystem.com/building-blocks/foundations/spacing/overview) (`DESIGN.md` 4px grid & high-density desktop layout) · [affectUI](https://github.com/flohoeller/affectui) (Trace Waterfall, Context Map, container-query agent UI patterns) · [Emil Kowalski](https://emilkowal.ski) (motion curves, origin-aware popovers, tactile press states) · [Impeccable](https://github.com/pbakaus/impeccable) · [LottieFiles Motion Design Skill](https://github.com/LottieFiles/motion-design-skill) · [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics) (anti-AI-slop design guidelines in `docs/ui-design.md`).
+- **Components & Protocols**: [Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api).

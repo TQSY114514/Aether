@@ -1,14 +1,16 @@
 <div align="center">
 
-<img src="./assets/readme-mascot.webp" width="240" alt="Aether 娘立绘 — System Operator；侧栏陪伴（Desktop Pet）可选开启。" />
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
+  <img src="./assets/readme-hero.png" width="900" alt="Aether — 本地优先 AI 编码工作台：Arena 2.0、Plan/Act/YOLO 门禁、写前快照回滚与 AutoMemory" />
+</picture>
 
 # Aether
 
-### 本地优先的多语言 AI 工程工作台：原生热路径、可追溯时间线、零冗余。
+### 本地优先的 AI 编码工作台：内置多模型 Arena 实测、写前快照回滚与 `<2ms` SQLite 记忆。
 
-Aether 统一桌面端、TUI 与 SDK，连接模型实证评测、项目工作区上下文与受控智能体执行。
-
-Rust / Go 原生热路径 · 前缀缓存安全双层路由 · 按时序交错的 Agent 时间线 · Plan/Act/YOLO 门禁与写前快照回退 · AutoMemory 知识图谱。全本地 SQLite 存储、可插拔模型后端与克制的工业美学。
+Windows 桌面端 · 终端 TUI · 无头 CLI · 无 Electron SDK —— 共用同一套 Agent 运行时与本地 SQLite 数据库。
 
 [![release](https://img.shields.io/github/v/release/TQSY114514/Aether.svg?style=flat-square&color=8250df&labelColor=161b22&label=release)](https://github.com/TQSY114514/Aether/releases)
 [![downloads](https://img.shields.io/github/downloads/TQSY114514/Aether/total?style=flat-square&color=3fb950&labelColor=161b22&logo=github&logoColor=white&label=downloads)](https://github.com/TQSY114514/Aether/releases)
@@ -16,7 +18,7 @@ Rust / Go 原生热路径 · 前缀缓存安全双层路由 · 按时序交错�
 [![npm](https://img.shields.io/npm/v/aetherai.svg?style=flat-square&color=cb3837&labelColor=161b22&logo=npm&logoColor=white)](https://www.npmjs.com/package/aetherai)
 [![ci](https://img.shields.io/github/actions/workflow/status/TQSY114514/Aether/ci.yml?branch=master&event=push&style=flat-square&label=ci&labelColor=161b22&logo=githubactions&logoColor=white)](https://github.com/TQSY114514/Aether/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-8b949e?style=flat-square&labelColor=161b22&label=license)](./LICENSE)
-[![platform](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square&labelColor=161b22&logo=windows&logoColor=white)](#1-windows-桌面端安装主力形态--强烈推荐)
+[![platform](https://img.shields.io/badge/platform-Windows-0078d4?style=flat-square&labelColor=161b22&logo=windows&logoColor=white)](#1-windows-桌面端主力形态--推荐)
 
 [English](./README.md) · **[简体中文](./README.zh-CN.md)** · [日本語](./README.ja.md)
 
@@ -24,165 +26,99 @@ Rust / Go 原生热路径 · 前缀缓存安全双层路由 · 按时序交错�
 
 ---
 
-## 项目概述
+## 为什么做 Aether
 
-Aether 是一个基于 Electron、React/TypeScript 与 SQLite 构建的本地优先桌面 AI 开发工作台。它的核心思路是把 AI 辅助开发中的关键环节深度连接：在真实任务中评测模型、跨会话保留项目工程上下文，以及通过可审阅的受控 Agent 工作流执行任务。
+大多数编码 Agent 要求你只选一个模型并无条件相信它。Aether 把模型当成可插拔的推理引擎，把 **真实任务评测**、**本地项目记忆** 与 **可随时撤回的受控执行** 串成一个闭环：
 
-它围绕五项互补核心能力构建：
-
-1. **任务驱动的模型评测（Arena 2.0）**：让多个模型同屏并排处理同一编码任务，检查各自流式输出，并基于意图分类积累本地 ELO 战力榜与基准；支持胜者补丁一键写入磁盘（`arena:apply-patch`）。
-2. **Soft-CWD 工作台、AGY 风格概览面板与常驻活动栏**：类终端 Soft-CWD 轻量起点目录并支持跨目录自由跳转；左侧栏按优先级智能排序并提供 2×3 底部直达导航（`对话 / 竞技场 / 模型 / 记忆 / 插件 / 设置`）；右侧常驻 38px 活动栏（`概览 / 变更 / 子智能体 / 文件 / 预览 / 终端`），内置 AGY 风格概览面板（审查/文件/终端/插件快捷入口、异步 `gh` Pull Request、严格按会话隔离的子智能体、产物列表与 Git 快照卡）；升级三套去模板化主题（**暖纸墨稿** / **暖炭黄铜** / **瑞士工图**）与统一动效规范；流式回复采用可重置空闲超时（默认 120s，适配 DeepSeek 官方及推理模型长输出）；内置 CodeMirror 6 行内灰字补全与可选桌面伙伴 **Aether 娘**（`ux.mascotCompanion`）。
-3. **前缀缓存安全（Prefix-Cache-Safe）双层工具路由**：固定 10 个顶层常驻工具 Schema（`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`），杜绝阶段切换导致的 API Prompt Prefix-Cache 抖动（缓存命中率 ~100%）；解耦子代理专属工具池，非核心工具经 `call_extended_tool` 安全网关转发。
-4. **Plan / Act / YOLO 执行门禁、Soft-CWD 与写前快照回退**：砍掉繁琐的 6 轴权限矩阵与频繁弹窗，提供清晰的 `Plan`（只读规划）、`Act`（Soft-CWD 解除文件夹硬牢笼，工作区与常规用户目录默认自动执行，仅在敏感凭证 `.env*`/`*.pem`/`*.key` 与高危 Shell 时确认）与 `YOLO`（全自动免确认但保留系统擦除与推送守卫）三态切换；每次写操作前捕获轻量 Git 树对象 / 增量快照，内联红绿 Diff 卡片并支持一键安全回滚。
-5. **AutoMemory 零打扰隐形化与技能蒸馏**：SQLite WAL + FTS5 `< 2ms` 零轮次消耗即时预取。对话头部极简黑白胶囊展示 `[Memory · X hits]`，点击弹出轻量 Popover 查看注入原因（Why Injected），支持一键移除与「Pin 固定到 AGENTS.md」（符号链接防穿越校验）；自动检测重复模式并在对话底部内联提示生成 `SKILL.md`。
-
-<div align="center">
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./assets/readme-hero-dark.png" />
-  <source media="(prefers-color-scheme: light)" srcset="./assets/readme-hero-light.png" />
-  <img src="./assets/readme-hero.png" width="930" alt="Aether — 实证驱动的 AI 开发工作台：Arena 2.0、Plan/Act 门禁、写前回滚、AutoMemory" />
-</picture>
-
-</div>
-
-Aether 采用本地优先设计：会话、记忆、评测数据和加密后的模型提供商凭据保存在本地 SQLite 数据库中。使用托管模型服务时，发送给服务商的提示词、代码或上下文仍受该服务商的数据处理政策约束。
+- **用真实任务测模型（Arena 2.0）**：同一提示词并发盲测 2～4 个模型，按任务意图（`编程 / 推理 / 翻译`）累积本地 ELO 榜单；内置自动基准套件，并支持将胜者模型的 Diff 一键写入本地磁盘（`arena:apply-patch`）。
+- **放心让 Agent 动手改代码（`Plan / Act / YOLO` + 写前快照）**：`Plan` 严格只读规划；`Act` 在工作区与常规用户目录（Soft-CWD）默认无弹窗自动执行，写操作前自动捕获轻量 Git 树对象 / 增量快照并渲染内联红绿 Diff 与一键 `[Revert]` 撤回，仅在敏感凭证（`.env*`、`*.pem`、`*.key`）和破坏性 Shell 命令时弹出确认；`YOLO` 跳过交互确认但保留系统擦除与推送守卫。
+- **零打扰本地长期记忆（AutoMemory）**：SQLite WAL + FTS5 + 知识图谱预取耗时 `<2ms`，不额外消耗 LLM 工具轮次。对话头部 `[Memory · X hits]` 胶囊展示注入原因（*Why Injected*），支持一键移除、Pin 到 `AGENTS.md`（真实路径防穿越校验）、`<untrusted_memory>` 外部内容沙箱与 `SKILL.md` 技能蒸馏。
+- **缓存友好、多端统一运行时**：固定 10 个顶层工具 Schema 稳定 API Prompt 前缀缓存命中率（`~100%`），配合按角色隔离的子代理工具池、`call_extended_tool`、5 档思考深度、Hashline 锚定编辑、实时成本熔断、MCP stdio 服务器与 Local / Docker 执行后端（`app/electron/exec/` 下同时提供 SSH 后端模块）——桌面端、`aether tui`、CLI 与 `aetherai/sdk` 共用同一套运行时。
 
 ---
 
-## 快速上手指南
+## 定位对比
 
-> **推荐首选 Windows 桌面版**：Aether 的核心研发重心与最完整的功能体验（多模型同屏竞技场、可视化记忆图谱、图形化权限与 Diff 审批）均集中在 **Windows 桌面端应用**。除非你处于纯命令行或非 Windows 环境，否则**强烈建议直接下载桌面端安装包**。
+| 能力维度 | 常见单模型 CLI Agent | 云端 IDE 助手 | **Aether** |
+| :--- | :--- | :--- | :--- |
+| 模型选择与横向对比 | 通常绑定单一服务商/模型 | 订阅制托管 | **自带 API / Ollama + 内置 Arena 2.0** |
+| 胜出对比结果应用到代码 | 手动复制粘贴 | 手动处理 | **一键 `arena:apply-patch` 落盘** |
+| 改动安全与一键回滚 | Git 撤销 / 手动检查点 | 编辑器历史 | **写前自动快照 + 内联 `[Revert]`** |
+| 本地长期记忆 | 纯 Markdown 规则文件 | 云端或工作区规则 | **SQLite FTS5 + KG（`<2ms`）+ `AGENTS.md`** |
+| 共用同一运行时的客户端 | 仅 CLI | 仅编辑器 | **Windows 桌面端 + Ink TUI + CLI + Node SDK** |
 
-### 1. Windows 桌面端安装（主力形态 · 强烈推荐）
+Aether 采用本地优先存储：会话、记忆、评测数据与加密后的提供商凭据保存在本地 SQLite 数据库中。调用托管模型时，发送的提示词、代码或上下文仍受对应服务商的数据处理政策约束。
 
-前往 [GitHub Releases](https://github.com/TQSY114514/Aether/releases) 下载对应版本：
+---
 
-- **`aetherai-setup-x.y.z.exe`**：标准安装程序（含桌面快捷方式与自动更新支持，**推荐日常首选**）。
-- **`aetherai-x.y.z.exe`**：单文件便携版（免安装，双击直接运行）。
+## 快速上手
 
-> **关于 Windows SmartScreen 提示**：本项目由独立开发者维护，未购买商业代码签名证书。首次运行若遇到系统弹窗提示「Windows 已保护你的电脑」，点击 **更多信息 → 仍要运行** 即可。
+### 1. Windows 桌面端（主力形态 · 推荐）
 
-### 2. 终端 TUI、无头命令行与 Node SDK（辅助脚本与自动化 · 需 Node.js ≥ 22）
+前往 [GitHub Releases](https://github.com/TQSY114514/Aether/releases) 下载：
 
-Aether 在 npm 上发布轻量纯净的无头运行时、Ink v5 终端 TUI 与独立 SDK（`aetherai`）：
+- **`aetherai-setup-x.y.z.exe`**：标准安装程序（含桌面快捷方式与自动更新，**推荐日常使用**）。
+- **`aetherai-x.y.z.exe`**：单文件便携版（免安装，双击即用）。
+
+> **Windows SmartScreen 提示**：本项目由独立开发者维护，未购买商业代码签名证书。首次运行若提示「Windows 已保护你的电脑」，点击 **更多信息 → 仍要运行** 即可（详见 [docs/smart-screen-faq.md](./docs/smart-screen-faq.md)）。
+
+### 2. 终端 TUI、无头 CLI 与 Node SDK（Node.js ≥ 22）
 
 ```bash
-# 全局安装 CLI 与 TUI
+# 全局安装无头 CLI 与 Node SDK
 npm install -g aetherai
 
-# 启动交互式终端 TUI 工作台（支持历史漫游、Diff 预审与回滚）
-aether tui
-
-# 在终端中快速续接特定历史会话
-aether tui --session 42
+# 列出已配置模型
+aether --list-models
 
 # 单次命令执行任务
 aether "运行测试套件并修复失败的单元测试" --model deepseek
 
-# 跨模型快速打分评测
-aether eval "用 Rust 写一个二分查找" --models claude-3-7-sonnet,deepseek-reasoner
+# 预览命令的权限判定（dry-run，不含运行时沙箱完整校验）
+aether rules check "npm test" --mode plan
 
-# 启动供外部脚本或子 Agent 接入的 JSONL RPC 守护服务
+# 启动无头 JSONL RPC 服务
 aether --mode rpc
+
+# 从源码启动交互式 Ink 7 终端 TUI（首次需先安装 app/ 与 app/tui/ 依赖）：
+cd app && npm install
+cd tui && npm install && cd ..
+node cli.js tui
+node cli.js tui --session 42
 ```
 
-### 3. 首次配置模型提供商
+> **说明**：交互式 Ink 7 终端 TUI（`app/tui/`）目前通过源码检出并在 `app/`（含 `better-sqlite3` 与共享运行时）及 `app/tui/` 安装依赖后运行；已发布的 `aetherai` npm 包包含无头 CLI 与无 Electron 依赖的 SDK（`aetherai/sdk`）。
 
-启动应用后，前往侧栏 **设置 → 模型提供商 (Providers)** 添加至少一个 API 接口。Aether 原生支持 OpenAI、Anthropic、Gemini 等协议格式，常见配置如下：
+### 3. 配置模型提供商
 
-| 接入方式 | 协议格式 | Base URL 示例 | 适用场景说明 |
+打开 **设置 → 模型提供商 (Providers)** 添加至少一个接口（支持 OpenAI Chat `/chat/completions`、Anthropic `/messages`、OpenAI Responses `/responses`；Gemini 可通过 OpenRouter 等 OpenAI 兼容接口接入）：
+
+| 接入方式 | 协议格式 | Base URL 示例 | 适用场景 |
 | :--- | :--- | :--- | :--- |
-| **DeepSeek 官方** | OpenAI 兼容 | `https://api.deepseek.com/v1` | 国内直连稳定，日常代码编写与任务处理性价比高 |
-| **OpenRouter / 聚合接口** | OpenAI 兼容 | `https://openrouter.ai/api/v1` | 单一密钥可同时调用 Claude、GPT、Gemini、Qwen 等模型，适合用于竞技场对比 |
-| **Ollama / LM Studio** | OpenAI 兼容 | `http://127.0.0.1:11434/v1` | 纯本地显卡推理，无需 API Key，支持完全断网环境运行 |
+| **DeepSeek 官方** | OpenAI 兼容 | `https://api.deepseek.com/v1` | 国内直连稳定，日常编码性价比高 |
+| **OpenRouter / 聚合接口** | OpenAI 兼容 | `https://openrouter.ai/api/v1` | 单密钥调用 Claude / GPT / Gemini / Qwen，适合 **Arena** 对比 |
+| **Ollama / LM Studio** | OpenAI 兼容 | `http://127.0.0.1:11434/v1` | 纯本地推理，无需 API Key，支持离线运行 |
 
-### 4. 从源码构建运行
+### 4. 从源码构建或体验本地 Demo
 
 ```bash
 git clone https://github.com/TQSY114514/Aether.git
 cd Aether
 
 # Windows：自动安装依赖、编译前端并启动 Electron
-.\start.bat          # PowerShell（检测到 git HEAD 变更会自动重编前端；加 --build 强制重编）
+.\start.bat          # PowerShell（检测到 git HEAD 变更自动重编前端；加 --build 强制重编）
 
-# macOS / Linux：默认进入终端 TUI；附加 --desktop 参数启动桌面 GUI
+# macOS / Linux：首次安装 TUI 依赖后启动终端 TUI；加 --desktop 启动桌面 GUI
+(cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
 ```
 
----
-
-## 核心子系统说明
-
-### 一、 AutoMemory · 结构化长期记忆与项目大脑
-
-Aether 的长期记忆系统基于 SQLite（WAL 模式）、FTS5 全文索引与本地知识图谱（`kg_nodes` / `kg_edges`）构建，而非简单的平面文本或单文件 YAML。它采用 **预取（Prefetch）+ 异步同步（Sync）** 的双通道架构：
-
-- **零延迟上下文预取（Prefetch）**：每次发送消息前，系统在本地数据库中进行关键词与图谱检索（耗时 `< 2ms`），直接将相关记忆拼入本轮上下文，**无需消耗额外的 LLM 工具调用轮次**。
-- **后台防抖提炼（Sync）**：每轮对话结束后，后台静默提取新出现的实体、技术决定与用户偏好，经 Jaccard 相似度去重后落盘，不阻塞主对话流。
-
-#### 记忆分类与作用域
-
-| 类型 (`type`) | 作用域与注入策略 | 记录内容示例 |
-| :--- | :--- | :--- |
-| **`project`（项目大脑）** | 绑定当前工作区目录（Workspace），**每轮固定置顶注入** | 仓库架构约定、构建命令、模块边界、核心技术选型 |
-| **`preference`（用户偏好）** | 全局生效，按相关性匹配注入 | 代码风格习惯、回复详略程度、常用语言与框架偏好 |
-| **`fact`（客观事实）** | 全局或工作区隔离，按 FTS5 关键词检索注入 | 环境变量位置、服务器端口约定、已确认的业务规则 |
-| **`context`（会话摘要）** | 跨会话背景索引 | 阶段性任务进度、长对话压缩后的历史上下文结论 |
-| **`review`（待复核项）** | 冲突或待确认条目 | 与既有记忆发生矛盾、需人工裁决保留或覆盖的记录 |
-
-#### 记忆安全与管理特性
-
-1. **`AGENTS.md` 自动发现**：当工作区指向具体代码仓库时，系统自动扫描并注入根目录下的 `AGENTS.md` 或 `AETHER.md` 规范文件。
-2. **零打扰隐形化与注入来源透明化（Why Injected）**：记忆管理完全隐形化、零打扰。每轮回复头部以极简黑白胶囊展示 `[Memory · X hits]`，点击弹出轻量 Popover 查看命中条目及具体触发原因（Why Injected），支持一键移除与「Pin 固定到 AGENTS.md」（内置真实路径防越界校验）；当检测到重复工作流时，对话底部内联提示生成 `SKILL.md`。
-3. **跨工作区防串味（Fail-Closed Isolation）**：A 项目的工作区记忆严格限制在 A 目录内生效，不会泄漏到 B 项目的对话上下文中。
-4. **外部内容降权沙箱（`<untrusted_memory>`）**：由网页抓取或外部工具产生的记忆会自动标记为 `origin='external'`，注入时置于末尾并用 `<untrusted_memory>` 标签隔离，防止间接提示词注入（Indirect Prompt Injection）。
-5. **记忆向技能演进（Memory → Skill Bridge）**：支持将高频复用的项目记忆自动聚类，生成可复用的 `SKILL.md` 技能草稿。
+仓库内还包含浏览器端交互演示页（`45s Interactive Workbench Demo`），位于 [website/](./website/README.md)（先在 `app/` 安装依赖，再执行 `cd website && npm ci && npm run dev`）。
 
 ---
 
-### 二、 类终端 Soft-CWD、CodeMirror 灰字补全与极简工作台
-
-Aether 采用类终端的 Soft-CWD 策略（告别繁琐的工作区隔离与目录筛选负担），让文件跳转、实时状态感知与输入体验直接对齐一线编码 Agent：
-
-- **收敛至三项主线导航**：一级导航精简为 `Chat`（主对话 + 流式实时 `<SubagentDeck>` 与 `<AgentPlanTrace>` + 内联 Diff 回退）、`Arena`（同屏多模型实证竞技场）与 `Settings`（统一服务商、Feature Flags 与 MCP）。
-- **Soft-CWD 与跨目录自由跳转 (`CwdNavigator.tsx` / `FileTree.tsx`)**：保留轻量当前目录起点（支持收藏 ⭐、资源管理器定位与 `cd` 复制），解除文件树锁死，可沿上级目录或任意路径自由浏览，点击消息/工具块中的文件路径即可直达跳转。
-- **侧栏优先级排序与全文检索**：左侧会话按 **待确认 (`needsInput`) → 运行中 (`running`) → 报错/未读 (`attention`) → 置顶 (`pinned`) → 日期分组** 智能置顶排序，配合 `@tanstack/react-virtual` 虚拟滚动与 FTS5 全局消息搜索（`Ctrl+K`）。
-- **CodeMirror 6 行内灰字与 Tab 补全**：以原生 `Decoration.widget` 实现零错位行内灰字，具备中文输入法 `isComposing` 保护、斜杠离散参数链式补全（`/mode`、`/effort`、`/role`）、`@`/`#`/`!` 引用预览，以及默认关闭的空闲下一句预测开关（`composer.nextPromptPrediction`）。
-- **合一 HUD 与可选桌面伙伴 Aether 娘**：底栏聚焦 `[Plan / Act / YOLO 模式]`、`[主模型]`、`[思考强度 Effort]`、`[Token/费用与回退]` 四项核心控件；可在设置中开启可选侧栏陪伴角色 **Aether 娘**（`ux.mascotCompanion`）。
-
----
-
-### 三、 Arena 2.0 · 多模型并发评测与胜者补丁落盘
-
-内置竞技场用于在实际工作负载下量化评估不同模型的表现，并打通从评测到生产落盘的最后一公里：
-
-| 功能模块 | 工作机制 |
-| :--- | :--- |
-| **同屏并发盲测** | 单条提示词同时下发给 2～4 个选定模型（或同一模型的不同 Temperature / System Prompt），并排流式渲染输出。 |
-| **分意图 ELO 计分** | 系统根据提示词自动归类任务意图（`编程 Coding` / `推理 Reasoning` / `翻译写作 Translation`），投票后分别计算各领域的本地 ELO 积分。 |
-| **客观与 Agent 基准套件** | 内置代码生成、算法实现与 Agent 调试自动化评测套件（`objectiveArena.js` / `agentArena.js`），支持重跑统计准确率、首字延迟、Token 成本与工具调用成功率。 |
-| **胜者补丁一键落盘 (`Winner Patch`)** | 盲测分出胜负后，可直接点击将获胜模型的代码 Diff 无损写入当前本地工作区（`arena:apply-patch`），无需手动复制粘贴。 |
-| **报告导出** | 支持将对比结果导出为结构化 Markdown 报告或可视化对比卡片。 |
-
----
-
-### 四、 Plan / Act / YOLO 执行门禁、Soft-CWD 与写前快照回退
-
-Aether 告别繁琐的 6 轴权限矩阵与频繁弹窗打断，收敛为清晰的 `Plan` / `Act` / `YOLO` 三态执行体系与 Soft-CWD 宽松目录策略，并以写前快照作为安全护城河：
-
-| 模式 | 行为规则 | 适用场景 |
-| :--- | :--- | :--- |
-| **`Plan`（只读规划模式）** | 禁用一切写文件与状态变更命令；放行项目内代码读取、Grep/Glob 搜索与只读 Git 探路，输出结构化 `session_plan` | 架构探讨、代码走读、改动前方案评估 |
-| **`Act`（行动执行模式 · 默认）** | 工作区及常规用户目录（Soft-CWD）的读写、常规编辑与构建测试命令**默认自动执行，不再弹窗打断**。每轮 Turn 写操作前捕获轻量快照（`git stash create` 树对象或 `.aether/snapshots/<turnId>`），内联红绿 Diff 卡片并提供 `[Revert / 一键撤回]` 按钮。 | 日常编码协作、自动化重构与功能实现 |
-| **`YOLO`（全自主免打扰模式）** | 显式开启后跳过所有高危交互弹窗以换取极致执行流，同时继续保留系统关键目录擦除拦截与敏感凭证推送守卫（`prePushGuard`）。 | 高度信任的自动化脚本与快速原型冲刺 |
-
-#### 仅保留 2 类真正高危操作的拦截门禁（Act 模式）
-
-在 `Act` 模式下，常规用户路径畅通无阻，仅遇到以下高危操作时触发人工确认卡片：
-1. **敏感凭证**：修改敏感凭据文件（`.env*`, `*.pem`, `*.key`）；
-2. **破坏性命令**：执行破坏性或高风险 Shell（包含 `rm -rf`, `git reset --hard`, `git push --force`, 或未知外部脚本管道下载执行）。
+## 架构一览
 
 ```mermaid
 flowchart LR
@@ -194,75 +130,117 @@ flowchart LR
   RiskCheck -- "存在高危操作" --> Confirm["人工确认卡片"]
   RiskCheck -- "安全 / Soft-CWD" --> Snap
   Confirm -- "批准执行" --> Snap
-  Snap --> Exec["执行后端<br/>(Local / Docker / SSH)"]
+  Snap --> Exec["执行后端<br/>(Local / Docker)"]
   Exec --> InlineDiff["内联红绿 Diff 卡片<br/>+ 一键 [Revert] 撤回"]
   InlineDiff --> Sanitize["toolResultMiddleware<br/>(脱敏 + 大输出溢出落盘)"]
   Sanitize --> Loop["下一轮循环"]
 ```
 
----
-
-### 五、 自适应思考深度、Hashline 锚定编辑与前缀缓存安全路由
-
-- **5 档自适应思考深度（Thinking Budget）**：在输入框内按回合精细调节推理深度（`minimal 1k`、`low 2k`、`medium 8k`、`high 16k`、`max 32k tokens`），原生兼容以 Token 预算驱动（Claude 3.7 Sonnet、DeepSeek R1、Qwen-Reasoner）与以布尔开关驱动（`enable_thinking`）的主流推理模型。
-- **Hashline 哈希锚定代码编辑（Hashline Edits）**：在 `patchEngine.js` 中引入行内容哈希锚定算法，防止多文件或长上下文并发改写时的行号漂移与补丁错位冲突。
-- **前缀缓存安全双层路由（Prefix-Cache-Safe Two-Layer Router）**：固定 10 个顶层常驻工具 Schema（`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`），彻底消除动态增删工具导致的模型 API Prompt Prefix-Cache 失效，缓存命中率提升至 ~100%；多角色子代理（`Explorer`、`Implementer`、`Verifier`）挂载专属工具池，非核心工具通过 `call_extended_tool` 二级安全网关转发。
-- **异常自愈机制**：自动清理中断遗留的孤儿 `tool_calls` 记录（防止会话因未闭合的工具调用而永久报错 400）；工具失败时自动触发缩小范围重试（`tryShrinkRetry`）。
-- **实时成本与预算熔断**：状态栏实时显示当前迭代步数、单轮预估 Token、累计成本及预算上限，达到阈值时自动暂停 Agent 循环。
+`CORE_10_TOOLS` 固定的 10 个顶层 Schema：
+`read_file`, `edit_file`, `write_file`, `grep_search`, `glob_files`, `run_command`, `ask_user`, `session_plan`, `dispatch_subagent`, `call_extended_tool`。
 
 ---
 
-### 六、 扩展体系：Skills、MCP 与多执行后端
+## 核心子系统详情
 
-- **Skills（技能包）**：支持导入或编写带有 `permissions:` 权限声明（声明所需文件系统、网络或 Shell 权限）的 `SKILL.md` 模块，与权限引擎联动校验。
-- **MCP（Model Context Protocol）**：支持挂载外部 stdio MCP 工具服务器，系统自动为工具添加 `server__tool` 命名空间前缀以防止多服务同名冲突，输出统一经过 `toolResultMiddleware` 脱敏处理。
-- **多执行后端（Execution Backends）**：命令与代码执行支持在 **本地进程 (`local`)**、**Docker 容器沙箱 (`docker`)** 与 **远程 SSH 主机 (`ssh`)** 之间切换。
+<details>
+<summary><strong>1. 工作台 UI、Soft-CWD 与主题系统</strong></summary>
 
----
+- **2×3 侧栏底部导航 + 常驻 38px 活动栏**：左侧底部直达 `对话 / 竞技场 / 模型 / 记忆 / 插件 / 设置`；右侧常驻活动栏提供 `概览`（快捷入口、异步 `gh` Pull Request、按会话隔离的子智能体、产物与 Git 快照）、`变更`、`子智能体`、`文件`、`预览`、`终端`。
+- **侧栏优先级排序与全文检索**：按 `needsInput` → `running` → `attention` → `pinned` → 日期分组排序，配合 `@tanstack/react-virtual` 虚拟滚动与 FTS5 全局检索（`Ctrl+K`）。
+- **Soft-CWD 与跨目录自由跳转**：保留轻量起点目录（收藏 ⭐、资源管理器定位、`cd` 复制），不锁死文件树，点击消息或工具块中的路径即可直达。
+- **CodeMirror 6 行内灰字补全与合一 HUD**：支持中文输入法 `isComposing` 保护、斜杠离散参数链式补全（`/mode`、`/effort`、`/role`）、`@`/`#`/`!` 引用预览与默认关闭的下一句预测（`composer.nextPromptPrediction`）；底栏集中放置 `[Plan / Act / YOLO]`、`[主模型]`、`[思考强度]`、`[Token/费用与回退]`。
+- **6 套内置主题 + Auto**：含 **暖纸墨稿（Archival Atelier）**、**暖炭黄铜（Obsidian Foundry）**、**瑞士工图（Drafting Ledger）** 以及蓝/复古/金属心等主题，流式回复支持可重置空闲超时（默认 120s，适配推理模型长输出），遵循 [docs/ui-design.md](./docs/ui-design.md) 统一动效规范。
 
-### 七、 多模态原生支持与 SQLite 图片持久化
+</details>
 
-Aether 提供第一类公民的多模态开发支持，摆脱对任何第三方图床的依赖：
-- **剪贴板即时粘贴与多图拖拽**：在输入框内直接 `Ctrl+V` 粘贴剪贴板截图或拖拽多张图片附件，实时生成缩略图。
-- **本地 SQLite 持久化**：消息附件完整落盘于 SQLite `message.attachment` 列，通过自愈动态迁移 (`addCol`) 平滑升级。
-- **富媒体气泡自适应呈现**：在用户消息气泡中以自适应卡片展示单图或多图预览，保留图片原始比例并支持点击查看。
-- **跨会话与分叉 100% 还原**：会话切换、会话分叉 (`forkSession`) 以及应用重启后图片完全保留，不发生丢失或失效。
+<details>
+<summary><strong>2. AutoMemory · 结构化长期记忆与项目大脑</strong></summary>
+
+基于 SQLite WAL、FTS5 全文索引与本地知识图谱（`kg_nodes` / `kg_edges`），采用 **预取（`<2ms`）+ 后台防抖同步** 双通道架构。
+
+| 类型 | 作用域与注入策略 | 内容示例 |
+| :--- | :--- | :--- |
+| **`project`** | 绑定当前 `workspace`，**固定置顶注入** | 仓库架构约定、构建命令、模块边界 |
+| **`preference`** | 全局生效，按相关性匹配注入 | 代码风格、回复详略、偏好库 |
+| **`fact`** | 全局或工作区隔离，按 FTS5 匹配注入 | 端口约定、环境位置、已确认规则 |
+| **`context`** | 跨会话摘要索引 | 阶段进度、长对话压缩结论 |
+| **`review`** | 冲突复核队列 | 与既有记忆矛盾、待裁决条目 |
+
+安全与透明化：
+- 自动发现并注入根目录 `AGENTS.md` / `AETHER.md`。
+- 回复头部 `[Memory · X hits]` 胶囊展示命中原因（*Why Injected*），支持一键移除与「Pin 固定到 AGENTS.md」（真实路径防穿越校验）。
+- `getMemoriesScoped` 跨工作区严格隔离，防止项目记忆串味。
+- 网页/外部工具写入的记忆自动标记 `origin='external'`，用 `<untrusted_memory>` 隔离以防间接提示词注入。
+- 重复模式聚类为可复用 `SKILL.md` 草稿（`memorySkillBridge`）。
+
+</details>
+
+<details>
+<summary><strong>3. Arena 2.0 · 多模型并发评测与胜者补丁落盘</strong></summary>
+
+| 功能模块 | 工作机制 |
+| :--- | :--- |
+| **同屏并发盲测** | 单条提示词同时下发至 2～4 个模型（或同模型多 Temperature / System Prompt），并排流式渲染。 |
+| **分意图 ELO 计分** | 自动归类任务意图（`编程 Coding` / `推理 Reasoning` / `翻译写作 Translation`），分别累计本地 ELO。 |
+| **客观与 Agent 基准套件** | 内置 `objectiveArena.js` / `agentArena.js`，量化准确率、首字延迟、Token 成本与工具成功率。 |
+| **胜者补丁一键落盘** | 盲测分出胜负后一键应用获胜模型的 Diff 至本地工作区（`arena:apply-patch`）。 |
+| **报告导出** | 导出结构化 Markdown 报告或可视化对比卡片。 |
+
+</details>
+
+<details>
+<summary><strong>4. Plan / Act / YOLO 门禁、思考深度与运行时自愈</strong></summary>
+
+| 模式 | 行为规则 | 适用场景 |
+| :--- | :--- | :--- |
+| **`Plan`** | 禁用写文件与状态变更命令，仅放行只读检索与结构化 `session_plan` | 架构评估、任务拆解 |
+| **`Act`（默认）** | 工作区及 Soft-CWD 常规操作默认自动执行，写前快照 + 内联 `[Revert]`；仅对敏感凭证（`.env*`、`*.pem`、`*.key`）与破坏性命令（`rm -rf`、`git reset --hard`、`git push --force`、管道执行未知脚本）确认 | 日常编码、重构、排错 |
+| **`YOLO`** | 跳过高危确认弹窗，保留系统关键目录擦除拦截与推送守卫 | 受信任的本地自动化 |
+
+其他运行时特性：
+- **5 档自适应思考深度**：`minimal 1k`、`low 2k`、`medium 8k`、`high 16k`、`max 32k tokens`（兼容 Token 预算与 `enable_thinking` 开关模型）。
+- **Hashline 哈希锚定编辑**：`patchEngine.js` 按行内容哈希锚定，减少多文件/长上下文并发编辑时的行号漂移。
+- **孤儿工具调用自愈**：重载会话时自动清理未闭合 `tool_calls`，避免永久触发 HTTP 400。
+- **实时成本与预算熔断**：状态栏实时展示迭代步数、预估 Token、累计成本，达上限自动停止循环。
+
+</details>
+
+<details>
+<summary><strong>5. 扩展体系与多模态原生持久化</strong></summary>
+
+- **Skills（`SKILL.md`）**：通过 `permissions:` 声明所需权限（`filesystem` / `network` / `shell`）并与权限引擎联动。
+- **MCP**：挂载外部 stdio MCP 服务器，自动添加 `server__tool` 命名空间前缀，结果统一经过 `toolResultMiddleware` 脱敏。
+- **多执行后端**：`run_command` 支持在 **本地 (`local`)** 与 **Docker 容器 (`docker`)** 间切换（`app/electron/exec/` 另提供 `ssh` 后端模块）。
+- **多模态原生持久化**：剪贴板粘贴或拖拽多图直接落盘 SQLite `message.attachment`，会话切换、分叉与重启不丢失，无需第三方图床。
+
+</details>
+
+<details>
+<summary><strong>可选侧栏桌面伙伴（Aether 娘）</strong></summary>
+
+<p align="center">
+  <img src="./assets/readme-mascot.webp" width="220" alt="Aether 娘 — 可选侧栏桌面陪伴角色" />
+</p>
+
+<p align="center">
+  可通过设置中的 <code>ux.mascotCompanion</code> 按需开启或关闭。
+</p>
+
+</details>
 
 ---
 
 ## 致谢 (Acknowledgements)
 
-Aether 站在这些开源项目、开发工具与工程先驱的肩膀上。以下仅为设计思想上的启发与致意；随 Aether 打包的 npm 生产依赖详见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
+Aether 的核心架构与交互启发自 [Claude Code](https://claude.ai/code)、[OpenAI Codex CLI](https://github.com/openai/codex)、[pi (`pi-mono`)](https://github.com/badlogic/pi-mono)、[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi)、[Aider](https://github.com/Aider-AI/aider)、[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes Agent](https://github.com/NousResearch/hermes-agent)、[Alma](https://github.com/yetone/alma) 与 [springy-cursor](https://github.com/TQSY114514/springy-cursor)。
 
-### 核心理念启发
-- **[Claude Code](https://claude.ai/code) (Anthropic)** — 级联式项目指令发现、生命周期钩子模型与渐进式权限阶梯。
-- **[OpenAI Codex CLI](https://github.com/openai/codex)** — 基于证据的验证闭环、单键权限快捷操作与检查点回退。
-- **[pi (`pi-mono`)](https://github.com/badlogic/pi-mono) (Mario Zechner)** — Agent 消息与传输层解耦、统一事件流与运行中转向（steering）。
-- **[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi) & [robomp](https://github.com/can1357/oh-my-pi/tree/main/python/robomp)** (Can Bölük / Stencil Labs, [omp.sh](https://omp.sh)) — 哈希锚定编辑、符号级代码智能、本地词级/二元词灰字补全与多 Worktree 子代理编排。
-- **[Aider](https://github.com/Aider-AI/aider)** — 容错的 SEARCH/REPLACE 补丁流程与 Git 原生编辑体验。
-- **[OpenClaw](https://github.com/openclaw/openclaw)** — 上下文压缩规划、工具调用异常修复与工具结果脱敏。
-- **[Hermes Agent](https://github.com/NousResearch/hermes-agent)** — 迭代预算与优雅收尾、SQLite + FTS5 长期记忆、本地 Prompt Cache 遥测，以及历史灰字补全与下一步提示词预测。
-- **[Alma](https://github.com/yetone/alma) (`yetone/alma`)** — 零依赖标准库 Go 侧车网关、平滑滑动光标、词级流式渐显与低掉帧的侧栏优先桌面布局。
-- **[springy-cursor](https://github.com/TQSY114514/springy-cursor)**（基于 Neovide-Cursor，MIT）— 输入框 HiDPI Canvas 光标所采用的四顶点解析临界阻尼弹簧物理。
-- **[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)** — 本地网关回环绑定与 HTTP Host 头校验，以及高密度侧边栏布局。
-- **[Qwen Code](https://github.com/QwenLM/qwen-code) & [Qwen-Coder](https://github.com/QwenLM/Qwen3-Coder) (Alibaba Cloud)** — Git Worktree 隔离的多模型竞技场与思考参数自适应。
-
-### 其他体验与工程参考
-- **编程 Agent、终端与编辑器工具**：[OpenCode](https://github.com/sst/opencode) · [ZCode](https://github.com/zai-org/ZCode) · [Gemini CLI](https://github.com/google-gemini/gemini-cli) · [aichat](https://github.com/sigoden/aichat) · [Cline](https://github.com/cline/cline) · [Roo Code](https://github.com/RooVetGit/Roo-Code) · [Continue](https://github.com/continuedev/continue) · [Cursor](https://cursor.com) · [Trae](https://trae.ai) · [Crush](https://github.com/charmbracelet/crush) · [Search](https://github.com/driceroland/Search) · [Warp Agent CLI](https://www.warp.dev/agent-cli) · [Kiro](https://aws.amazon.com/q/developer/) · [DS4](https://gist.github.com/antirez) · [Evolver](https://github.com/EvoMap/evolver) · [Google DeepMind Antigravity](https://deepmind.google)。
-- **记忆、安全与架构**：[AgentMemoryRepo](https://github.com/AgentMemoryRepo/agentmemoryrepo) · [Wish](https://github.com/WindustH/wish-core) · [Open Math Harness](https://github.com/openmathmodel/open-math-harness)。
-- **评测、编排与代码审查**：[LMSYS Chatbot Arena](https://chat.lmsys.org/) · [SWE-bench](https://www.swebench.com/) · [Paperclip](https://github.com/paperclipai/paperclip) · [OpenHands](https://github.com/All-Hands-AI/OpenHands) · [Jules](https://jules.google.com) · [Grok Build](https://x.ai) · [Amp](https://ampcode.com) · [Devin Desktop (Windsurf)](https://windsurf.com) · [CodeRabbit](https://coderabbit.ai) · [Sourcery](https://sourcery.ai) · [Greptile](https://greptile.com) · [Amazon Q Developer](https://aws.amazon.com/q/developer/) · [Kilo Code](https://kilocode.ai) · [GitHub CodeQL](https://codeql.github.com/)。
-
-### 核心基础设施与 UI 生态
-- **运行时、构建与多语言核心**：[Electron](https://www.electronjs.org) · [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) (Joshua Wise) · [Ink v5](https://github.com/vadimdemedes/ink) (Vadim Demedes) · [React](https://react.dev) · [Zustand](https://github.com/pmndrs/zustand) (Poimandres) · [Tailwind CSS](https://tailwindcss.com) · [Vite](https://vite.dev) / [Rolldown](https://rolldown.rs) · [Rust](https://www.rust-lang.org) · [Go](https://go.dev) · [Python](https://www.python.org)（[uv](https://docs.astral.sh/uv/)）· [WebAssembly](https://webassembly.org)。
-- **测试与验证生态**：[Vitest](https://vitest.dev) · [Playwright](https://playwright.dev)。
-- **UI、编辑器与内容渲染管线**：[CodeMirror 6](https://codemirror.net) · [TanStack Virtual](https://tanstack.com/virtual) · [Motion](https://motion.dev) · [highlight.js](https://highlightjs.org) · [Lucide Icons](https://lucide.dev) · [DOMPurify](https://github.com/cure53/DOMPurify) · [Marked](https://marked.js.org) · [KaTeX](https://katex.org)。
-- **设计工程与动效参考**：[Microsoft Fluent 2](https://fluent2.microsoft.design/layout) · [IBM Carbon](https://carbondesignsystem.com/building-blocks/foundations/spacing/overview)（`DESIGN.md` 4px 网格与高密度桌面布局）· [affectUI](https://github.com/flohoeller/affectui)（Trace Waterfall、Context Map 与容器查询 Agent UI 实践）· [Emil Kowalski](https://emilkowal.ski)（统一缓动曲线、原点感知 Popover 与按压微交互）· [Impeccable](https://github.com/pbakaus/impeccable) · [LottieFiles Motion Design Skill](https://github.com/LottieFiles/motion-design-skill) · [Anthropic Frontend Aesthetics](https://platform.claude.com/cookbook/coding-prompting-for-frontend-aesthetics)（`docs/ui-design.md` 去 AI-Slop 视觉准则）。
-- **组件与协议设计**：[Model Context Protocol (MCP)](https://modelcontextprotocol.io) · [shadcn/ui](https://github.com/shadcn-ui/ui) · [Magic UI](https://github.com/magicuidesign/magicui) · [cc-switch](https://github.com/farion1231/cc-switch) · [new-api](https://github.com/QuantumNous/new-api)。
+完整的启发项目与基础设施生态清单见 [docs/acknowledgements.md](./docs/acknowledgements.md)；随包分发的 npm 生产依赖详见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)。
 
 ---
 
 ## 参与贡献与许可
 
-- **问题反馈与功能建议**：请提交至 [GitHub Issues](https://github.com/TQSY114514/Aether/issues/new)。
-- **开发规范**：提交代码前请查阅 [CONTRIBUTING.md](./CONTRIBUTING.md)、[CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md)、[AGENTS.md](./AGENTS.md)、[docs/README.md](./docs/README.md) 与 [docs/roadmap.md](./docs/roadmap.md)。
-- **开源协议**：[MIT](./LICENSE)（第三方开源组件声明见 [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md)） © 2025-2026 Aether
+- **问题反馈与建议**：[GitHub Issues](https://github.com/TQSY114514/Aether/issues/new)
+- **相关文档**：[CONTRIBUTING.md](./CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) · [AGENTS.md](./AGENTS.md) · [docs/README.md](./docs/README.md) · [docs/roadmap.md](./docs/roadmap.md)
+- **开源协议**：[MIT](./LICENSE) © 2025–2026 Aether
