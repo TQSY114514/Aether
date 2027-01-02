@@ -330,7 +330,7 @@ export default function OverviewPanel({
   return (
     <div className={`h-full flex flex-col min-h-0 bg-[var(--bg-secondary)] text-[var(--text-primary)] ${className}`}>
       {/* Header */}
-      <div className="h-10 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))]">
+      <div className="h-10 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))] app-drag">
         <h2
           className="text-[13px] font-semibold tracking-tight truncate"
           style={{ fontFamily: 'var(--heading-font, var(--font-sans))' }}

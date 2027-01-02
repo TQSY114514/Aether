@@ -88,7 +88,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
 
   return createPortal(
     <div
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="fixed inset-0 flex items-center justify-center p-4 animate-backdrop-fade motion-reduce:animate-none"
       style={{ zIndex: 'var(--z-modal, 200)', backgroundColor: 'rgba(0,0,0,0.45)' }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}
       role="dialog"
@@ -96,7 +96,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
       aria-label={t('evolve.title', 'Evolution Loop')}
     >
       <div
-        className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-[10px] border p-4 shadow-lg space-y-3"
+        className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-[10px] border p-4 shadow-lg space-y-3 animate-modal-enter motion-reduce:animate-none"
         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }}
       >
         <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>

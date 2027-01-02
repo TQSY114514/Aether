@@ -121,12 +121,14 @@ export default function SettingPage({ initialDomain = 'general' }: { initialDoma
       </div>
 
       {/* Domain Content View (lazy-mount, keep alive to preserve scroll/state) */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 z-10 max-w-4xl scroll-bounce">
-        <div className={activeDomain === 'general' ? '' : 'hidden'}><GeneralDomain /></div>
-        <div className={activeDomain === 'providers-routing' ? '' : 'hidden'}><ProvidersRoutingDomain /></div>
-        <div className={activeDomain === 'agent-runtime' ? '' : 'hidden'}><AgentRuntimeDomain /></div>
-        <div className={activeDomain === 'extensions-mcp' ? '' : 'hidden'}><ExtensionsMcpDomain /></div>
-        <div className={activeDomain === 'memory-evolution' ? '' : 'hidden'}><MemoryEvolutionDomain /></div>
+      <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 z-10 scroll-bounce">
+        <div className="max-w-4xl">
+          <div className={activeDomain === 'general' ? '' : 'hidden'}><GeneralDomain /></div>
+          <div className={activeDomain === 'providers-routing' ? '' : 'hidden'}><ProvidersRoutingDomain /></div>
+          <div className={activeDomain === 'agent-runtime' ? '' : 'hidden'}><AgentRuntimeDomain /></div>
+          <div className={activeDomain === 'extensions-mcp' ? '' : 'hidden'}><ExtensionsMcpDomain /></div>
+          <div className={activeDomain === 'memory-evolution' ? '' : 'hidden'}><MemoryEvolutionDomain /></div>
+        </div>
       </div>
     </div>
   )

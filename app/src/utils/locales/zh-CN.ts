@@ -235,7 +235,7 @@ const strings: Record<string, string> = {
   "chat.no_session": "选择或新建一个对话以开始",
   "chat.placeholder": "输入消息…（Shift+Enter 换行）",
   "chat.plan_first": "先规划：只读任务拆解，不改文件",
-  "chat.queue": "排队中",
+  "chat.queue": "排队中 ({0})",
   "chat.regenerate": "重新生成",
   "chat.retry": "重试",
   "chat.search_count_unit": "条",

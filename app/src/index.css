@@ -634,9 +634,31 @@ select[class]:open {
 [dir="rtl"] select[class] {
   background-position: left 0.55rem center;
 }
+[dir="rtl"] pre,
+[dir="rtl"] code {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+input[type="range"],
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
 
 .animate-fade-in {
   animation: fadeIn var(--dur-base) var(--ease-out) both;
+}
+
+@keyframes modalEnter {
+  from { opacity: 0; transform: translateY(4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.animate-modal-enter {
+  animation: modalEnter var(--dur-base) var(--ease-out) both;
+}
+.animate-backdrop-fade {
+  animation: fadeIn var(--dur-fast) var(--ease-out) both;
 }
 
 /* Message anchor flash: briefly rings the message a search jump landed on. */
@@ -693,7 +715,9 @@ select.border {
   button.border,
   select.border,
   .press-scale,
-  .animate-fade-in {
+  .animate-fade-in,
+  .animate-modal-enter,
+  .animate-backdrop-fade {
     animation: none !important;
     transition: none !important;
     transform: none !important;
