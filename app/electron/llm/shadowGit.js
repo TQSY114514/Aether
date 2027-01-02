@@ -386,7 +386,13 @@ function archiveCandidateSnapshot(sessionId, repoWorkspaceRoot, runId, candidate
   const cleanRels = (Array.isArray(relPaths) ? relPaths : [])
     .map((p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, ''))
     .filter((p) => p && !p.startsWith('..') && !path.isAbsolute(p))
-  if (cleanRels.length === 0) return { ok: false, ref: null, error: 'no_files' }
+  const existingRels = cleanRels.filter((p) => {
+    try {
+      const abs = path.resolve(tempWorkTree, p)
+      return fs.existsSync(abs)
+    } catch { return false }
+  })
+  if (existingRels.length === 0) return { ok: false, ref: null, error: 'no_files' }
   const initRes = ensureShadowRepo(sessionId, repoWorkspaceRoot)
   if (!initRes || !initRes.ok || !initRes.repoDir) {
     return { ok: false, ref: null, error: 'shadow_repo_unavailable' }
@@ -401,7 +407,7 @@ function archiveCandidateSnapshot(sessionId, repoWorkspaceRoot, runId, candidate
     execFileSync('git', [`--git-dir=${repoDir}`, 'read-tree', '--empty'], {
       env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
     })
-    execFileSync('git', [`--git-dir=${repoDir}`, `--work-tree=${tempWorkTree}`, 'add', '-A', '--', ...cleanRels], {
+    execFileSync('git', [`--git-dir=${repoDir}`, `--work-tree=${tempWorkTree}`, 'add', '-A', '--', ...existingRels], {
       cwd: tempWorkTree, env: gitEnv, stdio: ['ignore', 'pipe', 'pipe'], timeout: 5000, windowsHide: true,
     })
     const treeHash = execFileSync('git', [`--git-dir=${repoDir}`, 'write-tree'], {

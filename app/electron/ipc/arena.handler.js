@@ -169,7 +169,9 @@ function ensureArenaEvidenceTable(db) {
             );
             INSERT INTO ${ARENA_EVIDENCE_TABLE}_new
               (id, session_id, model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason, files_json, created_at)
-            SELECT id, session_id, model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason, files_json, created_at
+            SELECT id, session_id, model_id, model_name, provider_name, task_type, outcome,
+              CASE WHEN outcome = 'adopted' THEN NULL ELSE passed END,
+              adopted, rejected_reason, files_json, created_at
             FROM ${ARENA_EVIDENCE_TABLE};
             DROP TABLE ${ARENA_EVIDENCE_TABLE};
             ALTER TABLE ${ARENA_EVIDENCE_TABLE}_new RENAME TO ${ARENA_EVIDENCE_TABLE};

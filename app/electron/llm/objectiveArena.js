@@ -481,6 +481,7 @@ async function runObjectiveEvaluation({
   signal,
   onProgress,
   completeChatMessageFn,
+  maxOutputTokens,
 }) {
   const baseCwd = path.resolve(cwd || process.cwd())
   const selectedModels = Array.isArray(models) ? models : []
@@ -608,6 +609,9 @@ async function runObjectiveEvaluation({
         try {
           const callFn = completeChatMessageFn || completeChatMessage
           const prov = (db && typeof db.getProvider === 'function' ? db.getProvider(m.provider_id) : null) || {}
+          const callOptions = Number.isFinite(Number(maxOutputTokens)) && Number(maxOutputTokens) > 0
+            ? { max_tokens: Math.floor(Number(maxOutputTokens)) }
+            : undefined
           const res = await callFn({
             provider: {
               id: m.provider_id,
@@ -620,6 +624,7 @@ async function runObjectiveEvaluation({
               { role: 'system', content: systemPrompt },
               { role: 'user', content: enrichedUserPrompt },
             ],
+            ...(callOptions ? { options: callOptions } : {}),
             signal,
           })
           answer = res.content || ''
@@ -636,16 +641,18 @@ async function runObjectiveEvaluation({
             stderr: `Generation failed: ${e.message}`,
             durationMs: Date.now() - start,
             latencyMs: Date.now() - start,
-            cost: 0,
+            cost: null,
+            usageKnown: false,
+            costKnown: false,
             tokens: 0,
             patchApplied: false,
             filesModified: [],
           }
         }
 
-        const inPrice = Number(m.input_price_per_1k) || 0
-        const outPrice = Number(m.output_price_per_1k) || 0
-        const hasPricing = inPrice > 0 || outPrice > 0
+        const hasInRate = m.input_price_per_1k != null && Number.isFinite(Number(m.input_price_per_1k))
+        const hasOutRate = m.output_price_per_1k != null && Number.isFinite(Number(m.output_price_per_1k))
+        const hasPricing = hasInRate && hasOutRate
         const usageKnown = Boolean(usage)
         const costKnown = usageKnown && hasPricing
         const cost = costKnown ? computeCost(m, usage) : null
@@ -674,14 +681,19 @@ async function runObjectiveEvaluation({
         let archivedSnapshots = null
         if (patchRes.ok && patchRes.appliedCount > 0 && Array.isArray(patchRes.filesModified) && patchRes.filesModified.length > 0) {
           archivedSnapshots = {}
+          const realTempRoot = fs.realpathSync(modelTempDir)
           for (const rel of patchRes.filesModified) {
             try {
-              const abs = path.resolve(modelTempDir, rel)
-              const relCheck = path.relative(modelTempDir, abs)
-              if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
-              if (fs.existsSync(abs) && fs.statSync(abs).isFile()) {
-                const st = fs.statSync(abs)
-                archivedSnapshots[rel.replace(/\\/g, '/')] = { buf: fs.readFileSync(abs), mode: st.mode & 0o777 }
+              const abs = path.resolve(realTempRoot, rel)
+              const relCheck = path.relative(realTempRoot, abs)
+              if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+              if (fs.existsSync(abs)) {
+                const lstat = fs.lstatSync(abs)
+                if (lstat.isSymbolicLink() || !lstat.isFile()) continue
+                const realAbs = fs.realpathSync(abs)
+                const relReal = path.relative(realTempRoot, realAbs)
+                if (!relReal || relReal.startsWith('..') || path.isAbsolute(relReal)) continue
+                archivedSnapshots[rel.replace(/\\/g, '/')] = { buf: fs.readFileSync(realAbs), mode: lstat.mode & 0o777 }
               } else {
                 archivedSnapshots[rel.replace(/\\/g, '/')] = null
               }
@@ -873,11 +885,12 @@ async function runEvolutionLoop({
   const capUsd = Number(launch.spendCapUsd) || 1.0
   let spentUsd = 0
   let spendCapHit = false
+  let skippedOverBudget = false
   let spendUnknown = false
   const rawModels = []
-  const estimatedOutputTokens = 4096
+  const defaultMaxOutputTokens = 4096
 
-  // Run candidates respecting spendCapUsd hard stop (with pre-flight estimate + conservative missing-usage handling)
+  // Run candidates respecting spendCapUsd hard stop (with pre-flight estimate + output token cap + conservative missing-usage handling)
   for (const m of models) {
     if (signal && signal.aborted) break
     if (spentUsd >= capUsd) {
@@ -886,13 +899,23 @@ async function runEvolutionLoop({
     }
     const inPrice = Number(m?.input_price_per_1k) || 0
     const outPrice = Number(m?.output_price_per_1k) || 0
+    let candidateMaxOutputTokens = defaultMaxOutputTokens
     if (inPrice > 0 || outPrice > 0) {
-      const estInputTokens = Math.ceil(String(goal || '').length / 4) + 6000
-      const estCost = (estInputTokens / 1000) * inPrice + (estimatedOutputTokens / 1000) * outPrice
-      if (spentUsd + estCost > capUsd) {
-        spendCapHit = true
-        // Skip only this candidate so cheaper later models can still run.
+      // Conservative upper bound covering goal + max 24KB workspace source context snapshot.
+      const estInputTokens = Math.ceil(String(goal || '').length / 3) + 8500
+      const estInputCost = (estInputTokens / 1000) * inPrice
+      const remainingAfterInput = capUsd - spentUsd - estInputCost
+      if (remainingAfterInput < 0) {
+        skippedOverBudget = true
         continue
+      }
+      if (outPrice > 0) {
+        const affordableOut = Math.floor((remainingAfterInput / outPrice) * 1000)
+        if (affordableOut < 256) {
+          skippedOverBudget = true
+          continue
+        }
+        candidateMaxOutputTokens = Math.min(defaultMaxOutputTokens, affordableOut)
       }
     }
     const singleEval = await runObjectiveEvaluation({
@@ -903,6 +926,7 @@ async function runEvolutionLoop({
       updateScores: false,
       signal,
       db,
+      maxOutputTokens: candidateMaxOutputTokens,
     })
     const entries = Array.isArray(singleEval?.models) ? singleEval.models : []
     let sawUnknownInRound = false
@@ -923,6 +947,9 @@ async function runEvolutionLoop({
       // Stop launching additional candidates once spending can no longer be tracked accurately.
       break
     }
+  }
+  if (skippedOverBudget && rawModels.length === 0) {
+    spendCapHit = true
   }
 
   const candidates = rawModels.map((m, idx) => {
@@ -968,19 +995,23 @@ async function runEvolutionLoop({
       if (c.filesModified.length === 0) continue
       const tmpCand = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-archive-'))
       try {
+        const realTmpCand = fs.realpathSync(tmpCand)
         let relPaths = []
         if (c.archivedSnapshots && Object.keys(c.archivedSnapshots).length > 0) {
           for (const [rel, snap] of Object.entries(c.archivedSnapshots)) {
-            const dstAbs = path.resolve(tmpCand, rel)
-            const relCheck = path.relative(tmpCand, dstAbs)
-            if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
-            if (snap != null) {
-              fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
-              const buf = Buffer.isBuffer(snap) ? snap : snap.buf
-              fs.writeFileSync(dstAbs, buf)
-              if (!Buffer.isBuffer(snap) && typeof snap.mode === 'number') {
-                try { fs.chmodSync(dstAbs, snap.mode) } catch {}
-              }
+            if (snap == null) continue
+            const dstAbs = path.resolve(realTmpCand, rel)
+            const relCheck = path.relative(realTmpCand, dstAbs)
+            if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+            const parentDir = path.dirname(dstAbs)
+            fs.mkdirSync(parentDir, { recursive: true })
+            const realParent = fs.realpathSync(parentDir)
+            const relParent = path.relative(realTmpCand, realParent)
+            if (relParent.startsWith('..') || path.isAbsolute(relParent)) continue
+            const buf = Buffer.isBuffer(snap) ? snap : snap.buf
+            fs.writeFileSync(dstAbs, buf)
+            if (!Buffer.isBuffer(snap) && typeof snap.mode === 'number') {
+              try { fs.chmodSync(dstAbs, snap.mode) } catch {}
             }
             relPaths.push(relCheck.replace(/\\/g, '/'))
           }
@@ -988,23 +1019,23 @@ async function runEvolutionLoop({
           for (const rel of c.filesModified) {
             const srcAbs = path.resolve(workspaceDir, rel)
             const relCheck = path.relative(workspaceDir, srcAbs)
-            if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+            if (!relCheck || relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
             if (fs.existsSync(srcAbs) && fs.statSync(srcAbs).isFile()) {
-              const dstAbs = path.join(tmpCand, relCheck)
+              const dstAbs = path.join(realTmpCand, relCheck)
               fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
               fs.copyFileSync(srcAbs, dstAbs)
             }
           }
-          const applied = extractAndApplyPatches(tmpCand, c.rawResponse)
+          const applied = extractAndApplyPatches(realTmpCand, c.rawResponse)
           if (!applied || !applied.ok || !applied.appliedCount) continue
           relPaths = (applied.filesModified || []).map((f) => String(f).replace(/\\/g, '/'))
         }
         if (relPaths.length === 0) continue
         const arch = typeof shadowGit.archiveCandidateSnapshot === 'function'
-          ? shadowGit.archiveCandidateSnapshot(sessionId, workspaceDir, runId, c.candidateId, tmpCand, relPaths)
+          ? shadowGit.archiveCandidateSnapshot(sessionId, workspaceDir, runId, c.candidateId, realTmpCand, relPaths)
           : (() => {
-            const cp = shadowGit.commitCheckpoint(sessionId, tmpCand, {
-              affectedPaths: relPaths.map((f) => path.resolve(tmpCand, f)),
+            const cp = shadowGit.commitCheckpoint(sessionId, realTmpCand, {
+              affectedPaths: relPaths.map((f) => path.resolve(realTmpCand, f)),
               message: `${runId}_${c.candidateId}`,
               repoWorkspaceRoot: workspaceDir,
             })

@@ -152,7 +152,9 @@ describe('evolution loop core (PR #203)', () => {
 
       const repoDir = shadowGit.getShadowRepoDir(sid, tmpWs)
       const lsA = execFileSync('git', [`--git-dir=${repoDir}`, 'ls-tree', archA.ref], { encoding: 'utf8' })
-      expect(lsA).toContain('100755')
+      if (process.platform !== 'win32') {
+        expect(lsA).toContain('100755')
+      }
       expect(lsA).toContain('run.sh')
       const lsB = execFileSync('git', [`--git-dir=${repoDir}`, 'ls-tree', archB.ref], { encoding: 'utf8' })
       expect(lsB).toContain('only-b.txt')
@@ -208,7 +210,59 @@ describe('evolution loop core (PR #203)', () => {
       expect(res.ok).toBe(true)
       expect(calls).toEqual(['cheap-unpriced'])
       expect(res.spendUnknown).toBe(true)
-      expect(res.spendCapHit).toBe(true)
+      expect(res.spendCapHit).toBe(false)
+    } finally {
+      Module._load = origLoad
+      delete require.cache[oaPath]
+      fs.rmSync(tmpWs, { recursive: true, force: true })
+    }
+  })
+
+  it('treats explicit zero-priced models with reported usage as known $0 cost', async () => {
+    const Module = require('module')
+    const oaPath = require.resolve('../electron/llm/objectiveArena')
+    const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-free-'))
+    const calls = []
+    const origLoad = Module._load
+    try {
+      fs.writeFileSync(path.join(tmpWs, 'x.js'), 'module.exports = 1\n')
+      delete require.cache[oaPath]
+      Module._load = function (request, parent, isMain) {
+        const mod = origLoad.apply(this, arguments)
+        if (request === './providerAdapter' && parent && String(parent.filename || '').includes('objectiveArena')) {
+          return {
+            ...mod,
+            completeChatMessage: async ({ model }) => {
+              calls.push(model.model_name)
+              return { content: 'no patch', usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } }
+            },
+          }
+        }
+        return mod
+      }
+      const oa = require(oaPath)
+      const db = {
+        getSetting: (k) => (k === 'feature_flag.arena.evolutionLoop' ? 'true' : null),
+        getProvider: () => ({ id: 1, api_url: 'http://localhost', api_key: 'k', api_format: 'openai' }),
+      }
+      const models = [
+        { id: 1, model_name: 'free-a', provider_id: 1, provider_name: 'p', input_price_per_1k: 0, output_price_per_1k: 0 },
+        { id: 2, model_name: 'free-b', provider_id: 1, provider_name: 'p', input_price_per_1k: 0, output_price_per_1k: 0 },
+      ]
+      const res = await oa.runEvolutionLoop({
+        goal: 'fix x.js',
+        workspaceDir: tmpWs,
+        models,
+        verifyCommand: 'node -e "process.exit(1)"',
+        spendCapUsd: 0.5,
+        confirmed: true,
+        db,
+      })
+      expect(res.ok).toBe(true)
+      expect(calls).toEqual(['free-a', 'free-b'])
+      expect(res.spendUnknown).toBe(false)
+      expect(res.spendCapHit).toBe(false)
+      expect(res.spentUsd).toBe(0)
     } finally {
       Module._load = origLoad
       delete require.cache[oaPath]
