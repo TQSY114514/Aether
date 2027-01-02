@@ -1,5 +1,5 @@
 import { useState, useMemo } from 'react'
-import { ShieldCheck, Sparkles, RotateCcw, ChevronDown, ChevronUp, SlidersHorizontal } from 'lucide-react'
+import { ShieldCheck, Sparkles, RotateCcw, ChevronDown, ChevronUp, SlidersHorizontal, Search } from 'lucide-react'
 import { t } from '@/utils/i18n'
 import { useUI } from '@/components/ui/feedback'
 import { useFlagsList, setFeatureFlag, refreshFeatureFlags } from '@/utils/featureFlags'
@@ -9,6 +9,22 @@ export default function FeatureFlagsCard() {
   const { toast } = useUI()
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('all')
+
+  const categories = useMemo(
+    () => ['all', ...Array.from(new Set(flags.map((f) => f.category))).sort()],
+    [flags]
+  )
+  const filteredFlags = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return flags.filter((f) => {
+      if (category !== 'all' && f.category !== category) return false
+      if (!q) return true
+      const desc = t(`settings.flags.desc.${f.key}`, f.description).toLowerCase()
+      return f.key.toLowerCase().includes(q) || desc.includes(q)
+    })
+  }, [flags, category, query])
 
   const nonDebugFlags = useMemo(() => flags.filter((f) => f.category !== 'debug'), [flags])
   const enabledNonDebugCount = useMemo(
@@ -164,8 +180,39 @@ export default function FeatureFlagsCard() {
       </div>
 
       {expanded && (
-        <div className="space-y-1.5 pt-1 max-h-72 overflow-y-auto pr-1">
-          {flags.map((flag) => (
+        <div className="space-y-2 pt-1">
+          <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-md border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}>
+            <Search size={12} className="shrink-0" style={{ color: 'var(--text-muted)' }} />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t('settings.flags.expand', '展开逐项开关')}
+              aria-label="Filter feature flags"
+              className="w-full bg-transparent outline-none text-xs"
+              style={{ color: 'var(--text-primary)' }}
+            />
+          </div>
+          <div className="flex items-center gap-1 flex-wrap">
+            {categories.map((cat) => {
+              const active = category === cat
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategory(cat)}
+                  className="px-2 py-0.5 text-[10px] font-mono rounded border cursor-pointer transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                  style={active
+                    ? { borderColor: 'var(--accent)', backgroundColor: 'var(--accent)', color: 'var(--accent-fg)' }
+                    : { borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)', color: 'var(--text-muted)' }}
+                >
+                  {cat === 'all' ? 'all' : t(`settings.flags.category.${cat}`, cat)}
+                </button>
+              )
+            })}
+          </div>
+          <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
+            {filteredFlags.map((flag) => (
             <div
               key={flag.key}
               className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-md border"
@@ -216,6 +263,7 @@ export default function FeatureFlagsCard() {
               </button>
             </div>
           ))}
+          </div>
         </div>
       )}
     </div>

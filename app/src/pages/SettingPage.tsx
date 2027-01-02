@@ -89,7 +89,7 @@ export default function SettingPage({ initialDomain = 'general' }: { initialDoma
   }, [])
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 page-fade-in bg-transparent relative overflow-hidden">
+    <div className="flex-1 flex flex-col min-h-0 bg-transparent relative overflow-hidden">
       {/* Header & Domain Navigation */}
       <div className="shrink-0 px-6 pt-5 pb-3 border-b z-10" style={{ borderColor: 'var(--border)' }}>
         <h1 className="text-lg font-semibold mb-3" style={{ color: 'var(--text-primary)' }}>
@@ -120,13 +120,13 @@ export default function SettingPage({ initialDomain = 'general' }: { initialDoma
         </div>
       </div>
 
-      {/* Domain Content View */}
+      {/* Domain Content View (lazy-mount, keep alive to preserve scroll/state) */}
       <div className="flex-1 min-h-0 overflow-y-auto px-6 py-4 z-10 max-w-4xl scroll-bounce">
-        {activeDomain === 'general' && <GeneralDomain />}
-        {activeDomain === 'providers-routing' && <ProvidersRoutingDomain />}
-        {activeDomain === 'agent-runtime' && <AgentRuntimeDomain />}
-        {activeDomain === 'extensions-mcp' && <ExtensionsMcpDomain />}
-        {activeDomain === 'memory-evolution' && <MemoryEvolutionDomain />}
+        <div className={activeDomain === 'general' ? '' : 'hidden'}><GeneralDomain /></div>
+        <div className={activeDomain === 'providers-routing' ? '' : 'hidden'}><ProvidersRoutingDomain /></div>
+        <div className={activeDomain === 'agent-runtime' ? '' : 'hidden'}><AgentRuntimeDomain /></div>
+        <div className={activeDomain === 'extensions-mcp' ? '' : 'hidden'}><ExtensionsMcpDomain /></div>
+        <div className={activeDomain === 'memory-evolution' ? '' : 'hidden'}><MemoryEvolutionDomain /></div>
       </div>
     </div>
   )

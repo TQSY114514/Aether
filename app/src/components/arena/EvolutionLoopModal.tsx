@@ -189,7 +189,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
         </label>
 
         {error && (
-          <p className="text-xs" style={{ color: 'var(--danger, var(--text-primary))' }}>{error}</p>
+          <p className="text-xs" style={{ color: 'var(--error)' }}>{error}</p>
         )}
 
         {result && (
@@ -200,10 +200,23 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
             <div>runId: {result.runId}</div>
             <div>winner: {result.winner ? result.winner.modelName || result.winner.candidateId : 'none'}</div>
             <div>archivedRefs: {Array.isArray(result.archivedRefs) ? result.archivedRefs.length : 0}</div>
+            {result.spentUsd != null && (
+              <div>spent: ${Number(result.spentUsd).toFixed(4)}{result.spendCapHit ? ' (cap reached)' : ''}{result.aborted ? ' (stopped)' : ''}</div>
+            )}
           </div>
         )}
 
         <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+          {running && (
+            <button
+              type="button"
+              onClick={() => { void window.electronAPI?.arena?.stopEvolution?.(currentSessionId ?? null) }}
+              className="px-3 py-1.5 text-xs rounded-[6px] border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--error)]"
+              style={{ borderColor: 'var(--error)', color: 'var(--error)' }}
+            >
+              {t('arena.stop_battle', 'Stop')}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

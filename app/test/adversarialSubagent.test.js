@@ -371,14 +371,12 @@ describe('Adversarial Stress Test: Subagent Telemetry, Cancellation & Concurrenc
 
       // Check what status was attempted in updateAgentTaskCalls
       const timeoutAttempt = updateAgentTaskCalls.find((c) => c.id === timedOutTaskId)
-      expect(timeoutAttempt?.patch?.status).toBe('timeout')
+      expect(timeoutAttempt?.patch?.status).toBe('error')
+      expect(timeoutAttempt?.patch?.error).toMatch(/timed out|timeout/i)
 
-      // But agent_task table in DB has CHECK(status IN ('pending','queued','running','plan','paused','done','cancelled','error'))!
-      // So status 'timeout' was rejected by SQLite and the row remains 'running'!
+      // agent_task row now cleanly transitions to terminal status 'error' (never stuck in 'running')
       const taskRow = dbAdapter.getAgentTask(timedOutTaskId)
-      console.log('Task status after genuine timeout:', taskRow.status)
-      // EMPIRICAL BUG CONFIRMATION: task stays in 'running' because 'timeout' is rejected by DB CHECK constraint!
-      expect(taskRow.status).toBe('running')
+      expect(taskRow.status).toBe('error')
     })
   })
 

@@ -83,6 +83,7 @@ export default function ChatInput() {
         id: `recipe:${r.id}`,
         name: `[${t('recipe.title', '配方')}] ${r.title}`,
         description: r.description,
+        category: 'session' as const,
         prompt: r.prompt,
       }))
       const merged = [
@@ -434,7 +435,7 @@ export default function ChatInput() {
     if (!content && pending.length === 0 && snippets.length === 0) return
 
     if (content.startsWith('/')) {
-      const handled = await executeTypedSlashCommand(content, setInput)
+      const handled = await executeTypedSlashCommand(content, setInput, slashCommands)
       if (handled) return
     }
 
@@ -737,6 +738,7 @@ export default function ChatInput() {
           {( (showSlash && slashResults.length > 0) || (slashArgCandidates.length > 0 && !ghostDismissed) ) && (
             <SlashCommandMenu
               commands={showSlash ? slashResults : []}
+              isFiltered={Boolean(slashQuery.trim())}
               selectedIndex={slashIndex}
               onSelectIndex={setSlashIndex}
               onSelectCommand={handleSlashSelect}

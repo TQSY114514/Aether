@@ -105,7 +105,7 @@ function confirmHabit(db, key) {
   // auto-applied (user preference → agent skill → applied).
   try {
     const row = readHabit(db, key)
-    if (row && row.imperative) require('./skillSelfCreate').promoteToLiveFromHabit(db, row.imperative)
+    if (row && row.imperative) require('./skillSelfCreate').promoteToLiveFromHabit(db, row.imperative, { userApproved: true })
   } catch {}
 }
 
@@ -141,9 +141,9 @@ function promoteToSkill(db) {
     const { app } = require('electron')
     const skillsDir = path.join(app.getPath('userData'), 'skills', HABIT_DIRNAME)
     fs.mkdirSync(skillsDir, { recursive: true })
-    const habits = readHabits(db, PROMOTE_THRESHOLD)
+    const habits = readConfirmedHabits(db)
     if (habits.length === 0) {
-      // no habits → remove the skill file so it stops applying
+      // no confirmed habits → remove the skill file so it stops applying
       try { fs.unlinkSync(path.join(skillsDir, 'SKILL.md')) } catch {}
       return
     }
@@ -167,6 +167,12 @@ ${body}
   } catch (e) {
     log.warn('promote failed:', e && e.message)
   }
+}
+
+function readConfirmedHabits(db) {
+  try {
+    return db.prepare('SELECT key, imperative, reason, occurrences FROM user_habit WHERE proposed = 2 ORDER BY occurrences DESC, last_seen DESC').all()
+  } catch { return [] }
 }
 
 function readHabits(db, minOccurrences = 1) {

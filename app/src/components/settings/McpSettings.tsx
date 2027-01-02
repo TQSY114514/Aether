@@ -119,8 +119,8 @@ export default function McpSettings() {
           <input value={form.args} onChange={(e) => setForm({ ...form, args: e.target.value })} placeholder={t('mcp.args_ph')} className="w-full px-2.5 py-1.5 text-xs rounded border outline-none font-mono bg-[var(--content-bg)]" style={{ borderColor: 'var(--border)' }} />
           <input value={form.env} onChange={(e) => setForm({ ...form, env: e.target.value })} placeholder={t('mcp.env_ph')} className="w-full px-2.5 py-1.5 text-xs rounded border outline-none font-mono bg-[var(--content-bg)]" style={{ borderColor: 'var(--border)' }} />
           <div className="flex gap-2">
-            <button onClick={handleAdd} disabled={busy === 'new'} className="px-3 py-1.5 text-xs bg-black text-white rounded-lg hover:opacity-80 disabled:opacity-40">{t('mcp.add_btn')}</button>
-            <button onClick={() => setShowAdd(false)} className="px-3 py-1.5 text-xs rounded-lg border" style={{ borderColor: 'var(--border)' }}>{t('models.cancel')}</button>
+            <button onClick={handleAdd} disabled={busy === 'new'} className="px-3 py-1.5 text-xs bg-[var(--accent)] text-[var(--accent-fg)] rounded-lg hover:opacity-90 disabled:opacity-40 cursor-pointer">{t('mcp.add_btn')}</button>
+            <button onClick={() => setShowAdd(false)} className="px-3 py-1.5 text-xs rounded-lg border cursor-pointer" style={{ borderColor: 'var(--border)' }}>{t('models.cancel')}</button>
           </div>
         </div>
       )}
@@ -131,7 +131,7 @@ export default function McpSettings() {
           const isConnected = connected.includes(s.name)
           return (
             <div key={s.id} className="flex items-center gap-2 p-2 rounded-lg" style={{ border: '1px solid var(--border)', backgroundColor: 'var(--bg-secondary)' }}>
-              <Server size={14} className="shrink-0 text-gray-400" />
+              <Server size={14} className="shrink-0 text-[var(--text-muted)]" />
               <div className="flex-1 min-w-0">
                 <div className="text-xs font-medium" style={{ color: 'var(--text-primary)' }}>{s.name}</div>
                 <div className="text-[10px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>{s.command} {(s.args || []).join(' ')}</div>
@@ -139,10 +139,10 @@ export default function McpSettings() {
               <span className="text-[10px] px-1.5 py-0.5 rounded" style={{ backgroundColor: isConnected ? 'rgba(22,163,74,0.12)' : 'rgba(156,163,175,0.15)', color: isConnected ? 'var(--success)' : 'var(--text-muted)' }}>
                 {isConnected ? t('mcp.online') : t('mcp.offline')}
               </span>
-              <button onClick={() => handleConnect(s.id)} disabled={busy === s.id} className="p-1 rounded hover:bg-[var(--border)]" title={t('mcp.reconnect')}>
-                <RefreshCw size={12} className={busy === s.id ? 'animate-spin text-gray-400' : 'text-gray-400'} />
+              <button onClick={() => handleConnect(s.id)} disabled={busy === s.id} className="p-1 rounded hover:bg-[var(--border)] cursor-pointer" title={t('mcp.reconnect')}>
+                <RefreshCw size={12} className={busy === s.id ? 'animate-spin text-[var(--text-muted)]' : 'text-[var(--text-muted)]'} />
               </button>
-              <button onClick={() => handleDelete(s.id)} className="p-1 rounded hover:bg-[var(--border)]"><Trash2 size={12} className="text-gray-400" /></button>
+              <button onClick={() => handleDelete(s.id)} className="p-1 rounded hover:bg-[var(--border)] cursor-pointer"><Trash2 size={12} className="text-[var(--text-muted)]" /></button>
             </div>
           )
         })}
@@ -150,18 +150,18 @@ export default function McpSettings() {
 
       {/* Browse market */}
       <div className="mt-4" style={{ borderTop: '1px solid var(--border)' }}>
-        <button onClick={toggleMarket} className="w-full flex items-center justify-between py-3 text-xs font-medium transition-colors" style={{ color: 'var(--text-primary)' }}>
+        <button onClick={toggleMarket} className="w-full flex items-center justify-between py-3 text-xs font-medium transition-colors cursor-pointer" style={{ color: 'var(--text-primary)' }}>
           <span className="flex items-center gap-2">
-            <Store size={14} className="text-gray-400" />
+            <Store size={14} className="text-[var(--text-muted)]" />
             {t('mcp.market.title')}
           </span>
-          <ChevronDown size={14} className={`text-gray-400 transition-transform ${marketOpen ? 'rotate-180' : ''}`} />
+          <ChevronDown size={14} className={`text-[var(--text-muted)] transition-transform duration-[var(--dur-fast)] ${marketOpen ? 'rotate-180' : ''}`} />
         </button>
 
         {marketOpen && (
           <div className="space-y-2 pb-1">
             <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg border" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg-secondary)' }}>
-              <Search size={12} className="text-gray-400 shrink-0" />
+              <Search size={12} className="text-[var(--text-muted)] shrink-0" />
               <input value={marketQuery} onChange={(e) => { const v = e.target.value; setMarketQuery(v); loadMarket(v) }} placeholder={t('mcp.market.search_ph')}
                 className="w-full bg-transparent outline-none text-xs" style={{ color: 'var(--text-primary)' }} />
             </div>
@@ -200,7 +200,7 @@ export default function McpSettings() {
                       )}
                     </div>
                     {m.installable && (
-                      <button onClick={() => handleInstall(m)} disabled={isInstalling} className="flex items-center gap-1 px-2.5 py-1 text-[10px] rounded-lg bg-black text-white hover:opacity-80 disabled:opacity-40 shrink-0">
+                      <button onClick={() => handleInstall(m)} disabled={isInstalling} className="flex items-center gap-1 px-2.5 py-1 text-[10px] rounded-lg bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 disabled:opacity-40 shrink-0 cursor-pointer">
                         <Download size={10} className={isInstalling ? 'animate-spin' : ''} />{t('mcp.market.install')}
                       </button>
                     )}

@@ -1309,6 +1309,9 @@ function deleteSession(id) {
       try {
         db.prepare("DELETE FROM settings WHERE key = ?").run(`auto_delivery.${targetId}`);
       } catch {}
+      try {
+        db.prepare("DELETE FROM subagent_mailbox WHERE root_session_id = ?").run(String(targetId));
+      } catch {}
       db.prepare("DELETE FROM session WHERE id = ?").run(targetId);
     }
     deleteSingle(sid);
@@ -2303,8 +2306,12 @@ function resolveMemoryConflict(keepId, removeId) {
     db.prepare("DELETE FROM memory WHERE id = ?").run(removeId);
   } catch {}
   try {
-    db.prepare("UPDATE memory SET conflicts_with = NULL WHERE id = ?").run(
+    db.prepare("DELETE FROM memories_fts WHERE rowid = ?").run(removeId);
+  } catch {}
+  try {
+    db.prepare("UPDATE memory SET conflicts_with = NULL WHERE id = ? OR conflicts_with = ?").run(
       keepId,
+      removeId,
     );
   } catch {}
 }
@@ -2312,9 +2319,10 @@ function resolveMemoryConflict(keepId, removeId) {
 // ===== Skill Usage & Success Rate =====
 function recordSkillResult(name, success) {
   try {
+    const ok = success ? 1 : 0;
     db.prepare(
       "INSERT INTO skill_success (name, total_uses, successes, last_result) VALUES (?, 1, ?, ?) ON CONFLICT(name) DO UPDATE SET total_uses=total_uses+1, successes=successes+?, last_result=?, updated_at=CURRENT_TIMESTAMP",
-    ).run(name, success ? 1 : 0, success ? 1 : 0, success ? 1 : 0);
+    ).run(name, ok, ok, ok, ok);
   } catch {}
 }
 function getSkillStats() {

@@ -156,6 +156,9 @@ ${userRequest}
 ${context || '(no previous context — this is the first step)'}`
 
   try {
+    const roleDef = agentRoles.getRole(roleName)
+    const stepConfig = { cleanup: 'keep', ...(roleDef?.effort ? { effort: roleDef.effort } : {}) }
+    if (Array.isArray(step.tools) && step.tools.length > 0) stepConfig.allowedTools = step.tools
     const result = await subAgent.runSubagent({
       db,
       parentSessionId,
@@ -164,12 +167,14 @@ ${context || '(no previous context — this is the first step)'}`
       prompt: fullPrompt,
       signal,
       agentMode: agentRoles.getRoleDefaultMode(roleName),
-      config: { cleanup: 'keep' },
+      config: stepConfig,
     })
 
+    const failed = Boolean(result.hasError || result.wasTimeout)
     return {
-      success: true,
+      success: !failed,
       output: result.content,
+      error: failed ? (result.errorMessage || (result.wasTimeout ? 'timeout' : 'subagent error')) : undefined,
       childSessionId: result.childSessionId,
       wasTimeout: result.wasTimeout,
       callsUsed: 1,
@@ -227,7 +232,7 @@ ${context || '(no previous context — this is the first step)'}`
 
     const sections = results.map((r, idx) => {
       const rName = parallelTasks[idx].role
-      return `### Broadcast Role: ${rName}\n${r.content || '(no output)'}`
+      return `### Broadcast Role: ${rName}\n${r.output || r.content || '(no output)'}`
     })
 
     return {
@@ -320,12 +325,12 @@ async function runCycleStep({ db, provider, model, step, stepIndex, context, sig
 
 async function runWorkflowStep({ db, provider, model, step, stepIndex, context, signal, userRequest, parentSessionId = null }) {
   if (step && step.kind === 'broadcast') {
-    return runBroadcastStep({ db, provider, model, step, stepIndex, context, signal, userRequest })
+    return runBroadcastStep({ db, provider, model, step, stepIndex, context, signal, userRequest, parentSessionId })
   }
   if (step && step.kind === 'cycle') {
-    return runCycleStep({ db, provider, model, step, stepIndex, context, signal, userRequest })
+    return runCycleStep({ db, provider, model, step, stepIndex, context, signal, userRequest, parentSessionId })
   }
-  return runSingleRoleStep({ db, provider, model, step, stepIndex, context, signal, userRequest })
+  return runSingleRoleStep({ db, provider, model, step, stepIndex, context, signal, userRequest, parentSessionId })
 }
 
 // ── Checkpoint persistence (best-effort, like compactionStore) ───────────

@@ -148,6 +148,59 @@ function registerAgentHandlers(ipcMain, db) {
       return []
     }
   })
+
+  // ─── Manual In-Place Task Takeover IPC (read-only reconcile & prepare) ──
+  ipcMain.handle('agent:takeover:reconcile', (_e, { sessionId, taskId, cwd } = {}) => {
+    try {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(db, 'agent.manualTakeover')) {
+        return { ok: false, disabled: true, error: 'agent.manualTakeover is disabled' }
+      }
+      if (!sessionId || !taskId) return { ok: false, error: 'sessionId and taskId are required' }
+      const { isAuthorizedWorkspace } = require('../tools/sandbox')
+      const wsRoot = cwd || getWorkspaceRoot(sessionId) || null
+      if (wsRoot && !isAuthorizedWorkspace(db, wsRoot)) {
+        return { ok: false, error: 'unauthorized_workspace' }
+      }
+      const taskTakeover = require('../llm/taskTakeover')
+      const rec = taskTakeover.reconcileWrites(db, { sessionId, taskId, workspaceRoot: wsRoot })
+      return { ok: true, ...rec }
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('agent:takeover:prepare', (_e, opts = {}) => {
+    try {
+      const featureFlags = require('../featureFlags')
+      if (!featureFlags.isEnabled(db, 'agent.manualTakeover')) {
+        return { ok: false, disabled: true, error: 'agent.manualTakeover is disabled' }
+      }
+      const { isAuthorizedWorkspace } = require('../tools/sandbox')
+      const wsRoot = opts.cwd || opts.workspaceRoot || getWorkspaceRoot(opts.sessionId) || null
+      if (wsRoot && !isAuthorizedWorkspace(db, wsRoot)) {
+        return { ok: false, error: 'unauthorized_workspace' }
+      }
+      const taskTakeover = require('../llm/taskTakeover')
+      return taskTakeover.prepareTakeover({
+        db,
+        sessionId: opts.sessionId,
+        taskId: opts.taskId,
+        reason: opts.reason,
+        workspaceRoot: wsRoot,
+        sourceProvider: opts.sourceProvider,
+        targetProvider: opts.targetProvider,
+        targetModel: opts.targetModel,
+        messages: opts.messages || [],
+        goal: opts.goal || '',
+        constraints: opts.constraints || [],
+        artifacts: opts.artifacts || [],
+        nextStep: opts.nextStep || '',
+      })
+    } catch (err) {
+      return { ok: false, error: err?.message || String(err) }
+    }
+  })
 }
 
 module.exports = { registerAgentHandlers }

@@ -455,13 +455,82 @@ function _cascadeCancelDescendants(record) {
 /**
  * Formats subagent execution record into a comprehensive report.
  */
+function hasLiveChildren(record) {
+  if (!record || !Array.isArray(record.childSubagentIds) || record.childSubagentIds.length === 0) return false
+  for (const cid of record.childSubagentIds) {
+    const child = activeSubagents.get(cid)
+    if (child && (child.status === 'running' || child.status === 'waiting' || child.status === 'stalled_suspected')) {
+      return true
+    }
+  }
+  return false
+}
+
+function computeSettlementState(record) {
+  if (!record) return 'settled'
+  if (record.status === 'failed' || record.status === 'cancelled') return 'settled'
+  if (hasLiveChildren(record)) return 'waiting'
+  if (record.status === 'running' || record.status === 'stalled_suspected') return 'running'
+  return 'settled'
+}
+
+function notifyParentOnChildSettlement(childRecord) {
+  if (!childRecord) return
+  try {
+    require('./fileOwnership').releaseAgentLeases({
+      rootSessionId: childRecord.rootSessionId,
+      holderId: childRecord.subagentId,
+    })
+  } catch {}
+  if (childRecord.db && childRecord.rootSessionId != null) {
+    try {
+      const mailbox = require('./subagentMailbox')
+      if (mailbox.isMailboxEnabled(childRecord.db)) {
+        mailbox.sendMessage(childRecord.db, {
+          rootSessionId: childRecord.rootSessionId,
+          fromAgentId: childRecord.subagentId,
+          toAgentId: childRecord.parentSubagentId || 'root',
+          kind: 'done',
+          priority: 'low',
+          summary: `${childRecord.role} ${childRecord.status}`,
+          body: String(childRecord.finalOutput || childRecord.error || '').slice(0, 2000),
+          noReply: true,
+          workspaceRoot: childRecord.cwd || null,
+          lookupAgent: (id) => activeSubagents.get(id) || null,
+        })
+      }
+    } catch {}
+  }
+  if (childRecord.parentSubagentId) {
+    const parentRec = activeSubagents.get(childRecord.parentSubagentId)
+    if (parentRec && parentRec.status === 'waiting' && !hasLiveChildren(parentRec)) {
+      parentRec.status = 'completed'
+      parentRec.completedAt = Date.now()
+      notifyParentOnChildSettlement(parentRec)
+    }
+  }
+}
+
 function formatSubagentReport(record, systemNotice = '', snapshotOpts = {}) {
   const snap = record.liveBuffer.snapshot(snapshotOpts)
+  let unreadCount = 0
+  if (record.db && record.rootSessionId != null) {
+    try {
+      const mailbox = require('./subagentMailbox')
+      if (mailbox.isMailboxEnabled(record.db)) {
+        unreadCount = mailbox.countUnread(record.db, { rootSessionId: record.rootSessionId, toAgentId: record.subagentId })
+      }
+    } catch {}
+  }
   return {
     subagentId: record.subagentId,
     parentSessionId: record.parentSessionId ?? null,
     parentSubagentId: record.parentSubagentId ?? null,
     rootSessionId: record.rootSessionId ?? null,
+    teamId: record.teamId ?? null,
+    ownedPaths: Array.isArray(record.ownedPaths) ? [...record.ownedPaths] : [],
+    unreadCount,
+    settlementState: computeSettlementState(record),
     depth: record.depth || 1,
     childrenCount: Array.isArray(record.childSubagentIds) ? record.childSubagentIds.length : 0,
     childSubagentIds: Array.isArray(record.childSubagentIds) ? [...record.childSubagentIds] : [],
@@ -729,6 +798,37 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   const parentSignal = opts.parentSignal || deps.signal
   const rootSignal = parentSubRecord?._rootSignal || parentSignal || null
 
+  const explicitTeamId = (typeof opts.teamId === 'string' && opts.teamId.trim())
+    ? opts.teamId.trim()
+    : (opts.collaborate === true
+        ? String(parentSubRecord?.teamId || rootSessionId || 'team')
+        : (parentSubRecord?.teamId ?? null))
+
+  const requestedOwnedPaths = Array.isArray(opts.ownedPaths)
+    ? opts.ownedPaths.map((p) => String(p || '').trim()).filter(Boolean)
+    : []
+  let claimedOwnedPaths = []
+  if (requestedOwnedPaths.length > 0) {
+    const fileOwnership = require('./fileOwnership')
+    const leaseRes = fileOwnership.claimLeases({
+      rootSessionId,
+      holderId: subagentId,
+      paths: requestedOwnedPaths,
+      workspaceRoot: cwd || null,
+    })
+    if (!leaseRes.ok) {
+      return {
+        subagentId,
+        parentSessionId: parentSessionId || null,
+        rootSessionId,
+        depth,
+        status: 'failed',
+        error: `file_lease_conflict: ${(leaseRes.conflicts || []).map((c) => `${c.path} (held by ${c.heldBy})`).join(', ')}`,
+      }
+    }
+    claimedOwnedPaths = leaseRes.claimed
+  }
+
   const record = {
     subagentId,
     db: db || null,
@@ -738,6 +838,8 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
     parentSessionId: parentSessionId || null,
     parentSubagentId: parentSubRecord?.subagentId ?? null,
     rootSessionId,
+    teamId: explicitTeamId,
+    ownedPaths: claimedOwnedPaths,
     depth,
     childSubagentIds: [],
     agentMode: effectiveAgentMode,
@@ -834,6 +936,9 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
         const result = await runToolLoop({
           sessionId: targetSessionId,
           subagentId,
+          rootSessionId: record.rootSessionId ?? null,
+          parentSubagentId: record.parentSubagentId ?? null,
+          teamId: record.teamId ?? null,
           role: record.role,
           providerId: record.providerId,
           modelId: record.modelId,
@@ -857,6 +962,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
             emitRenderer('subagent:stream', {
               subagentId,
               parentSessionId: record.parentSessionId ?? null,
+              rootSessionId: record.rootSessionId ?? null,
               childSessionId: record.childSessionId ?? null,
               type: 'thinking',
               delta,
@@ -868,6 +974,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
             emitRenderer('subagent:stream', {
               subagentId,
               parentSessionId: record.parentSessionId ?? null,
+              rootSessionId: record.rootSessionId ?? null,
               childSessionId: record.childSessionId ?? null,
               type: 'text',
               delta,
@@ -884,6 +991,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
             emitRenderer('subagent:tool', {
               subagentId,
               parentSessionId: record.parentSessionId ?? null,
+              rootSessionId: record.rootSessionId ?? null,
               childSessionId: record.childSessionId ?? null,
               tool: entry,
             })
@@ -912,6 +1020,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
               subagentId: evt.subagentId || evt.id || subagentId,
               ...evt,
               parentSessionId: evt.parentSessionId ?? record.parentSessionId ?? null,
+              rootSessionId: evt.rootSessionId ?? record.rootSessionId ?? null,
               childSessionId: evt.childSessionId ?? record.childSessionId ?? null,
             })
           },
@@ -928,8 +1037,12 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           return // Hot swap in progress, managed by controlSubagent
         }
 
-        record.status = 'completed'
-        record.completedAt = Date.now()
+        if (hasLiveChildren(record)) {
+          record.status = 'waiting'
+        } else {
+          record.status = 'completed'
+          record.completedAt = Date.now()
+        }
         const rawOutput = typeof result === 'string'
           ? result
           : (result?.finalText || result?.output || liveBuffer.accumulatedText)
@@ -938,6 +1051,9 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           ? (rawOutput ? `${rawOutput}\n\n${ledgerMarkdown}` : ledgerMarkdown)
           : rawOutput
         liveBuffer.recordTurnComplete()
+        if (record.status === 'completed') {
+          notifyParentOnChildSettlement(record)
+        }
       } catch (err) {
         if (record._runGeneration !== runGen) return
 
@@ -957,12 +1073,14 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
         ) {
           record.status = 'cancelled'
           record.completedAt = Date.now()
+          notifyParentOnChildSettlement(record)
           return
         }
 
         record.status = 'failed'
         record.completedAt = Date.now()
         record.error = String(err?.message || err)
+        notifyParentOnChildSettlement(record)
       } finally {
         for (const { sig, fn } of abortListeners) {
           try { sig.removeEventListener('abort', fn) } catch {}
@@ -1087,7 +1205,9 @@ async function controlSubagent(opts = {}) {
     record.abortController.abort('USER_CANCELLED')
     record.status = 'cancelled'
     record.completedAt = Date.now()
+    try { recordKillTombstone(record.db, subagentId, record.rootSessionId) } catch {}
     _cascadeCancelDescendants(record)
+    try { notifyParentOnChildSettlement(record) } catch {}
     const report = formatSubagentReport(record, 'Subagent cancelled by parent agent.')
     return {
       ok: true,
@@ -1301,9 +1421,10 @@ function isModelAllowed(modelId, allowedModels) {
 
 /**
  * Vertical reporting check (Capy swarm invariant): block sibling-to-sibling sends
- * between child subagents sharing the same parent to prevent O(N^2) chatter.
+ * between child subagents sharing the same parent to prevent O(N^2) chatter,
+ * unless mailboxEnabled is true and both agents explicitly share the same teamId.
  */
-function canSendSubagentMessage({ fromSubagentId = null, toSubagentId = null, noReply = false, guardrailsEnabled = true } = {}) {
+function canSendSubagentMessage({ fromSubagentId = null, toSubagentId = null, noReply = false, guardrailsEnabled = true, mailboxEnabled = false } = {}) {
   if (!guardrailsEnabled || !fromSubagentId || !toSubagentId) {
     return { allowed: true, noReply: Boolean(noReply) }
   }
@@ -1317,10 +1438,105 @@ function canSendSubagentMessage({ fromSubagentId = null, toSubagentId = null, no
       (sender.parentSubagentId != null && sender.parentSubagentId === target.parentSubagentId) ||
       (sender.parentSessionId != null && target.parentSessionId != null && String(sender.parentSessionId) === String(target.parentSessionId))
     if (sameParent) {
+      const sameTeam = Boolean(
+        mailboxEnabled &&
+        sender.teamId &&
+        target.teamId &&
+        String(sender.teamId).trim() === String(target.teamId).trim() &&
+        String(sender.rootSessionId ?? '') === String(target.rootSessionId ?? '')
+      )
+      if (sameTeam) {
+        return { allowed: true, relationship: 'team_peer', noReply: Boolean(noReply) }
+      }
       return { allowed: false, reason: 'sibling_subagent_send_blocked', noReply: Boolean(noReply) }
     }
   }
   return { allowed: true, noReply: Boolean(noReply) }
+}
+
+function ensureTombstoneTable(db) {
+  if (!db || typeof db.exec !== 'function') return false
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS subagent_tombstones (
+      subagent_id TEXT PRIMARY KEY,
+      root_session_id TEXT,
+      killed_at TEXT NOT NULL
+    )`)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function recordKillTombstone(db, subagentId, rootSessionId = null) {
+  if (!subagentId || !ensureTombstoneTable(db) || typeof db.prepare !== 'function') return false
+  try {
+    db.prepare(
+      'INSERT OR REPLACE INTO subagent_tombstones (subagent_id, root_session_id, killed_at) VALUES (?, ?, ?)'
+    ).run(String(subagentId), rootSessionId != null ? String(rootSessionId) : null, new Date().toISOString())
+    return true
+  } catch {
+    return false
+  }
+}
+
+function isKilledTombstone(db, subagentId) {
+  if (!subagentId || !db || typeof db.prepare !== 'function') return false
+  try {
+    const row = db.prepare('SELECT subagent_id FROM subagent_tombstones WHERE subagent_id = ? LIMIT 1').get(String(subagentId))
+    return Boolean(row)
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Resolve OMP-style subagent URIs:
+ *   - history://<subagentId> -> concise live/persisted transcript summary
+ *   - agent://<subagentId>   -> saved final output artifact (or current status + latest text)
+ */
+function resolveSubagentUri(uri, { callerSessionId = null, db = null } = {}) {
+  const raw = String(uri || '').trim()
+  const m = raw.match(/^(history|agent):\/\/([A-Za-z0-9_.:-]+)$/i)
+  if (!m) return { ok: false, error: 'invalid_uri' }
+  const scheme = m[1].toLowerCase()
+  const id = m[2]
+  const record = activeSubagents.get(id)
+  if (!record) return { ok: false, error: 'subagent_not_found' }
+  if (!canAccessSubagent(record, callerSessionId)) return { ok: false, error: 'access_denied' }
+
+  const tombstoned = isKilledTombstone(db || record.db, id)
+  const effectiveStatus = tombstoned ? 'cancelled' : (record.status || 'running')
+  const snap = record.liveBuffer && typeof record.liveBuffer.snapshot === 'function'
+    ? record.liveBuffer.snapshot({ tailCount: 10 })
+    : { text: '', tools: [] }
+
+  if (scheme === 'agent') {
+    const lastAssistant = [...(record.completedMessages || [])].reverse().find((msg) => msg && msg.role === 'assistant' && msg.content)
+    return {
+      ok: true,
+      scheme,
+      subagentId: id,
+      status: effectiveStatus,
+      settlementState: computeSettlementState(record),
+      output: lastAssistant ? String(lastAssistant.content) : String(snap.text || ''),
+      tombstoned,
+    }
+  }
+
+  return {
+    ok: true,
+    scheme,
+    subagentId: id,
+    status: effectiveStatus,
+    settlementState: computeSettlementState(record),
+    messages: (record.completedMessages || []).slice(-20).map((msg) => ({
+      role: msg?.role || 'assistant',
+      content: typeof msg?.content === 'string' ? msg.content.slice(0, 1200) : JSON.stringify(msg?.content || '').slice(0, 1200),
+    })),
+    recentTools: snap.tools || [],
+    tombstoned,
+  }
 }
 
 module.exports = {
@@ -1340,6 +1556,12 @@ module.exports = {
   checkSpendCap,
   isModelAllowed,
   canSendSubagentMessage,
+  hasLiveChildren,
+  computeSettlementState,
+  notifyParentOnChildSettlement,
+  recordKillTombstone,
+  isKilledTombstone,
+  resolveSubagentUri,
   DEFAULT_SPEND_CAP_USD,
   MAX_SUBAGENT_DEPTH,
   MAX_ACTIVE_PER_ROOT,

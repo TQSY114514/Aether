@@ -841,17 +841,38 @@ async function runEvolutionLoop({
   }
 
   const runId = `evo_${Date.now().toString(36)}`
-  const evalRes = await runObjectiveEvaluation({
-    prompt: String(goal).trim(),
-    models,
-    verifyCommand: effectiveVerify,
-    cwd: workspaceDir,
-    updateScores: false,
-    signal,
-    db,
-  })
+  const capUsd = Number(launch.spendCapUsd) || 1.0
+  let spentUsd = 0
+  let spendCapHit = false
+  const rawModels = []
 
-  const rawModels = Array.isArray(evalRes?.models) ? evalRes.models : []
+  // Run candidates respecting spendCapUsd hard stop at 100%
+  for (const m of models) {
+    if (signal && signal.aborted) break
+    if (spentUsd >= capUsd) {
+      spendCapHit = true
+      break
+    }
+    const singleEval = await runObjectiveEvaluation({
+      prompt: String(goal).trim(),
+      models: [m],
+      verifyCommand: effectiveVerify,
+      cwd: workspaceDir,
+      updateScores: false,
+      signal,
+      db,
+    })
+    const entries = Array.isArray(singleEval?.models) ? singleEval.models : []
+    for (const entry of entries) {
+      rawModels.push(entry)
+      spentUsd += Math.max(0, Number(entry?.cost) || 0)
+    }
+    if (spentUsd >= capUsd) {
+      spendCapHit = true
+      break
+    }
+  }
+
   const candidates = rawModels.map((m, idx) => {
     const patchText = String(m?.rawResponse || '')
     const lines = patchText.split(/\r?\n/)
@@ -880,23 +901,38 @@ async function runEvolutionLoop({
     }
   })
 
-  // Archive winning/available baseline commit ref into isolated shadow bare repo if sessionId given
+  // Archive each candidate's actual applied patch inside a throwaway temp dir (never host workspaceDir)
   const archivedRefs = []
   if (sessionId != null && shadowGit.isAvailable()) {
-    try {
-      for (const c of candidates) {
-        if (c.filesModified.length > 0) {
-          const cp = shadowGit.commitCheckpoint(sessionId, workspaceDir, {
-            affectedPaths: c.filesModified.map((f) => path.resolve(workspaceDir, f)),
-            message: `${runId}_${c.candidateId}`,
-          })
-          if (cp && cp.ok && cp.commitHash) {
-            const arch = shadowGit.archiveCandidateRef(sessionId, workspaceDir, runId, c.candidateId, cp.commitHash)
-            if (arch && arch.ok) archivedRefs.push(arch)
+    const os = require('os')
+    for (const c of candidates) {
+      if (c.filesModified.length === 0 || !c.rawResponse) continue
+      const tmpCand = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-archive-'))
+      try {
+        for (const rel of c.filesModified) {
+          const srcAbs = path.resolve(workspaceDir, rel)
+          const relCheck = path.relative(workspaceDir, srcAbs)
+          if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+          if (fs.existsSync(srcAbs) && fs.statSync(srcAbs).isFile()) {
+            const dstAbs = path.join(tmpCand, relCheck)
+            fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
+            fs.copyFileSync(srcAbs, dstAbs)
           }
         }
+        const applied = extractAndApplyPatches(tmpCand, c.rawResponse)
+        const paths = (applied.filesModified || c.filesModified).map((f) => path.resolve(tmpCand, f))
+        const cp = shadowGit.commitCheckpoint(sessionId, tmpCand, {
+          affectedPaths: paths,
+          message: `${runId}_${c.candidateId}`,
+        })
+        if (cp && cp.ok && cp.commitHash) {
+          const arch = shadowGit.archiveCandidateRef(sessionId, tmpCand, runId, c.candidateId, cp.commitHash)
+          if (arch && arch.ok) archivedRefs.push(arch)
+        }
+      } catch {} finally {
+        try { fs.rmSync(tmpCand, { recursive: true, force: true }) } catch {}
       }
-    } catch {}
+    }
   }
 
   const selection = selectEvolutionWinner(candidates)
@@ -906,7 +942,10 @@ async function runEvolutionLoop({
     goal: String(goal).trim(),
     acceptanceCriteria: String(acceptanceCriteria || '').trim(),
     verifyCommand: effectiveVerify,
-    spendCapUsd: launch.spendCapUsd,
+    spendCapUsd: capUsd,
+    spentUsd: Number(spentUsd.toFixed(6)),
+    spendCapHit,
+    aborted: Boolean(signal && signal.aborted),
     allowedModels: launch.allowedModels,
     winner: selection.winner,
     ranked: selection.ranked,

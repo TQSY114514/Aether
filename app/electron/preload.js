@@ -47,6 +47,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
     deleteCheckpoint: (id) => ipcRenderer.invoke('agent:checkpoint:delete', id),
     cleanupCheckpoints: (sessionId) => ipcRenderer.invoke('agent:checkpoint:cleanup', sessionId),
     getAuditLog: (sessionId, limit) => ipcRenderer.invoke('agent:audit:list', { sessionId, limit }),
+    takeoverReconcile: (opts) => ipcRenderer.invoke('agent:takeover:reconcile', opts),
+    takeoverPrepare: (opts) => ipcRenderer.invoke('agent:takeover:prepare', opts),
   },
   git: {
     undo: (opts) => ipcRenderer.invoke('git:undo', opts),
@@ -187,7 +189,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     applyPatch: (data) => ipcRenderer.invoke('arena:apply-patch', data),
     inferVerify: (data) => ipcRenderer.invoke('arena:infer-verify', data),
     runEvolution: (data) => ipcRenderer.invoke('arena:run-evolution', data),
+    stopEvolution: (sessionId) => ipcRenderer.invoke('arena:stop-evolution', sessionId),
     listEvolutionRefs: (data) => ipcRenderer.invoke('arena:list-evolution-refs', data),
+    evidenceSummary: (data) => ipcRenderer.invoke('arena:evidence:summary', data),
     onModelDone: (cb) => subscribe('arena:model-done', cb),
   },
   mcp: {
@@ -296,6 +300,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
     pin: (name, pinned) => ipcRenderer.invoke('skills:pin', name, pinned),
     importDir: () => ipcRenderer.invoke('skills:importDir'),
     importUrl: (source) => ipcRenderer.invoke('skills:importUrl', source),
+    drafts: {
+      list: (opts) => ipcRenderer.invoke('skills:drafts:list', opts),
+      enable: (opts) => ipcRenderer.invoke('skills:drafts:enable', opts),
+      disable: (opts) => ipcRenderer.invoke('skills:drafts:disable', opts),
+      rollback: (opts) => ipcRenderer.invoke('skills:drafts:rollback', opts),
+    },
   },
   recipe: {
     list: (workspaceRoot) => ipcRenderer.invoke('recipe:list', workspaceRoot),

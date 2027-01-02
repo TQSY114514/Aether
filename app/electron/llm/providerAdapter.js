@@ -35,6 +35,26 @@ function adapterFor(provider) {
 }
 
 const featureFlags = require('../featureFlags')
+const providerHealth = require('./providerHealth')
+
+function recordHealthOk(p, startedAt) {
+  if (!p || p.id == null) return
+  try {
+    providerHealth.recordResult(p.id, true)
+    providerHealth.recordLatency(p.id, Date.now() - startedAt)
+  } catch {}
+}
+
+function recordHealthErr(p, err) {
+  if (!p || p.id == null) return
+  try {
+    const status = err?.status || err?.statusCode
+    if (err?.name === 'AbortError') return // user cancel is not a provider fault
+    providerHealth.recordResult(p.id, false)
+    providerHealth.recordError(p.id, String(err?.message || err || 'Unknown error'))
+    if (status === 429) providerHealth.setCooldown(p.id)
+  } catch {}
+}
 
 function getAlternateProviders(db, modelName) {
   if (!db) return []
@@ -80,9 +100,13 @@ async function executeWithResilience(methodName, { provider, model, messages, si
     if (methodName === 'streamChat') {
       return await wrapStreamFallback(run, targetProvider, targetModel, messages, signal, options, triedProviders)
     } else {
-      return await run(targetProvider, targetModel)
+      const startedAt = Date.now()
+      const res = await run(targetProvider, targetModel)
+      recordHealthOk(targetProvider, startedAt)
+      return res
     }
   } catch (err) {
+    recordHealthErr(targetProvider, err)
     if (db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
       const status = err.status || err.statusCode
       if (status === 429 || status >= 500) {
@@ -90,7 +114,15 @@ async function executeWithResilience(methodName, { provider, model, messages, si
         if (alternates.length > 0) {
           const fallbackProvider = alternates[0]
           const fallbackModel = { ...model, id: fallbackProvider.model_id, provider_id: fallbackProvider.id }
-          return await run(fallbackProvider, fallbackModel)
+          const fbStart = Date.now()
+          try {
+            const fbRes = await run(fallbackProvider, fallbackModel)
+            recordHealthOk(fallbackProvider, fbStart)
+            return fbRes
+          } catch (fbErr) {
+            recordHealthErr(fallbackProvider, fbErr)
+            throw fbErr
+          }
         }
       }
     }
@@ -101,14 +133,17 @@ async function executeWithResilience(methodName, { provider, model, messages, si
 async function* wrapStreamFallback(run, p, m, messages, signal, options, triedProviders) {
   const db = options.db
   let iterator
+  const startedAt = Date.now()
   try {
     const iter = await run(p, m)
     // Support both async generator and normal generator
     iterator = iter[Symbol.asyncIterator] ? iter[Symbol.asyncIterator]() : iter[Symbol.iterator]()
     const first = await iterator.next()
+    recordHealthOk(p, startedAt)
     if (first.done) return
     yield first.value
   } catch (err) {
+    recordHealthErr(p, err)
     if (db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
       const status = err.status || err.statusCode
       if (status === 429 || status >= 500) {
@@ -116,9 +151,16 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
         if (alternates.length > 0) {
           const fallbackProvider = alternates[0]
           const fallbackModel = { ...m, id: fallbackProvider.model_id, provider_id: fallbackProvider.id }
-          const fallbackIter = await run(fallbackProvider, fallbackModel)
-          yield* fallbackIter
-          return
+          const fbStart = Date.now()
+          try {
+            const fallbackIter = await run(fallbackProvider, fallbackModel)
+            recordHealthOk(fallbackProvider, fbStart)
+            yield* fallbackIter
+            return
+          } catch (fbErr) {
+            recordHealthErr(fallbackProvider, fbErr)
+            throw fbErr
+          }
         }
       }
     }

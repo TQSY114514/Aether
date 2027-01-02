@@ -236,24 +236,44 @@ export function OverviewSnapshotCard({
 
 export interface NeedsYouItem {
   id: string
-  kind: 'permission' | 'question'
+  kind: 'permission' | 'question' | 'interrupted' | 'ready'
   sessionId: number
   sessionTitle: string
   label: string
+  subagentId?: string
+  reasonTag?: string
+}
+
+function getNeedsYouDotColor(kind: NeedsYouItem['kind']): string {
+  if (kind === 'permission' || kind === 'interrupted') return 'var(--error)'
+  if (kind === 'question') return 'var(--warning)'
+  return 'var(--success)'
+}
+
+function getNeedsYouReasonLabel(kind: NeedsYouItem['kind'], tag?: string): string {
+  if (tag === 'quota') return tr('workspace.overview.reason_quota', 'Quota', '限额')
+  if (tag === 'timeout') return tr('workspace.overview.reason_timeout', 'Timeout', '超时')
+  if (tag === 'stalled') return tr('workspace.overview.reason_stalled', 'Stalled', '卡住')
+  if (kind === 'permission') return tr('workspace.overview.reason_permission', 'Approval', '待授权')
+  if (kind === 'question') return tr('workspace.overview.reason_question', 'Input', '待确认')
+  if (kind === 'interrupted') return tr('workspace.overview.reason_interrupted', 'Interrupted', '已中断')
+  return tr('workspace.overview.reason_ready', 'Ready', '有结果')
 }
 
 export function OverviewNeedsYouInbox({
   items,
   onSelectSession,
+  onInspectSubagent,
 }: {
   items: NeedsYouItem[]
   onSelectSession: (sessionId: number) => void
+  onInspectSubagent?: (subagentId: string) => void
 }) {
   if (items.length === 0) return null
   return (
     <section
       aria-label={tr('workspace.overview.needs_you', 'Needs you', '待你处理')}
-      className="p-2 rounded-[10px] border border-[var(--warning)]/40 bg-[var(--elevated-bg,var(--bg-primary))] space-y-1"
+      className="p-2 rounded-[10px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))] space-y-1"
     >
       <div className={SECTION_HEADER}>
         <span className="flex items-center gap-1.5 text-[var(--text-primary)]">
@@ -267,16 +287,25 @@ export function OverviewNeedsYouInbox({
           <button
             key={item.id}
             type="button"
-            onClick={() => onSelectSession(item.sessionId)}
+            onClick={() => {
+              if (item.subagentId && onInspectSubagent) {
+                onInspectSubagent(item.subagentId)
+              } else {
+                onSelectSession(item.sessionId)
+              }
+            }}
             className={LIST_ROW_BTN}
           >
             <span
               className="w-1.5 h-1.5 rounded-full shrink-0"
-              style={{ backgroundColor: item.kind === 'permission' ? 'var(--error)' : 'var(--warning)' }}
+              style={{ backgroundColor: getNeedsYouDotColor(item.kind) }}
             />
             <span className="min-w-0 flex-1">
               <span className="block truncate font-medium text-[11.5px]">{item.label}</span>
               <span className="block truncate text-[10px] text-[var(--text-muted)]">{item.sessionTitle}</span>
+            </span>
+            <span className="px-1.5 py-0.5 rounded-[4px] border border-[var(--border)] bg-[var(--bg-primary)] text-[9.5px] font-mono text-[var(--text-secondary)] shrink-0">
+              {getNeedsYouReasonLabel(item.kind, item.reasonTag)}
             </span>
             <ChevronRight size={11} className="shrink-0 text-[var(--text-muted)]" />
           </button>

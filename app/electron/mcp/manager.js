@@ -236,8 +236,9 @@ function getMergedToolsPayload(mode, opts = {}) {
     if (!featureFlags.isEnabled(opts?.db, 'bridge.wasm')) list = list.filter(t => t.name !== 'wasm_plugin_run')
     if (!featureFlags.isEnabled(opts?.db, 'gateway.sidecar')) list = list.filter(t => t.name !== 'gateway_sidecar')
     if (!featureFlags.isEnabled(opts?.db, 'agent.oracleAndBlindReview')) list = list.filter(t => t.name !== 'consult_oracle')
+    if (!featureFlags.isEnabled(opts?.db, 'agent.subagentMailbox')) list = list.filter(t => t.name !== 'send_agent_message' && t.name !== 'read_inbox')
   } catch {
-    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle')
+    list = list.filter(t => t.name !== 'python_exec' && t.name !== 'wasm_plugin_run' && t.name !== 'gateway_sidecar' && t.name !== 'consult_oracle' && t.name !== 'send_agent_message' && t.name !== 'read_inbox')
   }
 
   if (isLean) {

@@ -83,20 +83,6 @@ export default function AdvancedSettings() {
             <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('settings.auto_title')}</span>
             <input type="checkbox" checked={autoTitle} onChange={(e) => setAutoTitle(e.target.checked)} className="w-4 h-4 accent-[var(--accent)]" />
           </label>
-          <label className="flex items-center justify-between cursor-pointer">
-            <div>
-              <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('settings.auto_commit_test')}</span>
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t('settings.auto_commit_test_desc')}</p>
-            </div>
-            <input type="checkbox" checked={autoCommitOnTestPass} onChange={(e) => setAutoCommitOnTestPass(e.target.checked)} className="w-4 h-4 accent-[var(--accent)]" />
-          </label>
-          <label className="flex items-center justify-between cursor-pointer">
-            <div>
-              <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('settings.auto_commit_file')}</span>
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t('settings.auto_commit_file_desc')}</p>
-            </div>
-            <input type="checkbox" checked={autoCommitAfterFileChange} onChange={(e) => setAutoCommitAfterFileChange(e.target.checked)} className="w-4 h-4 accent-[var(--accent)]" />
-          </label>
           <div>
             <p className="text-sm mb-1" style={{ color: 'var(--text-primary)' }}>{t('settings.title_language')}</p>
             <select value={titleLanguage} onChange={(e) => setTitleLanguage(e.target.value)}
@@ -120,6 +106,27 @@ export default function AdvancedSettings() {
               ))}
             </select>
           </div>
+        </div>
+      </div>
+
+      {/* Git auto-commit */}
+      <div className="rounded-lg p-4" style={{ border: '1px solid var(--border)' }}>
+        <h2 className="text-sm font-medium mb-3" style={{ color: 'var(--text-primary)' }}>Git</h2>
+        <div className="space-y-3">
+          <label className="flex items-center justify-between cursor-pointer">
+            <div>
+              <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('settings.auto_commit_test')}</span>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t('settings.auto_commit_test_desc')}</p>
+            </div>
+            <input type="checkbox" checked={autoCommitOnTestPass} onChange={(e) => setAutoCommitOnTestPass(e.target.checked)} className="w-4 h-4 accent-[var(--accent)]" />
+          </label>
+          <label className="flex items-center justify-between cursor-pointer">
+            <div>
+              <span className="text-sm" style={{ color: 'var(--text-primary)' }}>{t('settings.auto_commit_file')}</span>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t('settings.auto_commit_file_desc')}</p>
+            </div>
+            <input type="checkbox" checked={autoCommitAfterFileChange} onChange={(e) => setAutoCommitAfterFileChange(e.target.checked)} className="w-4 h-4 accent-[var(--accent)]" />
+          </label>
         </div>
       </div>
 

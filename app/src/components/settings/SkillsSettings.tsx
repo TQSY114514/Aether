@@ -163,7 +163,7 @@ export default function SkillsSettings() {
 
       {totalUsed > 0 && (
         <div className="flex items-center gap-2 mb-3 px-2.5 py-1.5 rounded-md text-[11px]" style={{ backgroundColor: 'var(--bg-secondary)', color: 'var(--text-muted)' }}>
-          <Zap size={12} /> {t('settings.skills.total_used', `共使用 ${totalUsed} 次`)}
+          <Zap size={12} /> {t('settings.skills.total_used', String(totalUsed))}
         </div>
       )}
 

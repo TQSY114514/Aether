@@ -625,16 +625,18 @@ select[class] {
 select[class]:open {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
 }
-@media (prefers-color-scheme: dark) {
-  select[class] {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  }
-  select[class]:open {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
-  }
+[data-theme="dark"] select[class] {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+[data-theme="dark"] select[class]:open {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%239ca3af' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m18 15-6-6-6 6'/%3E%3C/svg%3E");
 }
 [dir="rtl"] select[class] {
   background-position: left 0.55rem center;
+}
+
+.animate-fade-in {
+  animation: fadeIn var(--dur-base) var(--ease-out) both;
 }
 
 /* Message anchor flash: briefly rings the message a search jump landed on. */
@@ -663,13 +665,6 @@ select[class]:open {
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', 'Consolas', monospace;
 }
 
-/* Background: Light Lunar Paper Canvas */
-[data-theme="metalheart"] body,
-[data-theme="metalheart"] #root,
-[data-theme="metalheart"] main {
-  background-color: #F5F7FA !important;
-}
-
 /* Constructivist Collage Framing: Cards & Surface Panels */
 [data-theme="metalheart"] .rounded-lg,
 [data-theme="metalheart"] .rounded-md,
@@ -677,31 +672,19 @@ select[class]:open {
   border-color: #D5DDE7;
 }
 
-/* Cards specular top bevel & subtle shadow */
 /* ── Quiet Precision Motion & Interaction System (ALL Themes) ────────────────
    Restrained, zero-overshoot cubic-bezier(0.22, 1, 0.36, 1) transitions.
-   Buttons respond to hover via color/luminance and to press via subtle scale,
-   never jumping up/down across the screen on hover. */
+   Avoid global `transform: scale()` here because Tailwind v4 compiles
+   `active:scale-*` to the separate `scale` property (causing double-scale). */
 
 button[style*="var(--accent)"],
 .bg-\[var\(--accent\)\] {
-  transition: transform var(--dur-press) var(--ease-out), opacity var(--dur-press) ease, background-color var(--dur-press) ease, color var(--dur-press) ease, border-color var(--dur-press) ease;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  button[style*="var(--accent)"]:active,
-  .bg-\[var\(--accent\)\]:active {
-    transform: scale(0.98);
-  }
-
-  button.border:active {
-    transform: scale(0.985);
-  }
+  transition: opacity var(--dur-press) ease, background-color var(--dur-press) ease, color var(--dur-press) ease, border-color var(--dur-press) ease;
 }
 
 button.border,
 select.border {
-  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
+  transition: border-color var(--dur-fast) ease, background-color var(--dur-fast) ease, color var(--dur-fast) ease;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -709,7 +692,9 @@ select.border {
   .bg-\[var\(--accent\)\],
   button.border,
   select.border,
-  .press-scale {
+  .press-scale,
+  .animate-fade-in {
+    animation: none !important;
     transition: none !important;
     transform: none !important;
   }
@@ -726,7 +711,7 @@ select.border {
 }
 
 /* Thinking Block Left Rule */
-div[style*="borderLeft: 2px solid"] {
+div[style*="border-left: 2px solid"] {
   border-radius: 0 4px 4px 0;
   transition: border-left-color 0.18s ease;
 }

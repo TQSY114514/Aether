@@ -137,6 +137,14 @@ function findPatterns(db, query, options = {}) {
   const minScore = options.minScore || 0.05
 
   return rows
+    .filter((row) => {
+      if (typeof row.signature === 'string' && row.signature.includes('→')) return false
+      try {
+        const parsed = JSON.parse(row.params_json || 'null')
+        if (Array.isArray(parsed)) return false
+      } catch {}
+      return true
+    })
     .map(row => {
       const sim = wordSimilarity(q, row.signature)
       // count is stored as int; a 1-count pattern still ranks by content.

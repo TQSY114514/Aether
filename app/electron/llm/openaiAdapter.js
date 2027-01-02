@@ -289,8 +289,9 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
 // string (or '' / null); usage is set when the chunk carries token usage
 // (the final chunk when stream_options.include_usage is on).
 function parseSSELine(line) {
-  if (!line.startsWith('data: ')) return {}
-  const data = line.slice(6).trim()
+  const clean = String(line || '').replace(/\r$/, '')
+  if (!clean.startsWith('data:')) return {}
+  const data = clean.slice(5).trim()
   if (data === '[DONE]' || data === '') return {}
   try {
     const parsed = JSON.parse(data)
@@ -336,7 +337,19 @@ async function completeChat({ provider, model, messages, signal, options = {} })
 function mergeToolCallDeltas(toolCallsMap, toolCalls) {
   if (!Array.isArray(toolCalls)) return
   for (const tc of toolCalls) {
-    const idx = tc.index ?? 0
+    let idx = tc.index
+    if (idx == null) {
+      if (tc.id) {
+        const existing = Object.keys(toolCallsMap).find((k) => toolCallsMap[k]?.id === tc.id)
+        if (existing != null) idx = existing
+        else {
+          idx = Object.keys(toolCallsMap).length
+          while (toolCallsMap[idx] !== undefined) idx++
+        }
+      } else {
+        idx = 0
+      }
+    }
     if (!toolCallsMap[idx]) {
       toolCallsMap[idx] = {
         id: tc.id || '',
@@ -460,8 +473,17 @@ async function _completeChatMessage({ provider, model, messages, signal, options
     }
 
     if (isJsonDetected || (buffer.trim().startsWith('{') && !fullContent && Object.keys(toolCallsMap).length === 0)) {
+      let data = null
       try {
-        const data = JSON.parse(buffer.trim())
+        data = JSON.parse(buffer.trim())
+      } catch {}
+      if (data) {
+        if (data.error) {
+          const errMsg = typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))
+          const err = new Error(`Provider error: ${errMsg}`)
+          err.status = data.error?.code || 500
+          throw err
+        }
         const msg = data.choices?.[0]?.message || {}
         const finish_reason = data.choices?.[0]?.finish_reason || undefined
         let content = msg.content || ''
@@ -474,10 +496,10 @@ async function _completeChatMessage({ provider, model, messages, signal, options
         if (reasoning) { try { onThinking?.(reasoning) } catch {} }
         if (content) { try { onStream?.(content) } catch {} }
         return { content, tool_calls: msg.tool_calls, usage: data.usage, reasoning, finish_reason }
-      } catch {}
+      }
     }
 
-    if (buffer.startsWith('data: ')) {
+    if (buffer.trim().startsWith('data:')) {
       const { delta, reasoning, tool_calls, finish_reason, usage } = parseSSELine(buffer)
       if (usage) finalUsage = usage
       if (finish_reason) finalFinishReason = finish_reason

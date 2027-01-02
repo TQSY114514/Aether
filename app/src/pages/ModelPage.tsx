@@ -147,7 +147,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
   }
 
   return (
-    <div className={embedded ? "w-full" : "flex-1 overflow-y-auto bg-transparent page-fade-in"}>
+    <div className={embedded ? "w-full" : "flex-1 overflow-y-auto bg-transparent"}>
       <div className={embedded ? "w-full space-y-4" : "max-w-2xl mx-auto px-6 py-8"}>
         {!embedded && (
           <div className="flex items-center justify-between mb-8">
@@ -416,7 +416,7 @@ export default function ModelPage({ embedded = false }: { embedded?: boolean } =
                           await addModel({ provider_id: provider.id, model_name: newModelName.trim(), is_primary: 0, display_name: null, fallback_order: null, context_window: null, input_price_per_1k: null, output_price_per_1k: null })
                           setNewModelName(''); setShowAddModel(null)
                         }
-                      }} className="px-2 py-1 text-xs bg-black text-white rounded-lg">{t('models.add_model')}</button>
+                      }} className="px-2 py-1 text-xs bg-[var(--accent)] text-[var(--accent-fg)] rounded-lg cursor-pointer">{t('models.add_model')}</button>
                     </div>
                   ) : (
                     <button onClick={() => setShowAddModel(provider.id)}

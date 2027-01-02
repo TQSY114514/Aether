@@ -199,7 +199,7 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
   // Claude thinking: relay reasoning_effort → thinking configuration.
   if (options.reasoning_effort) {
     const thinkingCfg = buildThinkingConfig(model.model_name, options.reasoning_effort, body.max_tokens || 4096)
-    if (thinkingCfg) { body.thinking = thinkingCfg; body.temperature = 1 }
+    if (thinkingCfg) { body.thinking = thinkingCfg; body.temperature = 1; delete body.top_p }
   }
 
   const gen = (async function* () {
@@ -232,6 +232,66 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
       let initialUsage = null
       let deltaUsage = null
       const _toolBlocks = new Map() // index -> { id, name, inputJson }
+      const finalizeToolBlock = (tb) => {
+        if (!tb) return
+        let argsStr = '{}'
+        if (tb.inputJson) {
+          try { argsStr = JSON.stringify(JSON.parse(tb.inputJson)) } catch { argsStr = tb.inputJson }
+        }
+        gen.toolCalls = gen.toolCalls || []
+        gen.toolCalls.push({ id: tb.id, type: 'function', function: { name: tb.name, arguments: argsStr } })
+      }
+      const handleStreamLine = (line) => {
+        const evt = parseSSELine(line)
+        if (!evt) return null
+        if (evt.type === 'error') {
+          const errObj = evt.error || {}
+          const err = new Error(errObj.message || 'Anthropic API streaming error')
+          if (errObj.type) err.type = errObj.type
+          if (errObj.type === 'rate_limit_error') err.status = 429
+          else if (errObj.type === 'overloaded_error') err.status = 529
+          else if (errObj.type === 'authentication_error') err.status = 401
+          throw err
+        }
+        if (evt.type === 'message_start' && evt.usage) initialUsage = evt.usage
+        if (evt.type === 'message_delta') {
+          if (evt.usage) deltaUsage = evt.usage
+          if (evt.stop_reason) gen.stopReason = evt.stop_reason
+        }
+        if (evt.type === 'content_block_start') {
+          const block = evt.block || {}
+          if (block.type === 'thinking') _thinkingIndex = evt.index
+          else if (block.type === 'tool_use') {
+            _toolBlocks.set(evt.index, { id: block.id, name: block.name, inputJson: '' })
+          }
+          return null
+        }
+        if (evt.type === 'content_block_delta') {
+          const d = evt.delta || {}
+          if (d.type === 'thinking_delta') {
+            _thinkingText += d.thinking || ''
+            gen.thinkingBlocks = [{ text: _thinkingText, ts: Date.now() }]
+            if (typeof options?.onThinkingDelta === 'function') {
+              try { options.onThinkingDelta(d.thinking || '') } catch {}
+            }
+          } else if (d.type === 'text_delta') {
+            return d.text || ''
+          } else if (d.type === 'input_json_delta') {
+            const tb = _toolBlocks.get(evt.index)
+            if (tb) tb.inputJson += d.partial_json || ''
+          }
+          return null
+        }
+        if (evt.type === 'content_block_stop') {
+          if (evt.index === _thinkingIndex) { _thinkingIndex = -1; return null }
+          const tb = _toolBlocks.get(evt.index)
+          if (tb) {
+            _toolBlocks.delete(evt.index)
+            finalizeToolBlock(tb)
+          }
+        }
+        return null
+      }
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
@@ -240,67 +300,16 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
         const lines = buffer.split('\n')
         buffer = lines.pop() || ''
         for (const line of lines) {
-          const evt = parseSSELine(line)
-          if (!evt) continue
-          if (evt.type === 'error') {
-            const errObj = evt.error || {}
-            const err = new Error(errObj.message || 'Anthropic API streaming error')
-            if (errObj.type) err.type = errObj.type
-            if (errObj.type === 'rate_limit_error') err.status = 429
-            else if (errObj.type === 'overloaded_error') err.status = 529
-            else if (errObj.type === 'authentication_error') err.status = 401
-            throw err
-          }
-          if (evt.type === 'message_start' && evt.usage) initialUsage = evt.usage
-          if (evt.type === 'message_delta' && evt.usage) deltaUsage = evt.usage
-          // content_block_start → begin accumulating a block.
-          if (evt.type === 'content_block_start') {
-            const block = evt.block || {}
-            if (block.type === 'thinking') _thinkingIndex = evt.index
-            else if (block.type === 'tool_use') {
-              _toolBlocks.set(evt.index, { id: block.id, name: block.name, inputJson: '' })
-            }
-            continue
-          }
-          // content_block_delta → append the fragment to the active block.
-          if (evt.type === 'content_block_delta') {
-            const d = evt.delta || {}
-            if (d.type === 'thinking_delta') {
-              _thinkingText += d.thinking || ''
-              gen.thinkingBlocks = [{ text: _thinkingText, ts: Date.now() }]
-              // Forward accumulated thinking so the renderer can display it live
-              // (chat.handler slices by lastThinkingLen to emit only new text).
-              if (typeof options?.onThinkingDelta === 'function') {
-                try { options.onThinkingDelta(d.thinking || '') } catch {}
-              }
-            } else if (d.type === 'text_delta') {
-              // Only yield content strings so the plain-chat streaming path (which
-              // concatenates deltas) doesn't get "[object Object]".
-              yield d.text || ''
-            } else if (d.type === 'input_json_delta') {
-              // Append partial JSON to the active tool block. Never overwrite —
-              // fragments MUST be concatenated in order or arguments are lost.
-              const tb = _toolBlocks.get(evt.index)
-              if (tb) tb.inputJson += d.partial_json || ''
-            }
-            continue
-          }
-          // content_block_stop → the block is complete; assemble the full tool_use.
-          if (evt.type === 'content_block_stop') {
-            if (evt.index === _thinkingIndex) { _thinkingIndex = -1; continue }
-            const tb = _toolBlocks.get(evt.index)
-            if (tb) {
-              _toolBlocks.delete(evt.index)
-              let input = {}
-              try { input = tb.inputJson ? JSON.parse(tb.inputJson) : {} } catch {}
-              gen.toolCalls = gen.toolCalls || []
-              gen.toolCalls.push({ id: tb.id, type: 'function', function: { name: tb.name, arguments: JSON.stringify(input) } })
-            }
-            continue
-          }
-          // message_start / other events — no content to yield.
+          const txt = handleStreamLine(line)
+          if (txt !== null) yield txt
         }
       }
+      if (buffer.trim()) {
+        const txt = handleStreamLine(buffer)
+        if (txt !== null) yield txt
+      }
+      for (const tb of _toolBlocks.values()) finalizeToolBlock(tb)
+      _toolBlocks.clear()
       const rawUsage = (initialUsage || deltaUsage) ? {
         input_tokens: (initialUsage?.input_tokens || 0),
         output_tokens: (deltaUsage?.output_tokens || initialUsage?.output_tokens || 0),
@@ -318,20 +327,15 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
   gen.thinkingBlocks = null
   gen.toolCalls = null
   gen.usage = null
+  gen.stopReason = null
   return gen
 }
 
-// Anthropic SSE: `event: <type>` then `data: {json}`.
-// Returns a structured event so the caller can maintain the content_block
-// state machine (start → delta → stop):
-//   { type:'content_block_start', index, block }   block = parsed.content_block
-//   { type:'content_block_delta', index, delta }   delta = parsed.delta
-//   { type:'content_block_stop', index }
-//   { type:'message_start', usage }
-// Returns null for non-data lines, '[DONE]', or malformed JSON.
+// Anthropic SSE: `event: <type>` then `data: {json}` (space after `:` is optional per SSE spec).
 function parseSSELine(line) {
-  if (!line.startsWith('data: ')) return null
-  const data = line.slice(6).trim()
+  const clean = String(line || '').replace(/\r$/, '')
+  if (!clean.startsWith('data:')) return null
+  const data = clean.slice(5).trim()
   if (!data || data === '[DONE]') return null
   try {
     const parsed = JSON.parse(data)
@@ -349,7 +353,7 @@ function parseSSELine(line) {
       return { type: 'message_start', usage: parsed.message?.usage || parsed.usage }
     }
     if (parsed.type === 'message_delta') {
-      return { type: 'message_delta', usage: parsed.usage }
+      return { type: 'message_delta', usage: parsed.usage, stop_reason: parsed.delta?.stop_reason }
     }
     if (parsed.type === 'error') {
       return { type: 'error', error: parsed.error || {} }
@@ -414,7 +418,7 @@ async function completeChatMessage({ provider, model, messages, signal, options 
   }
   if (options.reasoning_effort) {
     const thinkingCfg = buildThinkingConfig(model.model_name, options.reasoning_effort, body.max_tokens || 4096)
-    if (thinkingCfg) { body.thinking = thinkingCfg; body.temperature = 1 }
+    if (thinkingCfg) { body.thinking = thinkingCfg; body.temperature = 1; delete body.top_p }
   }
 
   const idle = useStream
@@ -449,7 +453,7 @@ async function completeChatMessage({ provider, model, messages, signal, options 
         .join('')
       if (reasoning) { try { onThinking?.(reasoning) } catch {} }
       if (text) { try { onStream?.(text) } catch {} }
-      return { content: text, tool_calls, usage, reasoning }
+      return { content: text, tool_calls, usage, reasoning, stop_reason: data.stop_reason }
     }
 
     const reader = res.body.getReader()
@@ -459,9 +463,67 @@ async function completeChatMessage({ provider, model, messages, signal, options 
     let fullReasoning = ''
     let initialUsage = null
     let deltaUsage = null
+    let stopReason = undefined
     const _toolBlocks = new Map()
     const toolCalls = []
     let _thinkingIndex = -1
+
+    const finalizeToolBlock = (tb) => {
+      if (!tb) return
+      let argsStr = '{}'
+      if (tb.inputJson) {
+        try { argsStr = JSON.stringify(JSON.parse(tb.inputJson)) } catch { argsStr = tb.inputJson }
+      }
+      toolCalls.push({ id: tb.id, type: 'function', function: { name: tb.name, arguments: argsStr } })
+    }
+    const handleLine = (line) => {
+      const evt = parseSSELine(line)
+      if (!evt) return
+      if (evt.type === 'error') {
+        const errObj = evt.error || {}
+        const err = new Error(errObj.message || 'Anthropic API streaming error')
+        if (errObj.type) err.type = errObj.type
+        if (errObj.type === 'rate_limit_error') err.status = 429
+        else if (errObj.type === 'overloaded_error') err.status = 529
+        else if (errObj.type === 'authentication_error') err.status = 401
+        throw err
+      }
+      if (evt.type === 'message_start' && evt.usage) initialUsage = evt.usage
+      if (evt.type === 'message_delta') {
+        if (evt.usage) deltaUsage = evt.usage
+        if (evt.stop_reason) stopReason = evt.stop_reason
+      }
+      if (evt.type === 'content_block_start') {
+        const block = evt.block || {}
+        if (block.type === 'thinking') _thinkingIndex = evt.index
+        else if (block.type === 'tool_use') {
+          _toolBlocks.set(evt.index, { id: block.id, name: block.name, inputJson: '' })
+        }
+        return
+      }
+      if (evt.type === 'content_block_delta') {
+        const d = evt.delta || {}
+        if (d.type === 'thinking_delta') {
+          fullReasoning += d.thinking || ''
+          try { onThinking?.(d.thinking || '') } catch {}
+        } else if (d.type === 'text_delta') {
+          fullContent += d.text || ''
+          try { onStream?.(d.text || '') } catch {}
+        } else if (d.type === 'input_json_delta') {
+          const tb = _toolBlocks.get(evt.index)
+          if (tb) tb.inputJson += d.partial_json || ''
+        }
+        return
+      }
+      if (evt.type === 'content_block_stop') {
+        if (evt.index === _thinkingIndex) { _thinkingIndex = -1; return }
+        const tb = _toolBlocks.get(evt.index)
+        if (tb) {
+          _toolBlocks.delete(evt.index)
+          finalizeToolBlock(tb)
+        }
+      }
+    }
 
     while (true) {
       const { done, value } = await reader.read()
@@ -470,55 +532,11 @@ async function completeChatMessage({ provider, model, messages, signal, options 
       buffer += decoder.decode(value, { stream: true })
       const lines = buffer.split('\n')
       buffer = lines.pop() || ''
-      for (const line of lines) {
-        const evt = parseSSELine(line)
-        if (!evt) continue
-        if (evt.type === 'error') {
-          const errObj = evt.error || {}
-          const err = new Error(errObj.message || 'Anthropic API streaming error')
-          if (errObj.type) err.type = errObj.type
-          if (errObj.type === 'rate_limit_error') err.status = 429
-          else if (errObj.type === 'overloaded_error') err.status = 529
-          else if (errObj.type === 'authentication_error') err.status = 401
-          throw err
-        }
-        if (evt.type === 'message_start' && evt.usage) initialUsage = evt.usage
-        if (evt.type === 'message_delta' && evt.usage) deltaUsage = evt.usage
-        if (evt.type === 'content_block_start') {
-          const block = evt.block || {}
-          if (block.type === 'thinking') _thinkingIndex = evt.index
-          else if (block.type === 'tool_use') {
-            _toolBlocks.set(evt.index, { id: block.id, name: block.name, inputJson: '' })
-          }
-          continue
-        }
-        if (evt.type === 'content_block_delta') {
-          const d = evt.delta || {}
-          if (d.type === 'thinking_delta') {
-            fullReasoning += d.thinking || ''
-            try { onThinking?.(d.thinking || '') } catch {}
-          } else if (d.type === 'text_delta') {
-            fullContent += d.text || ''
-            try { onStream?.(d.text || '') } catch {}
-          } else if (d.type === 'input_json_delta') {
-            const tb = _toolBlocks.get(evt.index)
-            if (tb) tb.inputJson += d.partial_json || ''
-          }
-          continue
-        }
-        if (evt.type === 'content_block_stop') {
-          if (evt.index === _thinkingIndex) { _thinkingIndex = -1; continue }
-          const tb = _toolBlocks.get(evt.index)
-          if (tb) {
-            _toolBlocks.delete(evt.index)
-            let input = {}
-            try { input = tb.inputJson ? JSON.parse(tb.inputJson) : {} } catch {}
-            toolCalls.push({ id: tb.id, type: 'function', function: { name: tb.name, arguments: JSON.stringify(input) } })
-          }
-          continue
-        }
-      }
+      for (const line of lines) handleLine(line)
     }
+    if (buffer.trim()) handleLine(buffer)
+    for (const tb of _toolBlocks.values()) finalizeToolBlock(tb)
+    _toolBlocks.clear()
 
     const rawUsage = (initialUsage || deltaUsage) ? {
       input_tokens: (initialUsage?.input_tokens || 0),
@@ -532,6 +550,7 @@ async function completeChatMessage({ provider, model, messages, signal, options 
       tool_calls: toolCalls.length ? toolCalls : undefined,
       usage: rawUsage ? _nu(rawUsage) : null,
       reasoning: fullReasoning,
+      stop_reason: stopReason,
     }
   } finally {
     if (idle) idle.cleanup()

@@ -177,16 +177,23 @@ export default function AgentsTasksPanel({
   const fetchSubagents = useCallback(async (silent = false) => {
     const api = getSubagentApi()
     if (!api?.list) return
+    if (effectiveSessionId == null) {
+      setIpcSubagents([])
+      return
+    }
     if (!silent) { setSubagentsLoading(true); setSubagentsError(null) }
     try {
-      const rows = await api.list({ includeCompleted: true })
+      const rows = await api.list({
+        ...(filterScope === 'current' ? { parentSessionId: effectiveSessionId } : {}),
+        includeCompleted: true,
+      })
       if (!mountedRef.current) return
       setIpcSubagents(Array.isArray(rows) ? rows : [])
       setSubagentsError(null)
     } catch (err) {
       if (mountedRef.current && !silent) setSubagentsError(err instanceof Error ? err.message : tl(t, 'subagent.list_failed', 'Failed to load subagents.'))
     } finally { if (mountedRef.current && !silent) setSubagentsLoading(false) }
-  }, [])
+  }, [effectiveSessionId, filterScope])
 
   const fetchTasksAndCron = useCallback(async (silent = false) => {
     const tApi = taskApi()
@@ -211,17 +218,29 @@ export default function AgentsTasksPanel({
     }
   }, [upsertTask])
 
-  useEffect(() => { ensureTaskListeners(); void fetchSubagents(false); void fetchTasksAndCron(false) }, [fetchSubagents, fetchTasksAndCron])
+  useEffect(() => {
+    setLiveDeltas({})
+    setIpcSubagents([])
+    ensureTaskListeners()
+    void fetchSubagents(false)
+    void fetchTasksAndCron(false)
+  }, [effectiveSessionId, fetchSubagents, fetchTasksAndCron])
 
   useEffect(() => {
     const api = getSubagentApi()
     if (!api) return
+    const belongsToView = (p: any) => {
+      if (filterScope === 'all') return true
+      if (effectiveSessionId == null) return false
+      const owner = p?.rootSessionId ?? p?.parentSessionId
+      return owner != null && Number(owner) === Number(effectiveSessionId)
+    }
     const unsubs: Array<() => void> = []
-    if (api.onStream) unsubs.push(api.onStream((p) => setLiveDeltas((prev) => applySubagentStreamDelta(prev, p))))
-    if (api.onTool) unsubs.push(api.onTool((p) => setLiveDeltas((prev) => applySubagentToolDelta(prev, p))))
-    if (api.onProgress) unsubs.push(api.onProgress((p) => setLiveDeltas((prev) => applySubagentProgressDelta(prev, p))))
+    if (api.onStream) unsubs.push(api.onStream((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentStreamDelta(prev, p)) }))
+    if (api.onTool) unsubs.push(api.onTool((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentToolDelta(prev, p)) }))
+    if (api.onProgress) unsubs.push(api.onProgress((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentProgressDelta(prev, p)) }))
     return () => { unsubs.forEach((fn) => { try { fn() } catch {} }) }
-  }, [])
+  }, [effectiveSessionId, filterScope])
 
   const allMergedSubagents = useMemo(
     () => mergeSubagentSources({ ipcItems: ipcSubagents, storeByMessage: subagentsByMessage, liveDeltas, activeSessionId: effectiveSessionId, filterScope: 'all' }),
@@ -232,13 +251,13 @@ export default function AgentsTasksPanel({
     [ipcSubagents, subagentsByMessage, liveDeltas, effectiveSessionId, filterScope],
   )
   const { active: activeSubagents, completed: completedSubagents } = useMemo(() => groupSubagents(visibleSubagents), [visibleSubagents])
-  const totalRunningSubagents = useMemo(() => allMergedSubagents.filter((s) => isSubagentActive(s.status)).length, [allMergedSubagents])
+  const totalRunningSubagents = useMemo(() => visibleSubagents.filter((s) => isSubagentActive(s.status)).length, [visibleSubagents])
   const currentRunningSubagents = useMemo(() => {
     if (effectiveSessionId == null) return 0
-    return allMergedSubagents.filter(
+    return visibleSubagents.filter(
       (s) => s.parentSessionId != null && Number(s.parentSessionId) === Number(effectiveSessionId) && isSubagentActive(s.status),
     ).length
-  }, [allMergedSubagents, effectiveSessionId])
+  }, [visibleSubagents, effectiveSessionId])
   const anyCronRunning = useMemo(() => cronJobs.some((c) => c.running), [cronJobs])
 
   useEffect(() => { onRunningCountChange?.(currentRunningSubagents) }, [currentRunningSubagents, onRunningCountChange])
@@ -254,8 +273,8 @@ export default function AgentsTasksPanel({
   }, [totalRunningSubagents, anyCronRunning, fetchSubagents, fetchTasksAndCron])
 
   const selectedSubagent = useMemo(
-    () => (effectiveSelectedId ? allMergedSubagents.find((s) => s.id === effectiveSelectedId) || null : null),
-    [effectiveSelectedId, allMergedSubagents],
+    () => (effectiveSelectedId ? visibleSubagents.find((s) => s.id === effectiveSelectedId) || null : null),
+    [effectiveSelectedId, visibleSubagents],
   )
 
   const handleSubagentUpdated = useCallback((patch: Partial<SubagentRecord> & { id: string }) => {

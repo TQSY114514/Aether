@@ -4,7 +4,7 @@
 const path = require('path')
 const fs = require('fs')
 const os = require('os')
-const MEMORY_TYPES = new Set(['fact', 'context', 'project', 'preference', 'review', 'digest'])
+const MEMORY_TYPES = new Set(['fact', 'context', 'project', 'preference', 'review', 'digest', 'entity', 'relation'])
 const memoryProjector = require('../llm/memoryProjector')
 const { isAuthorizedWorkspace, isWorkspaceTrusted, getWorkspaceRoot } = require('../tools/sandbox')
 
@@ -61,6 +61,9 @@ function registerMemoryHandlers(ipcMain, db) {
     const targetWs = ws ? path.resolve(ws) : getWorkspaceRoot()
     if (!targetWs || !isAuthorizedWorkspace(db, targetWs)) {
       return { success: false, count: 0, updated: false, error: 'Unauthorized workspace: path does not match any configured session workspace' }
+    }
+    if (!isWorkspaceTrusted(db, targetWs)) {
+      return { success: false, count: 0, updated: false, error: 'Untrusted workspace: trust the workspace before projecting MEMORY.md' }
     }
     return memoryProjector.projectWorkspaceMemory(db, targetWs)
   })

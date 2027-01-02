@@ -56,6 +56,8 @@ const TOOL_AXIS = {
   list_subagents: AXES.FILESYSTEM,
   peek_subagent_stream: AXES.FILESYSTEM,
   control_subagent: AXES.FILESYSTEM,
+  send_agent_message: AXES.FILESYSTEM,
+  read_inbox: AXES.FILESYSTEM,
   consult_oracle: AXES.NETWORK,
 }
 

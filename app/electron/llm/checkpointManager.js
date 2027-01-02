@@ -100,7 +100,7 @@ function load(db, sessionId, turnId, beforeStep = null) {
       sql += ' AND step_index < ?'
       params.push(beforeStep)
     }
-    sql += ' ORDER BY step_index DESC LIMIT 1'
+    sql += ' ORDER BY step_index DESC, id DESC LIMIT 1'
     const r = typeof db.prepare === 'function' ? db.prepare(sql).get(...params) : null
     if (!r) return null
     return {
