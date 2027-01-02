@@ -443,10 +443,12 @@ export interface AppState {
   arenaTemperatures: number[] | null
   setArenaTemperatures: (temps: number[] | null) => void
   arenaError: string | null
+  arenaCancelled: boolean
   arenaVoted: boolean
   arenaVoteWinnerId: number | null
+  arenaVoteWinnerVariant: string | null
   runArena: (content: string) => Promise<void>
-  arenaVote: (winner: { model_id: number; model_name: string }, losers: { model_id: number; model_name: string }[]) => Promise<void>
+  arenaVote: (winner: { model_id: number; model_name: string; variant?: string | null }, losers: { model_id: number; model_name: string }[]) => Promise<void>
 
   // Scores
   scores: ModelScore[]

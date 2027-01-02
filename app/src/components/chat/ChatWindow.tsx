@@ -459,7 +459,7 @@ export default function ChatWindow() {
     messages, currentSessionId, isCurrentStreaming, currentStreamingMessageId, chatMode,
     arenaResults, arenaResultsSessionId, arenaPending, arenaError,
     proposedHabits, activeHints, loadMessages,
-    resolveHabit, dismissHint, arenaVote, arenaVoted, arenaVoteWinnerId, theme, backgroundImage,
+    resolveHabit, dismissHint, arenaVote, arenaVoted, arenaVoteWinnerId, arenaVoteWinnerVariant, arenaCancelled, theme, backgroundImage,
   } = useStore(useShallow((s) => ({
     messages: s.messages,
     currentSessionId: s.currentSessionId,
@@ -478,6 +478,8 @@ export default function ChatWindow() {
     arenaVote: s.arenaVote,
     arenaVoted: s.arenaVoted,
     arenaVoteWinnerId: s.arenaVoteWinnerId,
+    arenaVoteWinnerVariant: s.arenaVoteWinnerVariant,
+    arenaCancelled: s.arenaCancelled,
     theme: s.theme,
     backgroundImage: s.backgroundImage,
   })))
@@ -1078,7 +1080,7 @@ export default function ChatWindow() {
             </div>
           ))}
           {arenaResults.length > 0 && arenaResultsSessionId === currentSessionId && (
-            <ArenaResultsDeck results={arenaResults} voted={arenaVoted} winnerId={arenaVoteWinnerId} onVote={arenaVote} renderMarkdown={renderMarkdown} prompt={messages.filter(m => m.role === 'user').pop()?.content || ''} sessionId={currentSessionId} />
+            <ArenaResultsDeck results={arenaResults} voted={arenaVoted} winnerId={arenaVoteWinnerId} winnerVariant={arenaVoteWinnerVariant} cancelled={arenaCancelled} onVote={arenaVote} renderMarkdown={renderMarkdown} prompt={messages.filter(m => m.role === 'user').pop()?.content || ''} sessionId={currentSessionId} />
           )}
           {arenaPending > 0 && arenaResultsSessionId === currentSessionId && (
             <div className="text-[11px] px-1 py-1 flex items-center gap-1.5" style={{ color: 'var(--text-muted)' }}>
