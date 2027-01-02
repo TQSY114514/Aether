@@ -413,9 +413,13 @@ function canAccessSubagent(record, callerSessionId) {
   if (callerSessionId === undefined) return true
   if (callerSessionId === null || callerSessionId === '' || !record) return false
   const callerNum = Number(callerSessionId)
+  const callerStr = String(callerSessionId)
+  if (Array.isArray(record.ancestorSessionIds) && record.ancestorSessionIds.some((id) => String(id) === callerStr)) {
+    return true
+  }
   if (!Number.isFinite(callerNum)) {
-    return String(record.rootSessionId ?? '') === String(callerSessionId) ||
-      String(record.parentSessionId ?? '') === String(callerSessionId)
+    return String(record.rootSessionId ?? '') === callerStr ||
+      String(record.parentSessionId ?? '') === callerStr
   }
   if (record.rootSessionId != null && Number(record.rootSessionId) === callerNum) return true
   if (record.parentSessionId != null && Number(record.parentSessionId) === callerNum) return true
@@ -448,6 +452,7 @@ function _cascadeCancelDescendants(record) {
       child.status = 'cancelled'
       child.completedAt = Date.now()
       try { recordKillTombstone(child.db || record.db, childId, child.rootSessionId || record.rootSessionId) } catch {}
+      try { persistSubagentArchive(child.db || record.db, child) } catch {}
       try {
         const fileOwnership = require('./fileOwnership')
         if (typeof fileOwnership.releaseAgentLeases === 'function') {
@@ -516,6 +521,7 @@ function notifyParentOnChildSettlement(childRecord) {
     if (parentRec && parentRec.status === 'waiting' && !hasLiveChildren(parentRec)) {
       parentRec.status = 'completed'
       parentRec.completedAt = Date.now()
+      try { persistSubagentArchive(parentRec.db || childRecord.db, parentRec) } catch {}
       notifyParentOnChildSettlement(parentRec)
     }
   }
@@ -827,6 +833,9 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
       workspaceRoot: cwd || null,
     })
     if (!leaseRes.ok) {
+      if (childSessionId != null && typeof db?.deleteSession === 'function') {
+        try { db.deleteSession(childSessionId) } catch {}
+      }
       return {
         subagentId,
         parentSessionId: parentSessionId || null,
@@ -1061,6 +1070,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
           ? (rawOutput ? `${rawOutput}\n\n${ledgerMarkdown}` : ledgerMarkdown)
           : rawOutput
         liveBuffer.recordTurnComplete()
+        try { persistSubagentArchive(record.db, record) } catch {}
         if (record.status === 'completed') {
           notifyParentOnChildSettlement(record)
         }
@@ -1083,6 +1093,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
         ) {
           record.status = 'cancelled'
           record.completedAt = Date.now()
+          try { persistSubagentArchive(record.db, record) } catch {}
           notifyParentOnChildSettlement(record)
           return
         }
@@ -1090,6 +1101,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
         record.status = 'failed'
         record.completedAt = Date.now()
         record.error = String(err?.message || err)
+        try { persistSubagentArchive(record.db, record) } catch {}
         notifyParentOnChildSettlement(record)
       } finally {
         for (const { sig, fn } of abortListeners) {
@@ -1216,6 +1228,7 @@ async function controlSubagent(opts = {}) {
     record.status = 'cancelled'
     record.completedAt = Date.now()
     try { recordKillTombstone(record.db, subagentId, record.rootSessionId) } catch {}
+    try { persistSubagentArchive(record.db, record) } catch {}
     _cascadeCancelDescendants(record)
     try { notifyParentOnChildSettlement(record) } catch {}
     const report = formatSubagentReport(record, 'Subagent cancelled by parent agent.')
@@ -1504,6 +1517,100 @@ function isKilledTombstone(db, subagentId) {
   }
 }
 
+function ensureArchiveTable(db) {
+  if (!db || typeof db.exec !== 'function') return false
+  try {
+    db.exec(`CREATE TABLE IF NOT EXISTS subagent_archive (
+      subagent_id TEXT PRIMARY KEY,
+      root_session_id TEXT,
+      parent_session_id TEXT,
+      parent_subagent_id TEXT,
+      ancestor_chain_json TEXT,
+      status TEXT,
+      final_output TEXT,
+      messages_json TEXT,
+      updated_at TEXT NOT NULL
+    )`)
+    if (typeof db.prepare === 'function') {
+      const cols = db.prepare('PRAGMA table_info(subagent_archive)').all() || []
+      const names = new Set(cols.map((c) => c.name))
+      if (!names.has('parent_subagent_id')) {
+        try { db.exec('ALTER TABLE subagent_archive ADD COLUMN parent_subagent_id TEXT') } catch {}
+      }
+      if (!names.has('ancestor_chain_json')) {
+        try { db.exec('ALTER TABLE subagent_archive ADD COLUMN ancestor_chain_json TEXT') } catch {}
+      }
+    }
+    return true
+  } catch {
+    return false
+  }
+}
+
+function _collectAncestorSessionIds(record) {
+  const ids = new Set()
+  const seen = new Set()
+  let cur = record
+  while (cur && !seen.has(cur)) {
+    seen.add(cur)
+    if (cur.parentSessionId != null) ids.add(String(cur.parentSessionId))
+    if (cur.rootSessionId != null) ids.add(String(cur.rootSessionId))
+    if (!cur.parentSubagentId) break
+    const parent = activeSubagents.get(cur.parentSubagentId)
+    if (!parent) break
+    if (parent.childSessionId != null) ids.add(String(parent.childSessionId))
+    cur = parent
+  }
+  return Array.from(ids)
+}
+
+function persistSubagentArchive(db, record) {
+  if (!record?.subagentId || !ensureArchiveTable(db) || typeof db.prepare !== 'function') return false
+  try {
+    // Do not resurrect transcripts if a numeric owning session was already deleted.
+    const rootNum = Number(record.rootSessionId)
+    if (record.rootSessionId != null && Number.isInteger(rootNum) && rootNum > 0) {
+      try {
+        const hasSessionTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'session' LIMIT 1").get()
+        if (hasSessionTable) {
+          const exists = db.prepare('SELECT 1 FROM session WHERE id = ? LIMIT 1').get(rootNum)
+          if (!exists) return false
+        }
+      } catch {}
+    }
+    const msgs = (record.completedMessages || []).slice(-20).map((msg) => ({
+      role: msg?.role || 'assistant',
+      content: typeof msg?.content === 'string' ? msg.content.slice(0, 1200) : JSON.stringify(msg?.content || '').slice(0, 1200),
+    }))
+    const lastAssistant = [...msgs].reverse().find((msg) => msg.role === 'assistant' && msg.content)
+    const liveSnapText = record.liveBuffer && typeof record.liveBuffer.snapshot === 'function'
+      ? String(record.liveBuffer.snapshot({ tailCount: 1 }).text || '')
+      : String(record.liveBuffer?.accumulatedText || '')
+    const finalOutput = (record.finalOutput != null && String(record.finalOutput).length > 0)
+      ? String(record.finalOutput).slice(0, 8000)
+      : (liveSnapText ? liveSnapText.slice(0, 8000) : (lastAssistant ? lastAssistant.content : ''))
+    const ancestorIds = _collectAncestorSessionIds(record)
+    db.prepare(`
+      INSERT OR REPLACE INTO subagent_archive
+        (subagent_id, root_session_id, parent_session_id, parent_subagent_id, ancestor_chain_json, status, final_output, messages_json, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      String(record.subagentId),
+      record.rootSessionId != null ? String(record.rootSessionId) : null,
+      record.parentSessionId != null ? String(record.parentSessionId) : null,
+      record.parentSubagentId != null ? String(record.parentSubagentId) : null,
+      JSON.stringify(ancestorIds),
+      String(record.status || 'completed'),
+      finalOutput,
+      JSON.stringify(msgs),
+      new Date().toISOString()
+    )
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Resolve OMP-style subagent URIs:
  *   - history://<subagentId> -> concise live/persisted transcript summary
@@ -1516,7 +1623,66 @@ function resolveSubagentUri(uri, { callerSessionId = null, db = null } = {}) {
   const scheme = m[1].toLowerCase()
   const id = m[2]
   const record = activeSubagents.get(id)
-  if (!record) return { ok: false, error: 'subagent_not_found' }
+  if (!record) {
+    if (!db || typeof db.prepare !== 'function') return { ok: false, error: 'subagent_not_found' }
+    let tombstoneRow = null
+    let archiveRow = null
+    try {
+      ensureTombstoneTable(db)
+      tombstoneRow = db.prepare('SELECT subagent_id, root_session_id, killed_at FROM subagent_tombstones WHERE subagent_id = ? LIMIT 1').get(id) || null
+    } catch {}
+    try {
+      ensureArchiveTable(db)
+      archiveRow = db.prepare('SELECT subagent_id, root_session_id, parent_session_id, parent_subagent_id, ancestor_chain_json, status, final_output, messages_json FROM subagent_archive WHERE subagent_id = ? LIMIT 1').get(id) || null
+    } catch {}
+    if (!tombstoneRow && !archiveRow) return { ok: false, error: 'subagent_not_found' }
+    let ancestorSessionIds = []
+    if (archiveRow?.ancestor_chain_json) {
+      try {
+        const parsedChain = JSON.parse(archiveRow.ancestor_chain_json)
+        if (Array.isArray(parsedChain)) ancestorSessionIds = parsedChain
+      } catch {}
+    }
+    const fakeRec = {
+      rootSessionId: archiveRow?.root_session_id ?? tombstoneRow?.root_session_id ?? null,
+      parentSessionId: archiveRow?.parent_session_id ?? null,
+      parentSubagentId: archiveRow?.parent_subagent_id ?? null,
+      ancestorSessionIds,
+    }
+    if (!canAccessSubagent(fakeRec, callerSessionId)) return { ok: false, error: 'access_denied' }
+    const tombstoned = Boolean(tombstoneRow)
+    const effectiveStatus = tombstoned ? 'cancelled' : (archiveRow?.status || 'completed')
+    let messages = []
+    if (archiveRow?.messages_json) {
+      try {
+        const parsed = JSON.parse(archiveRow.messages_json)
+        if (Array.isArray(parsed)) messages = parsed
+      } catch {}
+    }
+    if (scheme === 'agent') {
+      return {
+        ok: true,
+        scheme,
+        subagentId: id,
+        status: effectiveStatus,
+        settlementState: 'settled',
+        output: String(archiveRow?.final_output || ''),
+        tombstoned,
+        archived: true,
+      }
+    }
+    return {
+      ok: true,
+      scheme,
+      subagentId: id,
+      status: effectiveStatus,
+      settlementState: 'settled',
+      messages,
+      recentTools: [],
+      tombstoned,
+      archived: true,
+    }
+  }
   if (!canAccessSubagent(record, callerSessionId)) return { ok: false, error: 'access_denied' }
 
   const tombstoned = isKilledTombstone(db || record.db, id)

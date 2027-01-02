@@ -401,7 +401,7 @@ function applyHashlinePatch(content, blocks) {
     const sHash = block.startHash.toLowerCase()
     const eHash = block.endHash ? block.endHash.toLowerCase() : sHash
     const startHintIdx = Number.isInteger(block.startLine) && block.startLine >= 1 ? block.startLine - 1 : -1
-    const endHintIdx = Number.isInteger(block.endLine) && block.endLine >= 1 ? block.endLine - 1 : startHintIdx
+    const endHintIdx = Number.isInteger(block.endLine) && block.endLine >= 1 ? block.endLine - 1 : -1
 
     let startIdx = -1
     if (startHintIdx >= 0 && startHintIdx < lines.length && computeLineHash(lines[startHintIdx]) === sHash) {
@@ -420,35 +420,31 @@ function applyHashlinePatch(content, blocks) {
         continue
       }
       if (startMatches.length > 1) {
-        if (startHintIdx >= 0) {
-          // Pick closest match within ±5 lines only if strictly unique minimum distance
-          const near = startMatches
-            .map((idx) => ({ idx, dist: Math.abs(idx - startHintIdx) }))
-            .filter((x) => x.dist <= 5)
-            .sort((a, b) => a.dist - b.dist)
-          if (near.length >= 1 && (near.length === 1 || near[0].dist < near[1].dist)) {
-            startIdx = near[0].idx
-          }
-        }
-        if (startIdx < 0) {
-          const lineNums = startMatches.map((i) => `${i + 1}:${sHash}`).join(', ')
-          conflicts.push(`Ambiguous hashline start anchor [#${sHash}] matched multiple lines (${lineNums}). Re-read local context to disambiguate.`)
-          continue
-        }
+        const lineNums = startMatches.map((i) => `${i + 1}:${sHash}`).join(', ')
+        const hint = startHintIdx >= 0 ? formatSurroundingAnchors(lines, startHintIdx, 2) : ''
+        conflicts.push(
+          `Ambiguous or stale hashline start anchor [#${sHash}] matched multiple lines (${lineNums}). Re-read local context to disambiguate.` +
+          (hint ? `\nNearby live anchors:\n${hint}` : '')
+        )
+        continue
       } else {
         startIdx = startMatches[0]
       }
     }
 
     let endIdx = -1
-    const isSingleLineAnchor = sHash === eHash && endHintIdx === startHintIdx
+    const isSingleLineAnchor =
+      block.endHash == null ||
+      (sHash === eHash && block.startLine == null && block.endLine == null) ||
+      (sHash === eHash && block.startLine != null && block.endLine === block.startLine)
     if (isSingleLineAnchor) {
       endIdx = startIdx
     } else if (endHintIdx >= startIdx && endHintIdx < lines.length && computeLineHash(lines[endHintIdx]) === eHash) {
       endIdx = endHintIdx
     } else {
       const endMatches = []
-      for (let j = startIdx; j < lines.length; j++) {
+      const searchFrom = (block.endHash != null && sHash === eHash && block.startLine != null && block.endLine == null) ? startIdx + 1 : startIdx
+      for (let j = searchFrom; j < lines.length; j++) {
         if (computeLineHash(lines[j]) === eHash) endMatches.push(j)
       }
       if (endMatches.length === 0) {

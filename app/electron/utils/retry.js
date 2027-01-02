@@ -52,11 +52,19 @@ async function retryPromise(attemptFn, markCooldown) {
 async function* retryStream(attemptFn, markCooldown) {
   let lastErr
   for (let attempt = 0; attempt < MAX_CRED_RETRIES; attempt++) {
-    try { yield* attemptFn(); return }
-    catch (err) {
+    let hasYielded = false
+    try {
+      const iter = attemptFn()
+      for await (const chunk of iter) {
+        hasYielded = true
+        yield chunk
+      }
+      return
+    } catch (err) {
       lastErr = err
       if (!isRetryable(err)) break
       try { markCooldown() } catch {}
+      if (hasYielded) break
     }
   }
   throw lastErr

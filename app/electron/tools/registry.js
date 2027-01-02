@@ -1213,6 +1213,7 @@ const TOOLS = [
     const normOrig = hasCrLf ? orig.replace(/\r\n/g, '\n') : orig
     const normOld = o.replace(/\r\n/g, '\n')
     const normNew = n.replace(/\r\n/g, '\n')
+    let verifiedAnchorLines = null
     if (args.anchor_hash) {
       const { computeLineHash, formatSurroundingAnchors } = require('./patchEngine')
       const mAnchor = String(args.anchor_hash).trim().match(/^(?:(\d+):|#)?([0-9a-fA-F]{4,8})$/)
@@ -1220,17 +1221,53 @@ const TOOLS = [
       const hintLine = mAnchor[1] ? parseInt(mAnchor[1], 10) : null
       const wantHash = mAnchor[2].toLowerCase()
       const fileLines = normOrig.split('\n')
-      const ok = hintLine != null && hintLine >= 1 && hintLine <= fileLines.length
-        ? computeLineHash(fileLines[hintLine - 1]) === wantHash
-        : fileLines.some((l) => computeLineHash(l) === wantHash)
-      if (!ok) {
-        const nearby = formatSurroundingAnchors(fileLines, hintLine != null ? hintLine - 1 : 0, 3)
-        throw new Error(`Stale anchor_hash "${args.anchor_hash}" in ${p}.\nNearby live anchors:\n${nearby}`)
+      if (normOrig.endsWith('\n') && fileLines.length > 0) fileLines.pop()
+      if (hintLine != null && (hintLine < 1 || hintLine > fileLines.length)) {
+        const clamped = Math.max(0, Math.min(fileLines.length - 1, hintLine - 1))
+        const nearby = formatSurroundingAnchors(fileLines, clamped, 3)
+        throw new Error(`Out-of-range anchor_hash "${args.anchor_hash}" in ${p} (file has ${fileLines.length} lines).\nNearby live anchors:\n${nearby}`)
+      }
+      if (hintLine != null) {
+        if (computeLineHash(fileLines[hintLine - 1]) !== wantHash) {
+          const nearby = formatSurroundingAnchors(fileLines, hintLine - 1, 3)
+          throw new Error(`Stale anchor_hash "${args.anchor_hash}" in ${p}.\nNearby live anchors:\n${nearby}`)
+        }
+        verifiedAnchorLines = new Set([hintLine - 1])
+      } else {
+        const hits = []
+        for (let i = 0; i < fileLines.length; i++) {
+          if (computeLineHash(fileLines[i]) === wantHash) hits.push(i)
+        }
+        if (hits.length === 0) {
+          const nearby = formatSurroundingAnchors(fileLines, 0, 3)
+          throw new Error(`Stale anchor_hash "${args.anchor_hash}" in ${p}.\nNearby live anchors:\n${nearby}`)
+        }
+        verifiedAnchorLines = new Set(hits)
+      }
+    }
+    const assertAnchorInMatch = (matchIdx, matchedText) => {
+      if (!verifiedAnchorLines) return
+      const startLine = normOrig.slice(0, matchIdx).split('\n').length - 1
+      const matchStr = String(matchedText)
+      const trimmedMatch = matchStr.endsWith('\n') ? matchStr.slice(0, -1) : matchStr
+      const endLine = startLine + trimmedMatch.split('\n').length - 1
+      let hit = false
+      for (let ln = startLine; ln <= endLine; ln++) {
+        if (verifiedAnchorLines.has(ln)) { hit = true; break }
+      }
+      if (!hit) {
+        throw new Error(`anchor_hash "${args.anchor_hash}" does not fall within the matched edit region (lines ${startLine + 1}-${endLine + 1}) in ${p}.`)
       }
     }
     const match = findEditMatch({ content: normOrig, search: normOld, replaceAll })
     let updated
     if (match.status === 'matched') {
+      if (replaceAll && match.candidateCount > 1 && verifiedAnchorLines) {
+        throw new Error(`anchor_hash "${args.anchor_hash}" cannot be combined with multi-match replaceAll in ${p}.`)
+      }
+      if (!(replaceAll && match.candidateCount > 1)) {
+        assertAnchorInMatch(match.index, match.actualString)
+      }
       const normalizedReplacement = preserveQuoteStyle(
         normOld,
         match.actualString,
@@ -1261,6 +1298,7 @@ const TOOLS = [
         }
         throw new Error(errMsg)
       }
+      assertAnchorInMatch(result.index, result.matchedText)
       updated = normOrig.slice(0, result.index) + normNew + normOrig.slice(result.index + result.matchedText.length)
     }
     if (hasCrLf) {
@@ -3356,11 +3394,17 @@ TOOLS.push(
         rootSessionId: ctx?.rootSessionId ?? null,
         record: myRec,
       })
+      const rawIds = Array.isArray(args?.ids) ? args.ids : null
+      const validIds = rawIds ? rawIds.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0) : null
+      if (rawIds && rawIds.length > 0 && validIds.length === 0) {
+        return 'Inbox is empty.'
+      }
+      const hasIds = Boolean(validIds && validIds.length > 0)
       const res = mailbox.readInbox(db, {
         rootSessionId,
         toAgentId: myAgentId,
-        ids: Array.isArray(args?.ids) ? args.ids : null,
-        onlyUnread: args?.onlyUnread !== false,
+        ids: hasIds ? validIds : null,
+        onlyUnread: args?.onlyUnread === undefined ? !hasIds : args.onlyUnread !== false,
         markRead: args?.markRead !== false,
         limit: args?.limit != null ? Number(args.limit) : 10,
       })

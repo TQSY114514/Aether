@@ -235,7 +235,7 @@ function detectAndDraft(db) {
     const description = `Auto-drafted workflow: ${p.tools.join(' → ')}`
     const skillDraftLifecycle = require('./skillDraftLifecycle')
     const rawBody = generateSkillBody(skillName, p.tools, p.params)
-    const { text: body } = skillDraftLifecycle.sanitizeSkillBody(rawBody)
+    let body = rawBody
 
     // Write SKILL.md to auto-drafts directory
     const ws = getWorkspaceRoot()
@@ -244,14 +244,17 @@ function detectAndDraft(db) {
     const skillDir = path.join(draftsDir, skillName)
     try {
       if (db && typeof db.exec === 'function' && typeof db.prepare === 'function') {
-        skillDraftLifecycle.createProjectDraft(db, {
+        const draftRes = skillDraftLifecycle.createProjectDraft(db, {
           projectScope: ws,
           skillName,
-          body,
+          body: rawBody,
           source: { signature: sig, tools: p.tools, count: p.count, from: 'detectAndDraft' },
           evidencePassed: true,
           hadFailure: false,
         })
+        body = draftRes?.body || skillDraftLifecycle.sanitizeSkillBody(rawBody).text
+      } else {
+        body = skillDraftLifecycle.sanitizeSkillBody(rawBody).text
       }
       fs.mkdirSync(skillDir, { recursive: true })
       fs.writeFileSync(path.join(skillDir, 'SKILL.md'), body, 'utf8')
@@ -325,7 +328,7 @@ function promoteToLive(db, signature, options = {}) {
   const skillName = 'auto-' + signature.replace(/[^a-z0-9_-]/gi, '-').toLowerCase().slice(0, 50)
   const description = `Auto-drafted workflow: ${p.tools.join(' → ')}`
   const rawBody = generateSkillBody(skillName, p.tools, p.params)
-  const { text: body } = skillDraftLifecycle.sanitizeSkillBody(rawBody)
+  let body = rawBody
   const ws = options.projectScope || getWorkspaceRoot()
   if (!ws) return null
 
@@ -334,12 +337,13 @@ function promoteToLive(db, signature, options = {}) {
     const draftRes = skillDraftLifecycle.createProjectDraft(db, {
       projectScope: ws,
       skillName,
-      body,
+      body: rawBody,
       source: { signature, tools: p.tools, count: p.count, from: 'promoteToLive' },
       evidencePassed: options.evidencePassed !== false,
       hadFailure: Boolean(options.hadFailure),
     })
     if (!draftRes.ok) return null
+    body = draftRes.body || skillDraftLifecycle.sanitizeSkillBody(rawBody).text
     if (options.userApproved !== true) {
       log.info(`skillSelfCreate: staged "${skillName}" as project-scoped draft v${draftRes.version} (approval required)`)
       return null
@@ -350,15 +354,50 @@ function promoteToLive(db, signature, options = {}) {
       userApproved: true,
     })
     if (!enabledRes.ok) return null
+  } else {
+    body = skillDraftLifecycle.sanitizeSkillBody(rawBody).text
   }
 
   const liveDir = path.join(ws, '.aetherai', 'skills', skillName)
   try {
     fs.mkdirSync(liveDir, { recursive: true })
     const fp = path.join(liveDir, 'SKILL.md')
+    const markerPath = path.join(liveDir, '.aether-managed')
+    const realWs = fs.realpathSync(ws)
+    const realLiveDir = fs.realpathSync(liveDir)
+    const relLive = path.relative(realWs, realLiveDir)
+    if (!relLive || relLive.startsWith('..') || path.isAbsolute(relLive)) {
+      throw new Error('skill_path_escapes_workspace')
+    }
+    for (const target of [fp, markerPath]) {
+      try {
+        if (fs.lstatSync(target).isSymbolicLink()) {
+          throw new Error('skill_target_is_symlink')
+        }
+      } catch (stErr) {
+        if (stErr && stErr.message === 'skill_target_is_symlink') throw stErr
+        if (stErr && stErr.code !== 'ENOENT') throw stErr
+      }
+    }
+    const hadSkillBefore = fs.existsSync(fp)
     fs.writeFileSync(fp, body, 'utf8')
     try {
-      require('./skills').upsertSkill(skillName, { name: skillName, description, filePath: fp, baseDir: liveDir, body })
+      fs.writeFileSync(
+        markerPath,
+        JSON.stringify({ managedBy: 'skillDraftLifecycle', skillName, source: 'promoteToLive' }),
+        'utf8'
+      )
+    } catch (markerErr) {
+      if (!hadSkillBefore) {
+        try { fs.rmSync(fp, { force: true }) } catch {}
+      }
+      throw markerErr
+    }
+    try {
+      const skillsMod = require('./skills')
+      skillsMod.upsertSkill(skillName, { name: skillName, description, filePath: fp, baseDir: liveDir, body, projectScope: ws, source: 'project_draft' })
+      if (typeof db.updateSkillState === 'function') db.updateSkillState(skillName, 'active')
+      if (typeof skillsMod.invalidateSkillStateCache === 'function') skillsMod.invalidateSkillStateCache()
     } catch {}
     // Mark drafted so it isn't re-drafted to the review dir later.
     try {

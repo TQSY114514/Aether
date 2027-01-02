@@ -501,6 +501,7 @@ async function runTask(record) {
       maxIterations: 25,
       sessionId,
       messageId: msgId,
+      taskId: id,
       db,
       autoCommit: false,
       toolJournal: record.toolJournal || [],
