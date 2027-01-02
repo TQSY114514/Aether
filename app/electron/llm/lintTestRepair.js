@@ -21,7 +21,7 @@ const path = require('path')
 const { getWorkspaceRoot, checkCommand, isWorkspaceTrusted } = require('../tools/sandbox')
 const { runCommand, runShellCommand, runScriptLauncher, isShellBinary, quoteCmdArg } = require('../tools/exec')
 const { detectPrimaryLanguage, findNearestManifest } = require('../languages/detect')
-const { resolveToolchain } = require('../languages/toolchain')
+const { resolveToolchain, findCsharpTarget, splitArgs, hasDotnetExplicitTarget, formatDotnetCommand } = require('../languages/toolchain')
 const { parseDiagnostics } = require('../languages/outputParsers')
 
 function getProjectToolchainOverride(db, root, key, sessionId) {
@@ -163,32 +163,62 @@ async function runOne(cmd, cwd, timeoutMs) {
   return { ok: exitCode === 0 && !result.timedOut, output, exitCode, timedOut: !!result.timedOut }
 }
 
+async function runToolchainCommand(cmd, cwd, timeoutMs, projectType, { allowAutoTarget = true } = {}) {
+  const csharpMatch = (projectType === 'csharp') ? String(cmd || '').match(/^dotnet\s+(test|build)(?:\s+(.*))?$/) : null
+  if (csharpMatch && !/[|&><;]/.test(String(cmd || ''))) {
+    const guard = checkCommand(cmd)
+    if (!guard.ok) return { ok: false, output: `[blocked by sandbox] ${guard.reason}`, exitCode: null, timedOut: false, command: cmd }
+    const sub = csharpMatch[1]
+    const extra = csharpMatch[2] ? splitArgs(csharpMatch[2]) : []
+    const target = (allowAutoTarget && !hasDotnetExplicitTarget(extra)) ? findCsharpTarget(cwd) : null
+    const argv = target ? [sub, target, ...extra] : [sub, ...extra]
+    const effectiveCmd = formatDotnetCommand(sub, argv)
+    if (effectiveCmd !== cmd) {
+      const expandedGuard = checkCommand(effectiveCmd)
+      if (!expandedGuard.ok) return { ok: false, output: `[blocked by sandbox] ${expandedGuard.reason}`, exitCode: null, timedOut: false, command: effectiveCmd }
+    }
+    const result = await runCommand('dotnet', argv, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+    const output = [result.stdout, result.stderr].filter(Boolean).join('\n').trim().slice(0, MAX_ERROR_OUTPUT)
+    const exitCode = result.exitCode ?? -1
+    return { ok: exitCode === 0 && !result.timedOut, output, exitCode, timedOut: !!result.timedOut, command: effectiveCmd }
+  }
+  return runOne(cmd, cwd, timeoutMs)
+}
+
+function resolveLintCommandWithMeta(db, root, projectType, sessionId) {
+  try {
+    const custom = db && typeof db.getSetting === 'function' ? db.getSetting('lint_command') : null
+    if (custom && String(custom).trim()) return { command: String(custom).trim(), isOverride: true }
+  } catch {}
+  const projOverride = getProjectToolchainOverride(db, root, 'lint', sessionId)
+  if (projOverride) return { command: projOverride, isOverride: true }
+  if (!root) return { command: null, isOverride: false }
+  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null, omitDynamicTarget: true })
+  return { command: tc?.lint || null, isOverride: false }
+}
+
+function resolveTestCommandWithMeta(db, root, projectType, sessionId) {
+  try {
+    const custom = db && typeof db.getSetting === 'function' ? db.getSetting('test_command') : null
+    if (custom && String(custom).trim()) return { command: String(custom).trim(), isOverride: true }
+  } catch {}
+  const projOverride = getProjectToolchainOverride(db, root, 'test', sessionId)
+  if (projOverride) return { command: projOverride, isOverride: true }
+  if (!root) return { command: null, isOverride: false }
+  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null, omitDynamicTarget: true })
+  return { command: tc?.test || null, isOverride: false }
+}
+
 // Resolve the effective lint command for a workspace.
 // Priority: user `lint_command` setting > trusted `.aether/config.json` toolchain.lint > Language Pack Registry.
 function resolveLintCommand(db, root, projectType, sessionId) {
-  try {
-    const custom = db && typeof db.getSetting === 'function' ? db.getSetting('lint_command') : null
-    if (custom && String(custom).trim()) return String(custom).trim()
-  } catch {}
-  const projOverride = getProjectToolchainOverride(db, root, 'lint', sessionId)
-  if (projOverride) return projOverride
-  if (!root) return null
-  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
-  return tc?.lint || null
+  return resolveLintCommandWithMeta(db, root, projectType, sessionId).command
 }
 
 // Resolve the effective test command for a workspace.
 // Priority: user `test_command` setting > trusted `.aether/config.json` toolchain.test > Language Pack Registry.
 function resolveTestCommand(db, root, projectType, sessionId) {
-  try {
-    const custom = db && typeof db.getSetting === 'function' ? db.getSetting('test_command') : null
-    if (custom && String(custom).trim()) return String(custom).trim()
-  } catch {}
-  const projOverride = getProjectToolchainOverride(db, root, 'test', sessionId)
-  if (projOverride) return projOverride
-  if (!root) return null
-  const tc = resolveToolchain(root, { language: projectType || undefined, commandExists: null })
-  return tc?.test || null
+  return resolveTestCommandWithMeta(db, root, projectType, sessionId).command
 }
 
 // Run both lint and test (if configured). Never throws — returns a result.
@@ -224,21 +254,21 @@ async function check({ db, sessionId, onStatus, cwd } = {}) {
   }
   if (!projectType) projectType = detectProjectType(targetRoot)
 
-  const lintCmd = resolveLintCommand(db, targetRoot, projectType, sessionId)
-  const testCmd = resolveTestCommand(db, targetRoot, projectType, sessionId)
+  const { command: lintCmd, isOverride: lintOverride } = resolveLintCommandWithMeta(db, targetRoot, projectType, sessionId)
+  const { command: testCmd, isOverride: testOverride } = resolveTestCommandWithMeta(db, targetRoot, projectType, sessionId)
 
   const lint = lintCmd
-    ? await runOne(lintCmd, targetRoot, RUN_TIMEOUT_MS)
+    ? await runToolchainCommand(lintCmd, targetRoot, RUN_TIMEOUT_MS, projectType, { allowAutoTarget: !lintOverride })
     : { ok: true, output: null, exitCode: null, timedOut: false }
   const test = testCmd
-    ? await runOne(testCmd, targetRoot, RUN_TIMEOUT_MS)
+    ? await runToolchainCommand(testCmd, targetRoot, RUN_TIMEOUT_MS, projectType, { allowAutoTarget: !testOverride })
     : { ok: true, output: null, exitCode: null, timedOut: false }
 
   const errors = []
   if (lintCmd && !lint.ok) {
     errors.push({
       kind: 'lint',
-      command: lintCmd,
+      command: lint.command || lintCmd,
       output: lint.output || '(no output)',
       exitCode: lint.exitCode,
       timedOut: lint.timedOut,
@@ -248,7 +278,7 @@ async function check({ db, sessionId, onStatus, cwd } = {}) {
   if (testCmd && !test.ok) {
     errors.push({
       kind: 'test',
-      command: testCmd,
+      command: test.command || testCmd,
       output: test.output || '(no output)',
       exitCode: test.exitCode,
       timedOut: test.timedOut,
@@ -377,19 +407,20 @@ async function runProjectTest(db, { cwd, sessionId, args = '', timeoutMs = RUN_T
   }
 
   const projectType = detectProjectType(root)
-  let baseCmd = resolveTestCommand(db, root, projectType)
+  const { command: baseCmd, isOverride } = resolveTestCommandWithMeta(db, root, projectType, sessionId)
   if (!baseCmd) {
     return { ok: false, error: 'no test command configured or detected for project type', projectType, durationMs: Date.now() - start }
   }
 
   const effectiveCmd = cleanArgs ? `${baseCmd} ${cleanArgs}` : baseCmd
-  const res = await runOne(effectiveCmd, root, timeoutMs)
+  const res = await runToolchainCommand(effectiveCmd, root, timeoutMs, projectType, { allowAutoTarget: !isOverride })
+  const reportedCmd = res.command || effectiveCmd
 
   let suggestedRepairPrompt = null
   if (!res.ok) {
     suggestedRepairPrompt = `请修复以下测试中失败的用例：
 
-【执行命令】：\`${effectiveCmd}\`
+【执行命令】：\`${reportedCmd}\`
 【退出状态】：${res.timedOut ? '超时' : `exit code ${res.exitCode}`}
 【错误日志】：
 \`\`\`
@@ -402,7 +433,7 @@ ${res.output || '(无标准输出与错误日志)'}
   return {
     ok: res.ok,
     passed: res.ok,
-    command: effectiveCmd,
+    command: reportedCmd,
     output: res.output,
     exitCode: res.exitCode,
     timedOut: res.timedOut,
@@ -435,19 +466,20 @@ async function runProjectLint(db, { cwd, sessionId, args = '', timeoutMs = RUN_T
   }
 
   const projectType = detectProjectType(root)
-  let baseCmd = resolveLintCommand(db, root, projectType)
+  const { command: baseCmd, isOverride } = resolveLintCommandWithMeta(db, root, projectType, sessionId)
   if (!baseCmd) {
     return { ok: false, error: 'no lint command configured or detected for project type', projectType, durationMs: Date.now() - start }
   }
 
   const effectiveCmd = cleanArgs ? `${baseCmd} ${cleanArgs}` : baseCmd
-  const res = await runOne(effectiveCmd, root, timeoutMs)
+  const res = await runToolchainCommand(effectiveCmd, root, timeoutMs, projectType, { allowAutoTarget: !isOverride })
+  const reportedCmd = res.command || effectiveCmd
 
   let suggestedRepairPrompt = null
   if (!res.ok) {
     suggestedRepairPrompt = `请修复以下代码风格或静态分析检查错误 (Lint / Static Analysis Errors)：
 
-【执行命令】：\`${effectiveCmd}\`
+【执行命令】：\`${reportedCmd}\`
 【退出状态】：${res.timedOut ? '超时' : `exit code ${res.exitCode}`}
 【错误输出】：
 \`\`\`
@@ -460,7 +492,7 @@ ${res.output || '(无标准输出与错误日志)'}
   return {
     ok: res.ok,
     clean: res.ok,
-    command: effectiveCmd,
+    command: reportedCmd,
     output: res.output,
     exitCode: res.exitCode,
     timedOut: res.timedOut,
@@ -476,6 +508,7 @@ module.exports = {
   shouldRunOnTool,
   check,
   runOne,
+  runToolchainCommand,
   buildRepairContext,
   runLintAndRepair,
   runProjectTest,
