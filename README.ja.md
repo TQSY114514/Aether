@@ -87,7 +87,7 @@ node cli.js tui
 node cli.js tui --session 42
 ```
 
-> **補足**：インタラクティブ Ink 7 ターミナル TUI（`app/tui/`）は現在ソースチェックアウトから `app/`（`better-sqlite3` と共通ランタイム用）と `app/tui/` の両方の依存関係をインストールして起動します。公開中の `aetherai` npm パッケージにはヘッドレス CLI と Electron 非依存 SDK（`aetherai/sdk`）が同梱されます。
+> **補足**：インタラクティブ Ink 7 ターミナル TUI（`app/tui/`）は現在ソースチェックアウトから `app/`（`better-sqlite3` と共通ランタイム用）と `app/tui/` の両方の依存関係をインストールして起動します。操作キーは [docs/tui-keys.md](./docs/tui-keys.md)（`Shift+Tab`、`Ctrl+O`、`/diff`、`/undo`、`/compact`、`/compress-fast`）を参照してください。公開中の `aetherai` npm パッケージにはヘッドレス CLI と Electron 非依存 SDK（`aetherai/sdk`）が同梱されます。
 
 ### 3. モデルプロバイダの設定
 
@@ -108,7 +108,7 @@ cd Aether
 # Windows：依存インストール・ビルド・Electron 起動
 .\start.bat          # PowerShell（git HEAD 変更時に自動再ビルド、--build で強制）
 
-# macOS / Linux：初回に TUI 依存をインストールしてからターミナル TUI を起動（--desktop でデスクトップ GUI）
+# macOS / Linux：初回に TUI 依存をインストール（app/ は start.sh が処理）してから TUI 起動（--desktop で GUI）
 (cd app/tui && npm install)
 ./start.sh
 ./start.sh --desktop
@@ -144,7 +144,7 @@ flowchart LR
 ## 主なサブシステム
 
 <details>
-<summary><strong>ワークベンチ UI・Soft-CWD・テーマ（6 種類 + Auto）</strong></summary>
+<summary><strong>1. ワークベンチ UI・Soft-CWD・テーマ（6 種類 + Auto）</strong></summary>
 
 - **2×3 サイドバーナビ + 常駐 38px アクティビティレール**：左下部ナビで `Chat / Arena / Models / Memory / Plugins / Settings` へ即移動。右レールは `Overview`（非同期 `gh` Pull Request・セッション分離サブエージェント・成果物・Git スナップショット）、`Changes`、`Agents`、`Files`、`Preview`、`Terminal` を常駐表示。
 - **優先度順サイドバー & 検索**：`needsInput` → `running` → `attention` → `pinned` の順で自動整列し、`@tanstack/react-virtual` と FTS5 全文検索（`Ctrl+K`）を装備。
@@ -154,12 +154,22 @@ flowchart LR
 </details>
 
 <details>
-<summary><strong>AutoMemory・Arena 2.0・思考予算・拡張機能</strong></summary>
+<summary><strong>2. AutoMemory・Arena 2.0・思考予算・拡張機能</strong></summary>
 
 - **AutoMemory**：`project` / `preference` / `fact` / `context` / `review` の 5 種別、ルート `AGENTS.md` / `AETHER.md` 自動検出、ワークスペース隔離（`getMemoriesScoped`）、`<untrusted_memory>` 隔離、`SKILL.md` 自動蒸留。
 - **Arena 2.0**：2〜4 モデル並行盲検、`Coding` / `Reasoning` / `Translation` 別 ELO、`objectiveArena.js` / `agentArena.js` 自動評価、`arena:apply-patch`、Markdown レポート出力。
 - **適応型思考予算・Hashline 編集・自愈**：`minimal 1k`〜`max 32k tokens` の 5 段階思考制御、`patchEngine.js` ハッシュアンカー編集、孤立 `tool_calls` の自動修復、リアルタイムコスト上限停止。
 - **Skills・MCP・マルチモーダル**：権限宣言付き `SKILL.md`、名前空間分離 MCP stdio、Local / Docker 実行バックエンド（`app/electron/exec/` に SSH バックエンドモジュールあり）、SQLite `message.attachment` 画像永続化。
+
+</details>
+
+<details>
+<summary><strong>3. ゼロ依存ネイティブコア・サブエージェント受信箱・多ベンダー耐障害性</strong></summary>
+
+- **ゼロ依存 Rust & Go コア**：任意の `native/aether-core`（Rust・外部 crate ゼロ）により `app/src`（197 ファイル）で `grep` **6.8×**・160 KB `estimateTokens` **2.7×**（`<4096` 文字は JS 高速経路）・`scanSecrets` **1.7×**・`walk` **1.6×** 高速化；`services/aether-gateway` は Go 標準ライブラリのみのサイドカー。
+- **サブエージェント受信箱・チーム・墓標**：非割り込み未読通知（`send_agent_message` / `read_inbox`、`agent.subagentMailbox` フラグ制御）、明示的コラボチーム、書き込みリース競合ガード（`fileOwnership.js`）、再起動を跨ぐ `subagent_tombstones`。
+- **ベンダー別思考制御 & 拒否パラメータ自動回避**：Moonshot/Kimi・Z.ai/GLM・Volcengine/Doubao・DeepSeek v3.1〜v4・Claude 4+ `output_config.effort`・明示 `off`/`disabled` に対応。HTTP 400/422 拒否パラメータ除外リトライ（`refusedParams.js`）および `AbortError` を除外した EOF/ソケット再試行を実装。
+- **多言語 & 視覚監査**：14 言語生成（`en`/`zh-CN`/`zh-TW` 100%、他ロケールは `app/scripts/check-i18n.js` で追跡）、RTL 時のコードブロック LTR 固定、8 シナリオのヘッドレス Chrome マルチテーマ監査（`cd app && npm run build && npm run audit:ui`）。
 
 </details>
 
@@ -180,9 +190,9 @@ flowchart LR
 
 ## 謝辞 (Acknowledgements)
 
-Aether の中核設計と UX は [Claude Code](https://claude.ai/code)、[OpenAI Codex CLI](https://github.com/openai/codex)、[pi (`pi-mono`)](https://github.com/badlogic/pi-mono)、[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi)、[Aider](https://github.com/Aider-AI/aider)、[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes Agent](https://github.com/NousResearch/hermes-agent)、[Alma](https://github.com/yetone/alma)、[springy-cursor](https://github.com/TQSY114514/springy-cursor) から着想を得ています。
+Aether の中核設計・マルチエージェント・UX は [Claude Code](https://claude.ai/code)、[OpenAI Codex CLI](https://github.com/openai/codex)、[pi (`pi-mono`)](https://github.com/badlogic/pi-mono)、[oh-my-pi (`omp`)](https://github.com/can1357/oh-my-pi)、[Aider](https://github.com/Aider-AI/aider)、[OpenClaw](https://github.com/openclaw/openclaw)、[Hermes Agent](https://github.com/NousResearch/hermes-agent)、[DeepSeek Harness (DSH)](https://github.com/deepseek-ai/deepseek-harness)、[Qwen Code](https://github.com/QwenLM/qwen-code)、[OpenCode](https://github.com/sst/opencode)、[Alma](https://github.com/yetone/alma)、[springy-cursor](https://github.com/TQSY114514/springy-cursor) から着想を得ています。
 
-全一覧は [docs/acknowledgements.md](./docs/acknowledgements.md)、同梱 npm 本番依存は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご参照ください。
+また、セキュリティ検証と PR レビューを支える [GitHub CodeQL](https://codeql.github.com/)・[OSV-Scanner](https://github.com/google/osv-scanner)・[CodeRabbit](https://coderabbit.ai)・[Greptile](https://greptile.com)・[Sourcery](https://sourcery.ai)・[Amazon Q Developer](https://aws.amazon.com/q/developer/) にも感謝します。全一覧は [docs/acknowledgements.md](./docs/acknowledgements.md)、同梱 npm 本番依存は [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md) をご参照ください。
 
 ---
 
