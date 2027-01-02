@@ -349,6 +349,7 @@ async function runToolLoop({ provider, model, messages, tools = true, signal, on
       m.role === 'system' &&
       typeof m.content === 'string' &&
       (m.content.includes('You are an autonomous coding agent') ||
+        m.content.includes('You are a sub-agent handling a delegated task') ||
         m.content.includes('You are a sub-agent spawned by the parent agent'))
   )
 

@@ -50,7 +50,7 @@ export default function AgentRuntimeDomain() {
         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
       >
         <summary
-          className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-medium select-none rounded-[10px] hover:bg-[var(--bg-secondary)] transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+          className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-medium select-none rounded-[10px] hover:bg-[var(--bg-secondary)] active:opacity-80 transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
           style={{ color: 'var(--text-secondary)' }}
         >
           <span>{t('settings.permissions.advanced_toggle')}</span>
