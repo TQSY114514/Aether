@@ -127,18 +127,27 @@ function reconcileWrites(db, { sessionId, taskId, workspaceRoot }) {
   const unknownNeedsReview = []
   const modifiedExternally = []
 
+  const latestConfirmedHashByPath = new Map()
+  for (const row of entries) {
+    if (row.status === 'confirmed' && row.target_path && row.after_hash) {
+      latestConfirmedHashByPath.set(row.target_path, row.after_hash)
+    }
+  }
+
   for (const row of entries) {
     const absPath = row.target_path && workspaceRoot ? path.resolve(workspaceRoot, row.target_path) : row.target_path
     const currentHash = absPath ? sha256File(absPath) : null
 
     if (row.status === 'confirmed') {
-      const extChanged = Boolean(row.after_hash && currentHash !== row.after_hash)
+      const latestHash = row.target_path ? (latestConfirmedHashByPath.get(row.target_path) || row.after_hash) : row.after_hash
+      const isSuperseded = Boolean(latestHash && row.after_hash && row.after_hash !== latestHash && currentHash === latestHash)
+      const extChanged = Boolean(!isSuperseded && latestHash && currentHash !== latestHash)
       if (extChanged) {
         modifiedExternally.push({
           toolCallId: row.tool_call_id,
           toolName: row.tool_name,
           targetPath: row.target_path,
-          expectedHash: row.after_hash,
+          expectedHash: latestHash,
           actualHash: currentHash,
           action: 'review_external_edit',
         })

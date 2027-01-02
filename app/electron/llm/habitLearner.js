@@ -87,12 +87,12 @@ async function detectAndLearn({ db, provider, model, userMessage, assistantReply
 function isProposed(db, key) {
   try {
     const row = db.prepare('SELECT proposed FROM user_habit WHERE key=?').get(key)
-    return Number(row?.proposed) === 1
+    return Number(row?.proposed) >= 1
   } catch { return false }
 }
 
 function markProposed(db, key) {
-  try { db.run('UPDATE user_habit SET proposed=1 WHERE key=?', [key]) } catch {}
+  try { db.run('UPDATE user_habit SET proposed=1 WHERE key=? AND COALESCE(proposed, 0) = 0', [key]) } catch {}
 }
 
 // User accepted → promote now (rewrites the user-habits skill).

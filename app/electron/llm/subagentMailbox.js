@@ -79,9 +79,13 @@ function resolveRootSessionId({ sessionId = null, rootSessionId = null, record =
 }
 
 function sanitizeSummary(raw) {
-  const cleaned = String(raw ?? '').replace(/\s+/g, ' ').trim()
-  if (!cleaned) return ''
-  return cleaned.length > MAX_SUMMARY_CHARS ? `${cleaned.slice(0, MAX_SUMMARY_CHARS - 1)}…` : cleaned
+  let text = String(raw ?? '').replace(/\s+/g, ' ').trim()
+  if (!text) return ''
+  try {
+    text = String(applyMiddleware(text, { tool: 'subagent_mailbox_summary' }) || '').replace(/\s+/g, ' ').trim()
+  } catch {}
+  if (!text) return ''
+  return text.length > MAX_SUMMARY_CHARS ? `${text.slice(0, MAX_SUMMARY_CHARS - 1)}…` : text
 }
 
 function sanitizeBody(raw, { rootSessionId = null, workspaceRoot = null } = {}) {
@@ -323,7 +327,8 @@ function readInbox(db, {
 
   const normRoot = String(rootSessionId)
   const normTo = String(toAgentId)
-  const cap = Math.max(1, Math.min(50, Number(limit) || 10))
+  const rawLim = Number(limit)
+  const cap = Math.max(1, Math.min(50, Number.isFinite(rawLim) ? Math.floor(rawLim) || 10 : 10))
   const idList = Array.isArray(ids)
     ? ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
     : []

@@ -44,10 +44,25 @@ function mapToolsToResponses(tools) {
         name: fn.name,
         ...(fn.description != null ? { description: fn.description } : {}),
         ...(fn.parameters != null ? { parameters: fn.parameters } : {}),
+        strict: typeof fn.strict === 'boolean' ? fn.strict : false,
       }
     }
     return t
   })
+}
+
+function normalizeResponsesReasoning(opts) {
+  if (!opts || typeof opts !== 'object') return opts
+  const out = { ...opts }
+  if (out.reasoning_effort != null) {
+    if (!out.reasoning || typeof out.reasoning !== 'object') {
+      out.reasoning = { effort: out.reasoning_effort }
+    } else if (out.reasoning.effort == null) {
+      out.reasoning = { ...out.reasoning, effort: out.reasoning_effort }
+    }
+    delete out.reasoning_effort
+  }
+  return out
 }
 
 // Convert Aether's OpenAI-style message array into Responses API `input` items.
@@ -162,7 +177,7 @@ function stripInternalOptions(options = {}) {
     ...bodyOpts
   } = options || {}
   if (bodyOpts.tools) bodyOpts.tools = mapToolsToResponses(bodyOpts.tools)
-  return bodyOpts
+  return normalizeResponsesReasoning(bodyOpts)
 }
 
 function streamChat({ provider, model, messages, signal, options = {} }) {

@@ -2323,7 +2323,7 @@ function resolveMemoryConflict(keepId, removeId) {
     db.prepare("DELETE FROM memory WHERE id = ?").run(removeId);
   } catch {}
   try {
-    db.prepare("DELETE FROM memories_fts WHERE rowid = ?").run(removeId);
+    db.prepare("DELETE FROM memories_fts WHERE memory_id = ?").run(Number(removeId));
   } catch {}
   try {
     db.prepare("UPDATE memory SET conflicts_with = NULL WHERE id = ? OR conflicts_with = ?").run(

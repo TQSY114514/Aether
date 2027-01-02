@@ -178,7 +178,7 @@ describe('buildGraph', () => {
 
     // Entity "alice" upserted as a node, edges from the two relation rows written.
     const nodeInserts = db._runLog.filter(r => r.sql.includes('INSERT INTO kg_nodes'))
-    const edgeInserts = db._runLog.filter(r => r.sql.includes('INSERT OR REPLACE INTO kg_edges'))
+    const edgeInserts = db._runLog.filter(r => r.sql.includes('INSERT INTO kg_edges'))
     expect(nodeInserts.length).toBeGreaterThan(0)
     expect(edgeInserts.length).toBe(2)
     for (const e of edgeInserts) {
@@ -194,10 +194,9 @@ describe('buildGraph', () => {
     })
     knowledgeGraph.buildGraph(db)
     knowledgeGraph.buildGraph(db)
-    const edgeInserts = db._runLog.filter(r => r.sql.includes('INSERT OR REPLACE INTO kg_edges'))
-    // INSERT OR REPLACE has no unique key on edges, so re-runs still write rows —
-    // idempotence is enforced at the node level (SELECT-before-INSERT). Edges are
-    // simply rewritten by replacing the tuple.
+    const edgeInserts = db._runLog.filter(r => r.sql.includes('INSERT INTO kg_edges'))
+    // SELECT-before-INSERT deduplication ensures at most one edge per (from, to, relation).
+    // (Fake mkDb returns empty on SELECT, so test verifies the upsert query is issued.)
     expect(edgeInserts.length).toBe(2)
   })
 

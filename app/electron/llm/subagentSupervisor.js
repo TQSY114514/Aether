@@ -447,6 +447,13 @@ function _cascadeCancelDescendants(record) {
       try { child.abortController.abort('USER_CANCELLED') } catch {}
       child.status = 'cancelled'
       child.completedAt = Date.now()
+      try { recordKillTombstone(child.db || record.db, childId, child.rootSessionId || record.rootSessionId) } catch {}
+      try {
+        const fileOwnership = require('./fileOwnership')
+        if (typeof fileOwnership.releaseAgentLeases === 'function') {
+          fileOwnership.releaseAgentLeases(child.rootSessionId || record.rootSessionId, childId)
+        }
+      } catch {}
     }
     _cascadeCancelDescendants(child)
   }
@@ -1248,9 +1255,12 @@ async function controlSubagent(opts = {}) {
     if (!newProviderId || !newModelId) {
       return { ok: false, error: 'newProviderId and newModelId are required for hot_swap_model' }
     }
+    const targetDb = opts.db || record.db
+    if (record.status === 'cancelled' || isKilledTombstone(targetDb, subagentId)) {
+      return { ok: false, error: 'subagent_cancelled' }
+    }
 
     // Validate and resolve target provider/model BEFORE aborting or mutating the running child
-    const targetDb = opts.db || record.db
     const resolved = resolveProviderAndModel(
       targetDb,
       newProviderId,
@@ -1482,6 +1492,7 @@ function recordKillTombstone(db, subagentId, rootSessionId = null) {
 
 function isKilledTombstone(db, subagentId) {
   if (!subagentId || !db || typeof db.prepare !== 'function') return false
+  ensureTombstoneTable(db)
   try {
     const row = db.prepare('SELECT subagent_id FROM subagent_tombstones WHERE subagent_id = ? LIMIT 1').get(String(subagentId))
     return Boolean(row)
