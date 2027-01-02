@@ -271,7 +271,7 @@ export const createChatSlice: StateCreator<AppState, [], [], Partial<AppState>> 
   setChatMode: (mode) => {
     set({ chatMode: mode })
     if (mode !== "arena") {
-      set({ arenaVoted: false, arenaVoteWinnerId: null, arenaResults: [], arenaResultsSessionId: null, arenaPending: 0, arenaError: null })
+      set({ arenaVoted: false, arenaVoteWinnerId: null, arenaVoteWinnerVariant: null, arenaCancelled: false, arenaResults: [], arenaResultsSessionId: null, arenaPending: 0, arenaError: null })
     }
     if (mode === "arena" && !get().currentSessionId) {
       get().createSession().catch(() => {})

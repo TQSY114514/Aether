@@ -131,7 +131,7 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
   },
 
   newChat: async () => {
-    set({ currentView: "chat", arenaResults: [], arenaResultsSessionId: null, arenaPending: 0, chatMode: "normal" } as any)
+    set({ currentView: "chat", arenaResults: [], arenaResultsSessionId: null, arenaPending: 0, arenaCancelled: false, arenaVoteWinnerVariant: null, chatMode: "normal" } as any)
     try {
       return await get().createSession()
     } catch {
@@ -219,6 +219,8 @@ export const createSessionSlice: StateCreator<AppState, [], [], Partial<AppState
         // failure does not suppress the next attempt in ChatWindow.
         ...(msgsLoaded ? { lastMessagesLoaded: { sessionId: id, at: Date.now() } } : {}),
         arenaResults: [],
+        arenaCancelled: false,
+        arenaVoteWinnerVariant: null,
         sessionStatusById: nextStatus,
         thinkingBlocksByMessage: boundedThinkingBlocks,
         thinkingDurationsByMessage: boundedThinkingDurations,

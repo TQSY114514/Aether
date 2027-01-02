@@ -120,11 +120,13 @@ function ensureShadowRepo(sessionId, workspaceRoot) {
  * @param {object} [opts]
  * @param {string[]} [opts.affectedPaths] - Specific files modified
  * @param {string} [opts.message] - Commit message
+ * @param {string} [opts.repoWorkspaceRoot] - Workspace root used to key the persistent bare repo (defaults to workspaceRoot)
  * @returns {{ ok: boolean, commitHash?: string, repoDir?: string, durationMs?: number, error?: string }}
  */
 function commitCheckpoint(sessionId, workspaceRoot, opts = {}) {
   const t0 = Date.now()
-  const initRes = ensureShadowRepo(sessionId, workspaceRoot)
+  const repoKeyRoot = opts.repoWorkspaceRoot || workspaceRoot
+  const initRes = ensureShadowRepo(sessionId, repoKeyRoot)
   if (!initRes.ok) return initRes
 
   const repoDir = initRes.repoDir

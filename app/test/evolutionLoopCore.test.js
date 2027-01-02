@@ -90,4 +90,31 @@ describe('evolution loop core (PR #203)', () => {
       fs.rmSync(tmpWs, { recursive: true, force: true })
     }
   })
+
+  it('archives temp-dir candidate snapshots under persistent workspace bare repo via repoWorkspaceRoot', () => {
+    const shadowGit = require('../electron/llm/shadowGit')
+    if (!shadowGit.isAvailable()) return
+    const tmpWs = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-persist-ws-'))
+    const tmpCand = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-persist-cand-'))
+    const sid = 910000000 + Math.floor(Math.random() * 999999)
+    let created = false
+    try {
+      fs.writeFileSync(path.join(tmpCand, 'b.txt'), 'patched\n')
+      const ckpt = shadowGit.commitCheckpoint(sid, tmpCand, {
+        affectedPaths: [path.join(tmpCand, 'b.txt')],
+        message: 'cand-persist',
+        repoWorkspaceRoot: tmpWs,
+      })
+      created = Boolean(ckpt.ok)
+      expect(ckpt.ok).toBe(true)
+      const arch = shadowGit.archiveCandidateRef(sid, tmpWs, 'evo_1', 'c0_m1', ckpt.commitHash)
+      expect(arch.ok).toBe(true)
+      const refs = shadowGit.listCandidateRefs(sid, tmpWs, 'evo_1')
+      expect(refs.some((r) => r.ref === 'refs/aether/arena/evo_1/c0_m1')).toBe(true)
+    } finally {
+      if (created) shadowGit.deleteShadowRepo(sid)
+      fs.rmSync(tmpWs, { recursive: true, force: true })
+      fs.rmSync(tmpCand, { recursive: true, force: true })
+    }
+  })
 })
