@@ -187,17 +187,21 @@ describe('buildGraph', () => {
   })
 
   it('is idempotent: re-running with the same db state does not duplicate edges', () => {
-    const db = mkDb({
-      memories: [
-        mem('alice|works_on|project_x', 'relation'),
-      ],
-    })
-    knowledgeGraph.buildGraph(db)
-    knowledgeGraph.buildGraph(db)
-    const edgeInserts = db._runLog.filter(r => r.sql.includes('INSERT INTO kg_edges'))
-    // SELECT-before-INSERT deduplication ensures at most one edge per (from, to, relation).
-    // (Fake mkDb returns empty on SELECT, so test verifies the upsert query is issued.)
-    expect(edgeInserts.length).toBe(2)
+    const Database = require('better-sqlite3')
+    const realDb = new Database(':memory:')
+    realDb.exec(`
+      CREATE TABLE kg_nodes (id INTEGER PRIMARY KEY AUTOINCREMENT, entity TEXT, type TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP, updated_at TEXT);
+      CREATE TABLE kg_edges (id INTEGER PRIMARY KEY AUTOINCREMENT, "from" TEXT, "to" TEXT, relation TEXT, confidence REAL);
+    `)
+    realDb.allRows = (sql, params = []) => realDb.prepare(sql).all(...params)
+    realDb.run = (sql, params = []) => realDb.prepare(sql).run(...params)
+    realDb.getMemories = () => [mem('alice|works_on|project_x', 'relation')]
+    knowledgeGraph.buildGraph(realDb)
+    knowledgeGraph.buildGraph(realDb)
+    const edges = realDb.prepare('SELECT "from", "to", relation, confidence FROM kg_edges').all()
+    expect(edges).toHaveLength(1)
+    expect(edges[0]).toMatchObject({ from: 'alice', to: 'project_x', relation: 'works_on' })
+    realDb.close()
   })
 
   it('does not duplicate a node across builds (SELECT-before-INSERT upsert)', () => {

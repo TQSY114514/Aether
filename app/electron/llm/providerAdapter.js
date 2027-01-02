@@ -139,9 +139,13 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
     // Support both async generator and normal generator
     iterator = iter[Symbol.asyncIterator] ? iter[Symbol.asyncIterator]() : iter[Symbol.iterator]()
     const first = await iterator.next()
+    if (!first.done) yield first.value
+    while (true) {
+      const step = await iterator.next()
+      if (step.done) break
+      yield step.value
+    }
     recordHealthOk(p, startedAt)
-    if (first.done) return
-    yield first.value
   } catch (err) {
     recordHealthErr(p, err)
     if (db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
@@ -154,8 +158,8 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
           const fbStart = Date.now()
           try {
             const fallbackIter = await run(fallbackProvider, fallbackModel)
-            recordHealthOk(fallbackProvider, fbStart)
             yield* fallbackIter
+            recordHealthOk(fallbackProvider, fbStart)
             return
           } catch (fbErr) {
             recordHealthErr(fallbackProvider, fbErr)

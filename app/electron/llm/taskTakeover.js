@@ -140,8 +140,9 @@ function reconcileWrites(db, { sessionId, taskId, workspaceRoot }) {
 
     if (row.status === 'confirmed') {
       const latestHash = row.target_path ? (latestConfirmedHashByPath.get(row.target_path) || row.after_hash) : row.after_hash
+      const matchesOwn = Boolean(row.after_hash && currentHash === row.after_hash)
       const isSuperseded = Boolean(latestHash && row.after_hash && row.after_hash !== latestHash && currentHash === latestHash)
-      const extChanged = Boolean(!isSuperseded && latestHash && currentHash !== latestHash)
+      const extChanged = Boolean(!matchesOwn && !isSuperseded && latestHash && currentHash !== latestHash)
       if (extChanged) {
         modifiedExternally.push({
           toolCallId: row.tool_call_id,

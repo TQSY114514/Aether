@@ -451,7 +451,10 @@ function _cascadeCancelDescendants(record) {
       try {
         const fileOwnership = require('./fileOwnership')
         if (typeof fileOwnership.releaseAgentLeases === 'function') {
-          fileOwnership.releaseAgentLeases(child.rootSessionId || record.rootSessionId, childId)
+          fileOwnership.releaseAgentLeases({
+            rootSessionId: child.rootSessionId || record.rootSessionId,
+            holderId: childId,
+          })
         }
       } catch {}
     }

@@ -1857,9 +1857,11 @@ Reply ONLY with JSON:
 
       // Record tool patterns for skill self-creation ONLY from successful,
       // non-plan executions so failed or denied calls never contaminate drafts.
-      const isSoftToolError = (res) => typeof res === 'string' && /^\s*\[(?:BLOCKED|DENIED|INVALID_ARGS)\]/i.test(res)
+      const isSoftToolError = (entry) => entry.name === 'call_extended_tool'
+        && typeof entry.result === 'string'
+        && /^\s*\[(?:BLOCKED|DENIED|INVALID_ARGS)\]/i.test(entry.result)
       const successfulToolCalls = allExecuted
-        .filter((x) => !x.isPlan && x.entry && !x.entry.error && !isSoftToolError(x.entry.result) && x.entry.name)
+        .filter((x) => !x.isPlan && x.entry && !x.entry.error && !isSoftToolError(x.entry) && x.entry.name)
         .map((x) => ({ name: x.entry.name, args: x.entry.args || {} }))
       if (successfulToolCalls.length > 0) {
         try { skillSelfCreate.recordPattern(successfulToolCalls, db) } catch {}

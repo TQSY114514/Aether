@@ -124,8 +124,16 @@ function normalizeKey(s) {
 // The `proposed` column is migrated at database.js init time (run once per app start).
 function bumpOccurrence(db, key, imperative, reason) {
   try {
-    db.run('INSERT INTO user_habit (key, imperative, reason, occurrences) VALUES (?, ?, ?, 1) ON CONFLICT(key) DO UPDATE SET occurrences=occurrences+1, last_seen=CURRENT_TIMESTAMP, imperative=excluded.imperative, reason=excluded.reason',
-      [key, imperative, reason])
+    db.run(
+      `INSERT INTO user_habit (key, imperative, reason, occurrences) VALUES (?, ?, ?, 1)
+       ON CONFLICT(key) DO UPDATE SET
+         occurrences = occurrences + 1,
+         last_seen = CURRENT_TIMESTAMP,
+         proposed = CASE WHEN lower(trim(user_habit.imperative)) != lower(trim(excluded.imperative)) THEN 0 ELSE user_habit.proposed END,
+         imperative = excluded.imperative,
+         reason = excluded.reason`,
+      [key, imperative, reason]
+    )
   } catch {}
   let occ = 0
   try {
