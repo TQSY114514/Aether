@@ -8,7 +8,7 @@
 
 ## English
 
-Aether is a local-first, multi-model AI workbench (Electron Desktop GUI + Ink v5 Terminal TUI + Electron-free SDK). Contributions, bug reports, and architectural improvements are welcome.
+Aether is a local-first, multi-model AI workbench (Electron Desktop GUI + Ink 7 Terminal TUI + Electron-free SDK). Contributions, bug reports, and architectural improvements are welcome.
 
 ### 1. Architecture & Tech Stack Overview
 
@@ -16,7 +16,7 @@ Before touching the codebase, read [`AGENTS.md`](./AGENTS.md) and [`docs/roadmap
 
 - **Renderer (`app/src/`)**: React + TypeScript + Zustand (`store/index.ts`) + Tailwind CSS. Must strictly follow [`docs/ui-design.md`](./docs/ui-design.md) (clean engineering UI, full keyboard/focus states, `prefers-reduced-motion` support, zero AI-template clichés).
 - **Main Process & Agent Runtime (`app/electron/`)**: Plain Node.js CommonJS (`require` / `module.exports` — no TypeScript syntax in `.js` files) + `better-sqlite3` (WAL mode).
-- **Terminal UI (`app/tui/`)**: ESM (`"type": "module"`) + Ink v5 (`react.createElement` without JSX bundlers). Must remain 100% Electron-free.
+- **Terminal UI (`app/tui/`)**: ESM (`"type": "module"`) + Ink 7 (`react.createElement` without JSX bundlers). Must remain 100% Electron-free.
 - **SDK (`app/electron/sdk/`)**: Electron-free aggregation exported as `aetherai/sdk`.
 
 > **Data Privacy Rule**: All runtime state (API keys, SQLite database `aetherai.db`, chat history, custom background) lives in `%APPDATA%/aetherai/` at runtime. **Never commit `*.db`, `.env`, `background.img`, `dist/`, or real API keys.**
@@ -104,7 +104,7 @@ PRs that violate these principles and shift AI review burdens onto maintainers w
 
 ## 简体中文
 
-Aether 是一个本地优先的多模型 AI Agent 工作台（Windows 桌面端 Electron GUI + 跨平台终端 Ink v5 TUI + Electron-free SDK）。欢迎提交 Issue、Bug 修复与架构改进 PR。
+Aether 是一个本地优先的多模型 AI Agent 工作台（Windows 桌面端 Electron GUI + 跨平台终端 Ink 7 TUI + Electron-free SDK）。欢迎提交 Issue、Bug 修复与架构改进 PR。
 
 ### 1. 架构概览与目录规范
 
@@ -112,7 +112,7 @@ Aether 是一个本地优先的多模型 AI Agent 工作台（Windows 桌面端 
 
 - **渲染进程 (`app/src/`)**：React + TypeScript + Zustand (`store/index.ts`) + Tailwind CSS。UI 改动须严格遵循 [`docs/ui-design.md`](./docs/ui-design.md)（克制工程美学、禁止廉价紫蓝渐变与模板感、补齐 hover/focus-visible/disabled 状态及减少动态效果降级）。
 - **主进程与 Agent 运行时 (`app/electron/`)**：纯 Node.js CommonJS（禁止在 `.js` 中写入 TypeScript 类型注解或 `import/export`）+ `better-sqlite3`（WAL 模式）。
-- **终端交互界面 (`app/tui/`)**：ESM 模块 + Ink v5（纯 `react.createElement` 实现，不引入额外编译打包依赖，且严禁依赖 `electron`）。
+- **终端交互界面 (`app/tui/`)**：ESM 模块 + Ink 7（纯 `react.createElement` 实现，不引入额外编译打包依赖，且严禁依赖 `electron`）。
 - **独立 SDK (`app/electron/sdk/`)**：对外导出 `aetherai/sdk`，所有聚合模块必须保持 Electron-free。
 
 > **隐私与安全底线**：运行时产生的数据库（`aetherai.db`）、API 密钥、聊天记录均位于 `%APPDATA%/aetherai/`。**严禁将任何 `.db`、`.env`、`background.img` 或真实密钥提交至 Git 仓库。**

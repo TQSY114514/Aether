@@ -74,23 +74,24 @@ aether --list-models
 # Run a one-shot task
 aether "run test suite and fix failing unit tests" --model deepseek
 
-# Inspect sandbox permission decision for a command
+# Preview command permission decision (dry-run; excludes runtime sandbox checks)
 aether rules check "npm test" --mode plan
 
 # Start the headless JSONL RPC server
 aether --mode rpc
 
-# From a source checkout (install app/tui deps once first):
-cd app/tui && npm install && cd ..
+# From a source checkout (install both app/ and app/tui/ deps once first):
+cd app && npm install
+cd tui && npm install && cd ..
 node cli.js tui
 node cli.js tui --session 42
 ```
 
-> **Note**: The interactive Ink 7 terminal TUI (`app/tui/`) currently runs from a source checkout after installing `app/tui` dependencies; the published `aetherai` npm tarball ships the headless CLI and Electron-free SDK (`aetherai/sdk`).
+> **Note**: The interactive Ink 7 terminal TUI (`app/tui/`) currently runs from a source checkout after installing dependencies in both `app/` (for `better-sqlite3` and the shared runtime) and `app/tui/`; the published `aetherai` npm tarball ships the headless CLI and Electron-free SDK (`aetherai/sdk`).
 
 ### 3. Configure Providers
 
-Open **Settings → Providers** and add one or more endpoints (OpenAI, Anthropic, and Gemini wire formats supported natively):
+Open **Settings → Providers** and add one or more endpoints (supports OpenAI Chat `/chat/completions`, Anthropic `/messages`, and OpenAI Responses `/responses`; Gemini works via OpenAI-compatible endpoints such as OpenRouter):
 
 | Provider | Wire Format | Base URL Example | Typical Use |
 | :--- | :--- | :--- | :--- |

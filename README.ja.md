@@ -74,23 +74,24 @@ aether --list-models
 # ワンショットタスク
 aether "テストスイートを実行して失敗したテストを修正" --model deepseek
 
-# コマンドのサンドボックス権限判定を確認
+# コマンドの権限判定をプレビュー（dry-run・実行時サンドボックス検証は含まず）
 aether rules check "npm test" --mode plan
 
 # 自動化向けヘッドレス JSONL RPC サーバー
 aether --mode rpc
 
-# ソースコードからインタラクティブ Ink 7 ターミナル TUI を起動（初回のみ app/tui 依存をインストール）：
-cd app/tui && npm install && cd ..
+# ソースコードからインタラクティブ Ink 7 ターミナル TUI を起動（初回のみ app/ と app/tui/ の両方に依存をインストール）：
+cd app && npm install
+cd tui && npm install && cd ..
 node cli.js tui
 node cli.js tui --session 42
 ```
 
-> **補足**：インタラクティブ Ink 7 ターミナル TUI（`app/tui/`）は現在ソースチェックアウトから `app/tui` の依存関係をインストールして起動します。公開中の `aetherai` npm パッケージにはヘッドレス CLI と Electron 非依存 SDK（`aetherai/sdk`）が同梱されます。
+> **補足**：インタラクティブ Ink 7 ターミナル TUI（`app/tui/`）は現在ソースチェックアウトから `app/`（`better-sqlite3` と共通ランタイム用）と `app/tui/` の両方の依存関係をインストールして起動します。公開中の `aetherai` npm パッケージにはヘッドレス CLI と Electron 非依存 SDK（`aetherai/sdk`）が同梱されます。
 
 ### 3. モデルプロバイダの設定
 
-初回起動後、**設定 → プロバイダ (Providers)** から 1 つ以上のエンドポイントを追加してください（OpenAI・Anthropic・Gemini 形式をネイティブサポート）：
+初回起動後、**設定 → プロバイダ (Providers)** から 1 つ以上のエンドポイントを追加してください（OpenAI Chat `/chat/completions`・Anthropic `/messages`・OpenAI Responses `/responses` に対応。Gemini は OpenRouter 等の OpenAI 互換エンドポイント経由で利用可能）：
 
 | プロバイダ | 通信形式 | Base URL 例 | 主な用途 |
 | :--- | :--- | :--- | :--- |

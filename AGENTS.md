@@ -64,7 +64,7 @@ disk. It is a chat client, an agent workbench, and an extensibility platform
 
 ## Terminal TUI & SDK (aether-evolution)
 
-- **TUI** `app/tui/` — Ink v5 交互终端（`aether tui`）。局部 `package.json`
+- **TUI** `app/tui/` — Ink 7 交互终端（`aether tui`）。局部 `package.json`
   `{"type":"module"}`，组件一律 `react.createElement` 手写（Node 不原生加载
   `.jsx`，且不引入 bundler/loader 依赖 —— 见 issues/ISSUE-01）。纯逻辑放
   `reducer.js` / `keymap.js` / `toolCards.js` / `rollback.js` / `allowRules.js` /

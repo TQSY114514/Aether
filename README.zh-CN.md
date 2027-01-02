@@ -33,7 +33,7 @@ Windows 桌面端 · 终端 TUI · 无头 CLI · 无 Electron SDK —— 共用�
 - **用真实任务测模型（Arena 2.0）**：同一提示词并发盲测 2～4 个模型，按任务意图（`编程 / 推理 / 翻译`）累积本地 ELO 榜单；内置自动基准套件，并支持将胜者模型的 Diff 一键写入本地磁盘（`arena:apply-patch`）。
 - **放心让 Agent 动手改代码（`Plan / Act / YOLO` + 写前快照）**：`Plan` 严格只读规划；`Act` 在工作区与常规用户目录（Soft-CWD）默认无弹窗自动执行，写操作前自动捕获轻量 Git 树对象 / 增量快照并渲染内联红绿 Diff 与一键 `[Revert]` 撤回，仅在敏感凭证（`.env*`、`*.pem`、`*.key`）和破坏性 Shell 命令时弹出确认；`YOLO` 跳过交互确认但保留系统擦除与推送守卫。
 - **零打扰本地长期记忆（AutoMemory）**：SQLite WAL + FTS5 + 知识图谱预取耗时 `<2ms`，不额外消耗 LLM 工具轮次。对话头部 `[Memory · X hits]` 胶囊展示注入原因（*Why Injected*），支持一键移除、Pin 到 `AGENTS.md`（真实路径防穿越校验）、`<untrusted_memory>` 外部内容沙箱与 `SKILL.md` 技能蒸馏。
-- **缓存友好、多端统一运行时**：固定 10 个顶层工具 Schema 稳定 API Prompt 前缀缓存命中率（`~100%`），配合按角色隔离的子代理工具池、`call_extended_tool`、5 档思考深度、Hashline 锚定编辑、实时成本熔断、MCP stdio 服务器与 Local / Docker / SSH 执行后端——桌面端、`aether tui`、CLI 与 `aetherai/sdk` 共用同一套运行时。
+- **缓存友好、多端统一运行时**：固定 10 个顶层工具 Schema 稳定 API Prompt 前缀缓存命中率（`~100%`），配合按角色隔离的子代理工具池、`call_extended_tool`、5 档思考深度、Hashline 锚定编辑、实时成本熔断、MCP stdio 服务器与 Local / Docker 执行后端（`app/electron/exec/` 下同时提供 SSH 后端模块）——桌面端、`aether tui`、CLI 与 `aetherai/sdk` 共用同一套运行时。
 
 ---
 
@@ -74,23 +74,24 @@ aether --list-models
 # 单次命令执行任务
 aether "运行测试套件并修复失败的单元测试" --model deepseek
 
-# 检查命令的沙箱权限判定
+# 预览命令的权限判定（dry-run，不含运行时沙箱完整校验）
 aether rules check "npm test" --mode plan
 
 # 启动无头 JSONL RPC 服务
 aether --mode rpc
 
-# 从源码启动交互式 Ink 7 终端 TUI（首次需先安装 app/tui 依赖）：
-cd app/tui && npm install && cd ..
+# 从源码启动交互式 Ink 7 终端 TUI（首次需先安装 app/ 与 app/tui/ 依赖）：
+cd app && npm install
+cd tui && npm install && cd ..
 node cli.js tui
 node cli.js tui --session 42
 ```
 
-> **说明**：交互式 Ink 7 终端 TUI（`app/tui/`）目前通过源码检出并安装 `app/tui` 依赖后运行；已发布的 `aetherai` npm 包包含无头 CLI 与无 Electron 依赖的 SDK（`aetherai/sdk`）。
+> **说明**：交互式 Ink 7 终端 TUI（`app/tui/`）目前通过源码检出并在 `app/`（含 `better-sqlite3` 与共享运行时）及 `app/tui/` 安装依赖后运行；已发布的 `aetherai` npm 包包含无头 CLI 与无 Electron 依赖的 SDK（`aetherai/sdk`）。
 
 ### 3. 配置模型提供商
 
-打开 **设置 → 模型提供商 (Providers)** 添加至少一个接口（原生支持 OpenAI、Anthropic、Gemini 协议格式）：
+打开 **设置 → 模型提供商 (Providers)** 添加至少一个接口（支持 OpenAI Chat `/chat/completions`、Anthropic `/messages`、OpenAI Responses `/responses`；Gemini 可通过 OpenRouter 等 OpenAI 兼容接口接入）：
 
 | 接入方式 | 协议格式 | Base URL 示例 | 适用场景 |
 | :--- | :--- | :--- | :--- |
