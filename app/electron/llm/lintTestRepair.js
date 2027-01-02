@@ -78,7 +78,9 @@ function resolveWindowsPlan(prog, args) {
           if (isShellBinary(inv.file)) {
             const firstArg = String(inv.args?.[0] || '').toLowerCase()
             if (firstArg === '/c' || firstArg === '-c') {
-              return { kind: 'cmd', cmdArgs: (inv.args || []).slice(1) }
+              // Never pass PATH-derived resolved shim paths into cmd.exe /c strings
+              // (CodeQL js/shell-command-injection-from-environment, alert #180).
+              return { kind: 'cmd', cmdArgs: [prog, ...args] }
             }
             if (/powershell|pwsh/i.test(String(inv.file))) {
               return { kind: 'powershell', psFile: inv.file, psArgs: inv.args || [] }
@@ -88,7 +90,7 @@ function resolveWindowsPlan(prog, args) {
           return { kind: 'direct', directFile: inv.file, directArgs: inv.args || args }
         }
       }
-      return { kind: 'cmd', cmdArgs: [resolved, ...args] }
+      return { kind: 'cmd', cmdArgs: [prog, ...args] }
     }
     if (resolved) {
       if (isShellBinary(resolved)) {
@@ -142,7 +144,7 @@ async function runOne(cmd, cwd, timeoutMs) {
     const plan = resolveWindowsPlan(prog, args)
     if (plan.kind === 'cmd') {
       const cmdLine = plan.cmdArgs.length > 0 ? plan.cmdArgs.map(quoteCmdArg).join(' ') : cmd
-      result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024, env: { NoDefaultCurrentDirectoryInExePath: '1' } })
     } else if (plan.kind === 'powershell') {
       result = await runScriptLauncher(plan.psFile, plan.psArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     } else if (plan.kind === 'shell_raw') {
