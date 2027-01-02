@@ -364,7 +364,7 @@ export default function OverviewPanel({
             {menuOpen && (
               <div
                 role="menu"
-                className="popover-enter-tr absolute right-0 top-7 z-40 min-w-[168px] py-1 rounded-[10px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))]"
+                className="app-no-drag popover-enter-tr absolute right-0 top-7 z-40 min-w-[168px] py-1 rounded-[10px] border border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))]"
                 style={{ boxShadow: 'var(--shadow-md)' }}
               >
                 {onToggleWideMode && (
@@ -486,7 +486,7 @@ export default function OverviewPanel({
                 >
                   {prsExpanded
                     ? tr('sidebar.show_less', 'Show less', '收起')
-                    : t('workspace.overview.more_subagents', prs.length)}
+                    : t('workspace.overview.more_prs', prs.length)}
                 </button>
               )}
             </div>

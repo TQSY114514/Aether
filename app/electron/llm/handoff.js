@@ -233,7 +233,7 @@ function deriveHandoffTitle(parentSession, goal) {
     const oneLine = cleanGoal.replace(/\s+/g, ' ').slice(0, 60)
     return `Handoff: ${oneLine}`
   }
-  const base = (parentSession?.title || '会话').replace(/^Handoff:\s*/i, '').slice(0, 50)
+  const base = (parentSession?.title || 'Session').replace(/^Handoff:\s*/i, '').slice(0, 50)
   return `Handoff: ${base}`
 }
 

@@ -61,7 +61,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         store.setAgentMode(canonical)
         store.triggerToast(t('cmd.set_mode') + ' ' + canonical, 'success')
       } else {
-        store.triggerToast(`Unknown mode "${arg.trim()}" (plan | act | yolo)`, 'warning')
+        store.triggerToast(t('slash.mode_unknown', arg.trim()), 'warning')
       }
     },
   },
@@ -88,7 +88,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         store.setEffortLevel(lower as EffortLevel)
         store.triggerToast(t('cmd.set_effort') + ' ' + lower, 'success')
       } else {
-        store.triggerToast(`Unknown effort "${arg.trim()}" (minimal | low | medium | high | max | off)`, 'warning')
+        store.triggerToast(t('slash.effort_unknown', arg.trim()), 'warning')
       }
     },
   },
@@ -118,7 +118,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         store.saveSessionConfig(sid, { providerId: match.provider_id, modelId: match.id })
         store.triggerToast(match.display_name || match.model_name, 'success')
       } else {
-        store.triggerToast(`No matching model for "${arg.trim()}"`, 'warning')
+        store.triggerToast(t('slash.model_not_found', arg.trim()), 'warning')
       }
     },
   },
@@ -328,7 +328,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
           if (commitRes.success) {
             useStore.getState().triggerToast(t('slash.commit_success', commitRes.commitHash || '', commitRes.message || ''), 'success')
           } else {
-            useStore.getState().triggerToast(t('slash.commit_failed', commitRes.error || '未知错误'), 'error')
+            useStore.getState().triggerToast(t('slash.commit_failed', commitRes.error || t('chat.unknown_error')), 'error')
           }
           return
         }
@@ -347,7 +347,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
           if (commitRes.success) {
             useStore.getState().triggerToast(t('slash.commit_success', commitRes.commitHash || '', commitRes.message || ''), 'success')
           } else {
-            useStore.getState().triggerToast(t('slash.commit_failed', commitRes.error || '未知错误'), 'error')
+            useStore.getState().triggerToast(t('slash.commit_failed', commitRes.error || t('chat.unknown_error')), 'error')
           }
         }
       } catch (e: any) {
@@ -388,7 +388,7 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
           useStore.getState().triggerToast(res.error || t('chat.compact_unnecessary', '无需压缩或压缩失败'), 'info')
         }
       } catch (e: any) {
-        useStore.getState().triggerToast(`压缩失败：${e.message || e}`, 'error')
+        useStore.getState().triggerToast(t('slash.compact_failed', String(e?.message || e)), 'error')
       }
     },
   },
@@ -460,18 +460,18 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
       const trimmed = (arg || '').trim()
       const store = useStore.getState()
       if (!trimmed) {
-        store.triggerToast(`可用子代理角色: ${SUPPORTED_ROLES.join(', ')}`, 'info')
+        store.triggerToast(t('slash.role_available', SUPPORTED_ROLES.join(', ')), 'info')
         return
       }
       const spaceIdx = trimmed.search(/\s+/)
       const roleName = (spaceIdx === -1 ? trimmed : trimmed.slice(0, spaceIdx)).toLowerCase()
       const taskText = spaceIdx === -1 ? '' : trimmed.slice(spaceIdx).trim()
       if (!SUPPORTED_ROLES.includes(roleName)) {
-        store.triggerToast(`未知角色 "${roleName}"，可用: ${SUPPORTED_ROLES.join(', ')}`, 'error')
+        store.triggerToast(t('slash.role_unknown', roleName, SUPPORTED_ROLES.join(', ')), 'error')
         return
       }
       if (!taskText) {
-        store.triggerToast(`请在 /role ${roleName} 后补充具体任务描述`, 'info')
+        store.triggerToast(t('slash.role_missing_task', roleName), 'info')
         return
       }
       if (!store.currentSessionId) return
@@ -634,7 +634,7 @@ export async function executeTypedSlashCommand(
   }
 
   if (cmd.prompt) {
-    const expanded = arg ? `${cmd.prompt}\n\n${arg}` : cmd.prompt
+    const expanded = arg ? `${cmd.prompt.trimEnd()}\n\n${arg}` : cmd.prompt
     setInput(expanded)
     return true
   }

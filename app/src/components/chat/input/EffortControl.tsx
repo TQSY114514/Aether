@@ -17,6 +17,7 @@ export interface EffortControlProps {
   level: EffortLevel
   onLevelChange: (v: EffortLevel) => void
   isBinary?: boolean
+  supportedEfforts?: EffortLevel[]
   compact?: boolean
   unsupported?: boolean
 }
@@ -27,6 +28,7 @@ export default function EffortControl({
   level,
   onLevelChange,
   isBinary = false,
+  supportedEfforts,
   compact = false,
   unsupported = false,
 }: EffortControlProps) {
@@ -49,6 +51,9 @@ export default function EffortControl({
     return () => document.removeEventListener('mousedown', handleClickOutside)
   }, [dropdownOpen])
 
+  const visibleLevels = supportedEfforts && supportedEfforts.length > 0
+    ? EFFORT_LEVELS.filter((l) => supportedEfforts.includes(l.value))
+    : EFFORT_LEVELS
   const currentLevel = level === 'off' ? 'medium' : level
   const idx = Math.max(0, EFFORT_LEVELS.findIndex((l) => l.value === currentLevel))
   const fill = (idx / (EFFORT_LEVELS.length - 1)) * 100
@@ -124,7 +129,7 @@ export default function EffortControl({
               </span>
             </button>
 
-            {EFFORT_LEVELS.map((lvl) => {
+            {visibleLevels.map((lvl) => {
               const isCur = thinkingEnabled && currentLevel === lvl.value
               return (
                 <button

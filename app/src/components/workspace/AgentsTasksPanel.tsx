@@ -177,7 +177,7 @@ export default function AgentsTasksPanel({
   const fetchSubagents = useCallback(async (silent = false) => {
     const api = getSubagentApi()
     if (!api?.list) return
-    if (effectiveSessionId == null) {
+    if (filterScope === 'current' && effectiveSessionId == null) {
       setIpcSubagents([])
       return
     }
@@ -229,18 +229,21 @@ export default function AgentsTasksPanel({
   useEffect(() => {
     const api = getSubagentApi()
     if (!api) return
+    const knownIds = new Set(ipcSubagents.map((s) => s.subagentId).filter(Boolean))
     const belongsToView = (p: any) => {
       if (filterScope === 'all') return true
       if (effectiveSessionId == null) return false
       const owner = p?.rootSessionId ?? p?.parentSessionId
-      return owner != null && Number(owner) === Number(effectiveSessionId)
+      if (owner != null && Number(owner) === Number(effectiveSessionId)) return true
+      if (p?.subagentId && knownIds.has(p.subagentId)) return true
+      return p?.childSessionId != null && ipcSubagents.some((s) => s.childSessionId != null && Number(s.childSessionId) === Number(p.childSessionId))
     }
     const unsubs: Array<() => void> = []
     if (api.onStream) unsubs.push(api.onStream((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentStreamDelta(prev, p)) }))
     if (api.onTool) unsubs.push(api.onTool((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentToolDelta(prev, p)) }))
     if (api.onProgress) unsubs.push(api.onProgress((p) => { if (belongsToView(p)) setLiveDeltas((prev) => applySubagentProgressDelta(prev, p)) }))
     return () => { unsubs.forEach((fn) => { try { fn() } catch {} }) }
-  }, [effectiveSessionId, filterScope])
+  }, [effectiveSessionId, filterScope, ipcSubagents])
 
   const allMergedSubagents = useMemo(
     () => mergeSubagentSources({ ipcItems: ipcSubagents, storeByMessage: subagentsByMessage, liveDeltas, activeSessionId: effectiveSessionId, filterScope: 'all' }),

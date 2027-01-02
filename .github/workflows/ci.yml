@@ -89,6 +89,9 @@ jobs:
       - name: Code hygiene and orphan check
         run: cd app && node scripts/check-hygiene.js
 
+      - name: i18n consistency check
+        run: cd app && node scripts/check-i18n.js
+
       - name: TypeScript check
         run: cd app && npx tsc --noEmit
 

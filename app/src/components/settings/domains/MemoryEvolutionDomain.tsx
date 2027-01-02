@@ -260,8 +260,8 @@ export default function MemoryEvolutionDomain() {
                           <button
                             type="button"
                             onClick={() => void handleRemoveRule(entry.id)}
-                            aria-label="Remove strategy rule"
-                            className="p-0.5 rounded hover:bg-[var(--bg-secondary)] shrink-0 cursor-pointer"
+                            aria-label={t('settings.drafts.remove_rule')}
+                            className="p-0.5 rounded hover:bg-[var(--bg-secondary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors shrink-0 cursor-pointer"
                             style={{ color: 'var(--text-muted)' }}
                           >
                             <Trash2 size={12} />
@@ -272,7 +272,7 @@ export default function MemoryEvolutionDomain() {
                   </div>
                 ) : (
                   <p className="text-[11px] py-2 text-center" style={{ color: 'var(--text-muted)' }}>
-                    {t('settings.strategy.empty', 'No strategy entries yet. High-signal rules will be synthesized automatically as you use the agent.')}
+                    {t('settings.strategy.empty')}
                   </p>
                 )}
               </div>
@@ -282,19 +282,20 @@ export default function MemoryEvolutionDomain() {
           <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}>
             <div className="flex items-center justify-between mb-2">
               <h2 className="text-sm font-medium" style={{ color: 'var(--text-primary)' }}>
-                {t('settings.skills.tab_discover', 'Skill Drafts')} ({drafts.length})
+                {t('settings.drafts.title')} ({drafts.length})
               </h2>
               <button
                 type="button"
                 onClick={() => void loadDrafts()}
-                className="p-1 rounded border hover:bg-[var(--bg-secondary)] cursor-pointer"
+                aria-label={t('common.refresh')}
+                className="p-1 rounded border hover:bg-[var(--bg-secondary)] active:scale-95 motion-reduce:scale-100 motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
               >
                 <RefreshCw size={12} />
               </button>
             </div>
             {drafts.length === 0 ? (
-              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>No versioned skill drafts yet.</p>
+              <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>{t('settings.drafts.empty')}</p>
             ) : (
               <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                 {drafts.map((d) => (
@@ -304,17 +305,37 @@ export default function MemoryEvolutionDomain() {
                         {d.skillName} <span style={{ color: 'var(--text-muted)' }}>v{d.version} · {d.status}</span>
                       </div>
                       <div className="text-[10px] font-mono truncate" style={{ color: 'var(--text-muted)' }}>
-                        {d.projectScope}{d.hadRedaction ? ' · redacted' : ''}
+                        {d.projectScope}{d.hadRedaction ? t('settings.drafts.redacted') : ''}
                       </div>
                     </div>
                     <div className="flex items-center gap-1 shrink-0">
                       {d.status !== 'enabled' && d.status !== 'shared' ? (
-                        <button type="button" onClick={() => void handleDraftAction(d, 'enable')} className="px-2 py-0.5 text-[10px] rounded border cursor-pointer" style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}>Enable</button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDraftAction(d, 'enable')}
+                          className="px-2 py-0.5 text-[10px] rounded border cursor-pointer transition-colors motion-reduce:transition-none hover:bg-[var(--accent-subtle,var(--bg-secondary))] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 disabled:opacity-45 disabled:cursor-not-allowed"
+                          style={{ borderColor: 'var(--accent)', color: 'var(--accent)' }}
+                        >
+                          {t('settings.drafts.enable')}
+                        </button>
                       ) : (
-                        <button type="button" onClick={() => void handleDraftAction(d, 'disable')} className="px-2 py-0.5 text-[10px] rounded border cursor-pointer" style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}>Disable</button>
+                        <button
+                          type="button"
+                          onClick={() => void handleDraftAction(d, 'disable')}
+                          className="px-2 py-0.5 text-[10px] rounded border cursor-pointer transition-colors motion-reduce:transition-none hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 disabled:opacity-45 disabled:cursor-not-allowed"
+                          style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)' }}
+                        >
+                          {t('settings.drafts.disable')}
+                        </button>
                       )}
                       {d.versionCount > 1 && (
-                        <button type="button" onClick={() => void handleDraftAction(d, 'rollback')} aria-label="Rollback draft" className="p-1 rounded border hover:bg-[var(--bg-secondary)] cursor-pointer" style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}>
+                        <button
+                          type="button"
+                          onClick={() => void handleDraftAction(d, 'rollback')}
+                          aria-label={t('settings.drafts.rollback')}
+                          className="p-1 rounded border hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-95 motion-reduce:scale-100 motion-reduce:transition-none disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                          style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+                        >
                           <RotateCcw size={11} />
                         </button>
                       )}
@@ -327,14 +348,14 @@ export default function MemoryEvolutionDomain() {
 
           <div className="rounded-lg border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}>
             <h2 className="text-sm font-medium mb-1" style={{ color: 'var(--text-primary)' }}>
-              {t('settings.dream.history_title', 'Dream Consolidation History')}
+              {t('settings.dream.history_title')}
             </h2>
             <p className="text-xs mb-3" style={{ color: 'var(--text-secondary)' }}>
-              {t('settings.dream.history_desc', 'Recent consolidation snapshots stored in SQLite (max 10). Roll back to restore source entries and remove the digest.')}
+              {t('settings.dream.history_desc')}
             </p>
             {dreamRuns.length === 0 ? (
               <p className="text-[11px]" style={{ color: 'var(--text-muted)' }}>
-                {t('settings.dream.history_empty', 'No consolidation runs recorded yet.')}
+                {t('settings.dream.history_empty')}
               </p>
             ) : (
               <div className="space-y-1.5">
@@ -346,7 +367,7 @@ export default function MemoryEvolutionDomain() {
                   >
                     <div className="min-w-0">
                       <div className="font-mono text-[11px] truncate" style={{ color: 'var(--text-primary)' }}>
-                        {run.workspace || 'global'} ({run.candidateCount})
+                        {run.workspace || t('settings.drafts.global')} ({run.candidateCount})
                       </div>
                       <div className="text-[10px] font-mono" style={{ color: 'var(--text-muted)' }}>
                         {run.timestamp}
