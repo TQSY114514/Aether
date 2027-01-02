@@ -9,6 +9,7 @@ export default function FeatureFlagsCard() {
   const { toast } = useUI()
   const [busy, setBusy] = useState(false)
   const [expanded, setExpanded] = useState(false)
+  const [showExperimental, setShowExperimental] = useState(false)
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('all')
 
@@ -25,6 +26,15 @@ export default function FeatureFlagsCard() {
       return f.key.toLowerCase().includes(q) || desc.includes(q)
     })
   }, [flags, category, query])
+  const isSearching = query.trim().length > 0
+  const primaryFlags = useMemo(
+    () => (isSearching ? filteredFlags : filteredFlags.filter((f) => f.default || f.enabled)),
+    [filteredFlags, isSearching]
+  )
+  const experimentalFlags = useMemo(
+    () => (isSearching ? [] : filteredFlags.filter((f) => !f.default && !f.enabled)),
+    [filteredFlags, isSearching]
+  )
 
   const nonDebugFlags = useMemo(() => flags.filter((f) => f.category !== 'debug'), [flags])
   const enabledNonDebugCount = useMemo(
@@ -212,57 +222,83 @@ export default function FeatureFlagsCard() {
             })}
           </div>
           <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
-            {filteredFlags.map((flag) => (
-            <div
-              key={flag.key}
-              className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-md border"
-              style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-xs font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
-                    {flag.key}
-                  </span>
-                  <span
-                    className="text-[10px] px-1.5 py-0.2 rounded border font-mono"
-                    style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
-                  >
-                    {t(`settings.flags.category.${flag.category}`)}
-                  </span>
-                </div>
-                <p
-                  className="text-[11px] mt-0.5 truncate"
-                  title={t(`settings.flags.desc.${flag.key}`)}
-                  style={{ color: 'var(--text-muted)' }}
+            {(() => {
+              const renderFlagRow = (flag: (typeof flags)[number]) => (
+                <div
+                  key={flag.key}
+                  className="flex items-center justify-between gap-3 px-2.5 py-2 rounded-md border"
+                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
                 >
-                  {t(`settings.flags.desc.${flag.key}`)}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={flag.enabled}
-                aria-label={flag.key}
-                disabled={busy}
-                onClick={async () => {
-                  setBusy(true)
-                  try {
-                    const ok = await setFeatureFlag(flag.key, !flag.enabled)
-                    if (!ok) toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
-                  } finally {
-                    setBusy(false)
-                  }
-                }}
-                className="relative w-9 h-4.5 rounded-full transition-colors motion-reduce:transition-none shrink-0 cursor-pointer hover:brightness-110 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
-                style={{ backgroundColor: flag.enabled ? 'var(--accent)' : 'var(--border)' }}
-              >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none shadow-xs ${flag.enabled ? 'translate-x-[1.125rem]' : 'translate-x-0'}`}
-                  style={{ backgroundColor: flag.enabled ? 'var(--accent-fg)' : 'var(--toggle-knob, var(--elevated-bg))' }}
-                />
-              </button>
-            </div>
-          ))}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-xs font-mono font-medium" style={{ color: 'var(--text-primary)' }}>
+                        {flag.key}
+                      </span>
+                      <span
+                        className="text-[10px] px-1.5 py-0.2 rounded border font-mono"
+                        style={{ borderColor: 'var(--border)', color: 'var(--text-muted)' }}
+                      >
+                        {t(`settings.flags.category.${flag.category}`)}
+                      </span>
+                    </div>
+                    <p
+                      className="text-[11px] mt-0.5 truncate"
+                      title={t(`settings.flags.desc.${flag.key}`)}
+                      style={{ color: 'var(--text-muted)' }}
+                    >
+                      {t(`settings.flags.desc.${flag.key}`)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={flag.enabled}
+                    aria-label={flag.key}
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true)
+                      try {
+                        const ok = await setFeatureFlag(flag.key, !flag.enabled)
+                        if (!ok) toast(t('settings.flags.update_failed', '特性开关更新失败'), { type: 'error' })
+                      } finally {
+                        setBusy(false)
+                      }
+                    }}
+                    className="relative w-9 h-4.5 rounded-full transition-colors motion-reduce:transition-none shrink-0 cursor-pointer hover:brightness-110 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                    style={{ backgroundColor: flag.enabled ? 'var(--accent)' : 'var(--border)' }}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-3.5 h-3.5 rounded-full transition-transform duration-[var(--dur-fast)] ease-[var(--ease-out)] motion-reduce:transition-none shadow-xs ${flag.enabled ? 'translate-x-[1.125rem]' : 'translate-x-0'}`}
+                      style={{ backgroundColor: flag.enabled ? 'var(--accent-fg)' : 'var(--toggle-knob, var(--elevated-bg))' }}
+                    />
+                  </button>
+                </div>
+              )
+              return (
+                <>
+                  {primaryFlags.map(renderFlagRow)}
+                  {experimentalFlags.length > 0 && (
+                    <div className="pt-1 space-y-1.5">
+                      <button
+                        type="button"
+                        aria-expanded={showExperimental}
+                        onClick={() => setShowExperimental((v) => !v)}
+                        className="w-full flex items-center justify-between px-2.5 py-1.5 text-[11px] font-medium rounded-md border cursor-pointer transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none hover:bg-[var(--bg-secondary)] active:opacity-80 disabled:opacity-50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+                        style={{ borderColor: 'var(--border)', color: 'var(--text-secondary)', backgroundColor: 'var(--content-bg)' }}
+                      >
+                        <span>
+                          {showExperimental
+                            ? t('settings.flags.experimental_hide', experimentalFlags.length)
+                            : t('settings.flags.experimental_show', experimentalFlags.length)}
+                        </span>
+                        {showExperimental ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                      </button>
+                      {showExperimental && experimentalFlags.map(renderFlagRow)}
+                    </div>
+                  )}
+                </>
+              )
+            })()}
           </div>
         </div>
       )}

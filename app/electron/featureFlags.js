@@ -35,11 +35,9 @@ const FLAG_DEFS = [
   // Phase 1 — cloud execution + parallel tasks
   { key: 'exec.docker',          default: false, category: 'exec',        description: 'Docker sandbox execution backend' },
   { key: 'exec.jobSandbox',      default: true,  category: 'exec',        description: 'Windows native Job Object process isolation (2GB memory limit + kill-on-close zombie prevention)' },
-  { key: 'exec.ssh',             default: false, category: 'exec',        description: 'SSH remote execution backend' },
   { key: 'exec.cloud',           default: false, category: 'exec',        description: 'Cloud sandbox execution backend' },
   { key: 'exec.docker.defaultForAuto', default: false, category: 'exec',   description: 'Auto mode prefers the Docker sandbox for shell commands when Docker is available (falls back to local)' },
   { key: 'scheduler.queue',      default: false, category: 'exec',        description: 'Task queue with priority / retry / resume' },
-  { key: 'agent.worktreeIsolation', default: false, category: 'agent',    description: 'Per-agent git worktree isolation' },
   { key: 'agent.shadowWorkspace',   default: false, category: 'agent',    description: 'Auto mode shadow workspace: execute changes in isolated worktree and verify before applying' },
   { key: 'agent.runnerUpReview',    default: false, category: 'agent',    description: 'Runner-up dual-model review: 2nd-ranked ELO model cross-checks destructive diffs before auto-apply' },
   { key: 'agent.visualVerification', default: false, category: 'agent',    description: 'Visual self-healing loop: offscreen render & screenshot verification after frontend UI modifications' },
@@ -72,7 +70,6 @@ const FLAG_DEFS = [
   { key: 'gateway.sidecar',      default: false, category: 'ecosystem',   description: 'Optional Go aether-gateway sidecar (SSE proxy / webhooks / fanout), distinct from gateway.enabled' },
   { key: 'bridge.python',        default: false, category: 'ecosystem',   description: 'Enable python_exec extended tool (structured JSON stdin/stdout Python sidecar)' },
   { key: 'bridge.wasm',          default: false, category: 'ecosystem',   description: 'Enable wasm_plugin_run extended tool (sandboxed .aether/plugins/*.wasm runner)' },
-  { key: 'agent.a2aProtocol',    default: false, category: 'ecosystem',   description: 'Enable Agent-to-Agent standard message framing over RPC/Gateway' },
   // Phase 6 — ecosystem
   { key: 'plugin.sdk',           default: false, category: 'ecosystem',   description: 'Third-party plugin SDK (registerTool/Skill/Agent/Provider)' },
   // Phase 6 — UX / onboarding

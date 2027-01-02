@@ -68,18 +68,18 @@ describe('featureFlags registry', () => {
   it('value spellings normalize', () => {
     for (const truthy of [true, 1, '1', 'true', 'on', 'yes']) {
       const m = makeDb()
-      flags.set(m, 'exec.ssh', truthy)
-      expect(flags.isEnabled(m, 'exec.ssh')).toBe(true)
+      flags.set(m, 'exec.docker', truthy)
+      expect(flags.isEnabled(m, 'exec.docker')).toBe(true)
     }
     for (const falsy of [false, 0, '0', 'false', 'off', 'no', null, undefined, '']) {
       const m = makeDb()
-      flags.set(m, 'exec.ssh', falsy)
-      expect(flags.isEnabled(m, 'exec.ssh')).toBe(false)
+      flags.set(m, 'exec.docker', falsy)
+      expect(flags.isEnabled(m, 'exec.docker')).toBe(false)
     }
   })
 
   it('rejects unparseable values', () => {
-    const r = flags.set(db, 'exec.ssh', 'maybe?')
+    const r = flags.set(db, 'exec.docker', 'maybe?')
     expect(r.ok).toBe(false)
     expect(r.error).toContain('invalid feature flag value')
   })
@@ -138,7 +138,7 @@ describe('featureFlags registry', () => {
   })
 
   it('applySafeMode is idempotent and never throws without db', () => {
-    flags.set(db, 'exec.ssh', true)
+    flags.set(db, 'exec.docker', true)
     flags.applySafeMode(db)
     const again = flags.applySafeMode(db)
     expect(again.length).toBe(0) // 已全部关闭, 第二次无事可写
