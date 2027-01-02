@@ -1648,6 +1648,8 @@ const strings: Record<string, string> = {
   "settings.flags.desc.ux.sessionInsights": "会话复盘洞察：规模分级（XS/S/M/L）、低效模式诊断、改进开场提示草稿与 AGENTS.md 坑点建议",
   "settings.flags.collapse": "收起明细",
   "settings.flags.expand": "展开逐项开关",
+  "settings.flags.experimental_show": "展开实验性 / 默认关闭开关（{0}）",
+  "settings.flags.experimental_hide": "收起实验性开关（{0}）",
   "settings.providers.defaults_tab": "默认配置、人设与推理",
   "settings.effort_desc.minimal": "1k tokens · 极速推理",
   "settings.effort_desc.low": "2k tokens · 单函数浅度思考",

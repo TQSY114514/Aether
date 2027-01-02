@@ -1741,6 +1741,8 @@ const translations: Partial<Record<LangCode, Record<string, string>>> = {
   "settings.flags.desc.ux.sessionInsights": "Session Insights: size grading (XS/S/M/L), friction diagnostics, improved opening prompt draft, and AGENTS.md pitfall suggestions",
   "settings.flags.collapse": "Collapse",
   "settings.flags.expand": "Show all flags",
+  "settings.flags.experimental_show": "Experimental / default-off flags ({0})",
+  "settings.flags.experimental_hide": "Hide experimental flags ({0})",
   "settings.providers.defaults_tab": "Defaults, Personas & Reasoning",
   "settings.effort_desc.minimal": "1k tokens · Fast reasoning",
   "settings.effort_desc.low": "2k tokens · Focused function-level analysis",
