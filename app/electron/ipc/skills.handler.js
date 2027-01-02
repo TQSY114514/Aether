@@ -61,7 +61,7 @@ function registerSkillsHandlers(ipcMain, db) {
     try {
       const safeName = typeof db.sanitizeSkillName === 'function' ? db.sanitizeSkillName(name) : null
       if (!safeName) return { ok: false, error: 'invalid skill name' }
-      const body = skills.getSkillBody(safeName) || `# ${safeName}\n\nAuto-generated skill from usage patterns.`
+      const body = skills.getSkillBody(safeName, { includeInactive: true }) || `# ${safeName}\n\nAuto-generated skill from usage patterns.`
       db.autoDraftSkill(safeName, body, description || `Auto-drafted: ${safeName}`)
       // Rescan to pick up the new draft.
       skills.rescan()
@@ -76,7 +76,9 @@ function registerSkillsHandlers(ipcMain, db) {
     try { return db.getSkillUsage() } catch { return [] }
   })
   ipcMain.handle('skills:updateState', (_e, name, state) => {
-    db.updateSkillState(name, state); return { ok: true }
+    db.updateSkillState(name, state)
+    if (typeof skills.invalidateSkillStateCache === 'function') skills.invalidateSkillStateCache()
+    return { ok: true }
   })
   ipcMain.handle('skills:pin', (_e, name, pinned) => {
     db.pinSkill(name, pinned); return { ok: true }
@@ -131,6 +133,52 @@ function registerSkillsHandlers(ipcMain, db) {
   })
 
   // ─── Skill Draft Lifecycle (Phase 07 UI loop) ────────────────────────────
+  function resolveContainedSkillPaths(projectScope, skillName) {
+    if (!projectScope || !fs.existsSync(projectScope)) return null
+    const safeName = String(skillName || '').replace(/[^a-zA-Z0-9._-]/g, '_')
+    if (!safeName || safeName === '.' || safeName === '..') return null
+    const realRoot = fs.realpathSync(projectScope)
+    const skillsBase = path.resolve(realRoot, '.aetherai', 'skills')
+    const liveDir = path.resolve(skillsBase, safeName)
+    const rel = path.relative(skillsBase, liveDir)
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null
+    // Verify existing ancestor/target does not escape via symlink.
+    let probe = liveDir
+    while (!fs.existsSync(probe)) {
+      const parent = path.dirname(probe)
+      if (parent === probe) break
+      probe = parent
+    }
+    if (fs.existsSync(probe)) {
+      const realProbe = fs.realpathSync(probe)
+      const relReal = path.relative(realRoot, realProbe)
+      if (relReal.startsWith('..') || path.isAbsolute(relReal)) return null
+    }
+    return {
+      safeName,
+      liveDir,
+      skillFile: path.join(liveDir, 'SKILL.md'),
+      markerFile: path.join(liveDir, '.aether-managed'),
+    }
+  }
+
+  function removeOwnedSkillFile(projectScope, skillName) {
+    const paths = resolveContainedSkillPaths(projectScope, skillName)
+    if (!paths || !fs.existsSync(paths.skillFile)) return { ok: true, removed: false }
+    // Never delete a handwritten SKILL.md lacking the draft ownership marker.
+    if (!fs.existsSync(paths.markerFile)) {
+      return { ok: true, removed: false, skippedUnowned: true }
+    }
+    const realFile = fs.realpathSync(paths.skillFile)
+    const relFile = path.relative(fs.realpathSync(projectScope), realFile)
+    if (relFile.startsWith('..') || path.isAbsolute(relFile)) {
+      return { ok: false, error: 'path_escapes_workspace' }
+    }
+    fs.rmSync(paths.skillFile, { force: true })
+    fs.rmSync(paths.markerFile, { force: true })
+    return { ok: true, removed: true }
+  }
+
   ipcMain.handle('skills:drafts:list', (_e, opts = {}) => {
     try {
       const lifecycle = require('../llm/skillDraftLifecycle')
@@ -141,31 +189,56 @@ function registerSkillsHandlers(ipcMain, db) {
   ipcMain.handle('skills:drafts:enable', (_e, { projectScope, skillName, userApproved } = {}) => {
     try {
       const lifecycle = require('../llm/skillDraftLifecycle')
+      const prevRow = lifecycle.listLatestDrafts(db, projectScope).find((r) => r.projectScope === String(projectScope || 'default') && r.skillName === String(skillName || ''))
       const res = lifecycle.enableDraft(db, { projectScope, skillName, userApproved: userApproved === true })
       if (res && res.ok) {
         try {
           const skillsMod = require('../llm/skills')
-          const injected = lifecycle.getInjectableSkills(db, res.projectScope).find((r) => r.skill_name === res.skillName)
-          if (injected && injected.body) {
-            const safeName = String(res.skillName).replace(/[^a-zA-Z0-9._-]/g, '_')
-            const liveDir = res.projectScope && fs.existsSync(res.projectScope)
-              ? path.join(res.projectScope, '.aetherai', 'skills', safeName)
-              : null
-            let fp = liveDir ? path.join(liveDir, 'SKILL.md') : ''
-            if (liveDir) {
-              fs.mkdirSync(liveDir, { recursive: true })
-              fs.writeFileSync(fp, injected.body, 'utf8')
-            }
-            const parsed = skillsMod.parseFrontmatter ? skillsMod.parseFrontmatter(injected.body) : null
-            skillsMod.upsertSkill(res.skillName, {
-              name: res.skillName,
-              description: parsed?.meta?.description || `Project skill: ${res.skillName}`,
-              filePath: fp,
-              baseDir: liveDir || '',
-              body: injected.body,
-            })
+          // Select strictly the draft owned by res.projectScope (never another project's shared draft).
+          const exactRow = lifecycle.listLatestDrafts(db, res.projectScope)
+            .find((r) => r.projectScope === res.projectScope && r.skillName === res.skillName)
+          const injected = exactRow && (exactRow.status === 'enabled' || exactRow.status === 'shared') ? exactRow : null
+          if (!injected || !injected.body) {
+            throw new Error('enabled_draft_body_missing')
           }
-        } catch {}
+          const paths = resolveContainedSkillPaths(res.projectScope, res.skillName)
+          let fp = ''
+          let liveDir = ''
+          if (paths) {
+            if (fs.existsSync(paths.skillFile) && !fs.existsSync(paths.markerFile)) {
+              throw new Error('handwritten_skill_conflict')
+            }
+            fs.mkdirSync(paths.liveDir, { recursive: true })
+            fs.writeFileSync(paths.skillFile, injected.body, 'utf8')
+            fs.writeFileSync(paths.markerFile, JSON.stringify({ managedBy: 'skillDraftLifecycle', skillName: res.skillName, version: res.version }), 'utf8')
+            fp = paths.skillFile
+            liveDir = paths.liveDir
+          }
+          const parsed = skillsMod.parseFrontmatter ? skillsMod.parseFrontmatter(injected.body) : null
+          skillsMod.upsertSkill(res.skillName, {
+            name: res.skillName,
+            description: parsed?.meta?.description || `Project skill: ${res.skillName}`,
+            filePath: fp,
+            baseDir: liveDir,
+            body: injected.body,
+            projectScope: res.projectScope,
+            source: 'project_draft',
+          })
+          // Ensure previously stale/archived skill_usage state does not keep re-enabled skill hidden.
+          try {
+            if (typeof db.updateSkillState === 'function') db.updateSkillState(res.skillName, 'active')
+          } catch {}
+          if (typeof skillsMod.invalidateSkillStateCache === 'function') skillsMod.invalidateSkillStateCache()
+        } catch (fsErr) {
+          // Restore previous DB status if file write / safety check failed.
+          try {
+            if (prevRow && prevRow.status && typeof db.prepare === 'function') {
+              db.prepare('UPDATE skill_draft_versions SET status = ? WHERE project_scope = ? AND skill_name = ? AND version = ?')
+                .run(prevRow.status, res.projectScope, res.skillName, res.version)
+            }
+          } catch {}
+          return { ok: false, error: fsErr?.message || String(fsErr) }
+        }
       }
       return res
     } catch (e) { return { ok: false, error: e?.message || String(e) } }
@@ -176,11 +249,17 @@ function registerSkillsHandlers(ipcMain, db) {
       if (res && res.ok) {
         try {
           const skillsMod = require('../llm/skills')
-          if (typeof skillsMod.removeSkill === 'function') skillsMod.removeSkill(res.skillName)
-          const safeName = String(res.skillName).replace(/[^a-zA-Z0-9._-]/g, '_')
-          const fp = res.projectScope ? path.join(res.projectScope, '.aetherai', 'skills', safeName, 'SKILL.md') : null
-          if (fp && fs.existsSync(fp)) fs.rmSync(fp, { force: true })
-        } catch {}
+          const existing = typeof skillsMod.getSkill === 'function'
+            ? skillsMod.getSkill(res.skillName, { projectScope: res.projectScope, includeInactive: true })
+            : null
+          if (!existing || existing.projectScope === res.projectScope) {
+            if (typeof skillsMod.removeSkill === 'function') skillsMod.removeSkill(res.skillName, { projectScope: res.projectScope })
+          }
+          const rmRes = removeOwnedSkillFile(res.projectScope, res.skillName)
+          if (!rmRes.ok) return { ok: false, error: rmRes.error }
+        } catch (fsErr) {
+          return { ok: false, error: fsErr?.message || String(fsErr) }
+        }
       }
       return res
     } catch (e) { return { ok: false, error: e?.message || String(e) } }
@@ -190,13 +269,19 @@ function registerSkillsHandlers(ipcMain, db) {
       const res = require('../llm/skillDraftLifecycle').rollbackDraft(db, { projectScope, skillName })
       if (res && res.ok) {
         try {
-          // rollbackDraft creates a new 'draft' version, so deactivate any live copy until re-enabled.
+          // rollbackDraft creates a new 'draft' version, so deactivate any owned live copy until re-enabled.
           const skillsMod = require('../llm/skills')
-          if (typeof skillsMod.removeSkill === 'function') skillsMod.removeSkill(res.skillName)
-          const safeName = String(res.skillName).replace(/[^a-zA-Z0-9._-]/g, '_')
-          const fp = res.projectScope ? path.join(res.projectScope, '.aetherai', 'skills', safeName, 'SKILL.md') : null
-          if (fp && fs.existsSync(fp)) fs.rmSync(fp, { force: true })
-        } catch {}
+          const existing = typeof skillsMod.getSkill === 'function'
+            ? skillsMod.getSkill(res.skillName, { projectScope: res.projectScope, includeInactive: true })
+            : null
+          if (!existing || existing.projectScope === res.projectScope) {
+            if (typeof skillsMod.removeSkill === 'function') skillsMod.removeSkill(res.skillName, { projectScope: res.projectScope })
+          }
+          const rmRes = removeOwnedSkillFile(res.projectScope, res.skillName)
+          if (!rmRes.ok) return { ok: false, error: rmRes.error }
+        } catch (fsErr) {
+          return { ok: false, error: fsErr?.message || String(fsErr) }
+        }
       }
       return res
     } catch (e) { return { ok: false, error: e?.message || String(e) } }

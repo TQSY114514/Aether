@@ -1221,6 +1221,7 @@ const TOOLS = [
       const hintLine = mAnchor[1] ? parseInt(mAnchor[1], 10) : null
       const wantHash = mAnchor[2].toLowerCase()
       const fileLines = normOrig.split('\n')
+      if (normOrig.endsWith('\n') && fileLines.length > 0) fileLines.pop()
       if (hintLine != null && (hintLine < 1 || hintLine > fileLines.length)) {
         const clamped = Math.max(0, Math.min(fileLines.length - 1, hintLine - 1))
         const nearby = formatSurroundingAnchors(fileLines, clamped, 3)
@@ -1247,7 +1248,9 @@ const TOOLS = [
     const assertAnchorInMatch = (matchIdx, matchedText) => {
       if (!verifiedAnchorLines) return
       const startLine = normOrig.slice(0, matchIdx).split('\n').length - 1
-      const endLine = startLine + String(matchedText).split('\n').length - 1
+      const matchStr = String(matchedText)
+      const trimmedMatch = matchStr.endsWith('\n') ? matchStr.slice(0, -1) : matchStr
+      const endLine = startLine + trimmedMatch.split('\n').length - 1
       let hit = false
       for (let ln = startLine; ln <= endLine; ln++) {
         if (verifiedAnchorLines.has(ln)) { hit = true; break }
@@ -3391,11 +3394,12 @@ TOOLS.push(
         rootSessionId: ctx?.rootSessionId ?? null,
         record: myRec,
       })
+      const idsArg = Array.isArray(args?.ids) ? args.ids : null
       const res = mailbox.readInbox(db, {
         rootSessionId,
         toAgentId: myAgentId,
-        ids: Array.isArray(args?.ids) ? args.ids : null,
-        onlyUnread: args?.onlyUnread !== false,
+        ids: idsArg,
+        onlyUnread: args?.onlyUnread === undefined ? !(idsArg && idsArg.length > 0) : args.onlyUnread !== false,
         markRead: args?.markRead !== false,
         limit: args?.limit != null ? Number(args.limit) : 10,
       })

@@ -142,26 +142,82 @@ function scanSkills() {
   return _skills.size
 }
 
+let _inactiveCache = null
+let _inactiveCacheAt = 0
+const INACTIVE_CACHE_TTL_MS = 1000
+
+function invalidateSkillStateCache() {
+  _inactiveCache = null
+  _inactiveCacheAt = 0
+}
+
 function getInactiveSkillNames() {
+  const now = Date.now()
+  if (_inactiveCache && now - _inactiveCacheAt < INACTIVE_CACHE_TTL_MS) {
+    return _inactiveCache
+  }
   try {
     const dbi = require('../database')
     if (typeof dbi.allRows === 'function') {
-      return new Set(
+      const set = new Set(
         (dbi.allRows("SELECT name FROM skill_usage WHERE state IN ('stale', 'archived')") || []).map((r) => r.name)
       )
+      _inactiveCache = set
+      _inactiveCacheAt = now
+      return set
     }
   } catch {}
   return new Set()
 }
 
-function getSkills() { return Array.from(_skills.values()) }
-function getSkillBody(name) {
-  if (getInactiveSkillNames().has(name)) return null
-  return _skills.get(name)?.body || null
+function _isSkillVisibleInScope(entry, projectScope) {
+  if (!entry) return false
+  if (!entry.projectScope) return true
+  if (projectScope == null || projectScope === '') {
+    const ws = getWorkspaceRoot()
+    return Boolean(ws && String(ws) === String(entry.projectScope))
+  }
+  return String(projectScope) === String(entry.projectScope)
 }
-function getSkill(name) {
-  if (getInactiveSkillNames().has(name)) return null
-  return _skills.get(name) || null
+
+function _scopedKey(name, projectScope) {
+  return projectScope ? `scoped::${projectScope}::${name}` : name
+}
+
+function _findEntry(name, projectScope = null) {
+  if (projectScope) {
+    const scoped = _skills.get(_scopedKey(name, projectScope))
+    if (scoped) return scoped
+  } else {
+    const ws = getWorkspaceRoot()
+    if (ws) {
+      const scoped = _skills.get(_scopedKey(name, ws))
+      if (scoped) return scoped
+    }
+  }
+  const entry = _skills.get(name) || null
+  return _isSkillVisibleInScope(entry, projectScope) ? entry : null
+}
+
+function getSkills(opts = {}) {
+  const scope = opts && opts.projectScope != null ? opts.projectScope : null
+  const byName = new Map()
+  for (const s of _skills.values()) {
+    if (!_isSkillVisibleInScope(s, scope)) continue
+    const existing = byName.get(s.name)
+    if (!existing || (s.projectScope && !existing.projectScope)) {
+      byName.set(s.name, s)
+    }
+  }
+  return Array.from(byName.values())
+}
+function getSkillBody(name, opts = {}) {
+  if (!opts?.includeInactive && getInactiveSkillNames().has(name)) return null
+  return _findEntry(name, opts?.projectScope)?.body || null
+}
+function getSkill(name, opts = {}) {
+  if (!opts?.includeInactive && getInactiveSkillNames().has(name)) return null
+  return _findEntry(name, opts?.projectScope) || null
 }
 
 /**
@@ -169,11 +225,11 @@ function getSkill(name) {
  * Rank skills against a search query using exact name match, prefix match,
  * description words, and CJK 2-gram matching for non-English queries.
  */
-function findSkills(query, limit = 5) {
+function findSkills(query, limit = 5, opts = {}) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return []
   const inactive = getInactiveSkillNames()
-  const skills = getSkills().filter((s) => !inactive.has(s.name))
+  const skills = getSkills(opts).filter((s) => !inactive.has(s.name))
   if (skills.length === 0) return []
 
   const tokens = q.split(/\s+/).filter(Boolean)
@@ -223,9 +279,23 @@ function findSkills(query, limit = 5) {
 }
 
 // Add or replace a single skill in the in-memory index without a disk rescan.
-// Used by habitLearner.promoteToSkill to refresh the user-habits entry in O(1).
-function upsertSkill(name, skill) { _skills.set(name, skill) }
-function removeSkill(name) { _skills.delete(name) }
+// Project-scoped entries are keyed separately so they never leak across projects
+// or overwrite unrelated global skills with the same name.
+function upsertSkill(name, skill) {
+  const key = skill?.projectScope ? _scopedKey(name, skill.projectScope) : name
+  _skills.set(key, skill)
+  invalidateSkillStateCache()
+}
+function removeSkill(name, opts = {}) {
+  const scope = opts && opts.projectScope ? String(opts.projectScope) : null
+  if (scope) {
+    _skills.delete(_scopedKey(name, scope))
+    invalidateSkillStateCache()
+    return
+  }
+  _skills.delete(name)
+  invalidateSkillStateCache()
+}
 
 // ─── Usage Tracking ─────────────────────────────────────────────────────────
 // Track when each skill is invoked so the UI can show usage counts and
@@ -489,7 +559,7 @@ async function importSkillFromUrl(source, opts = {}) {
 }
 
 module.exports = {
-  scanSkills, getSkills, getSkill, getSkillBody, findSkills, formatSkillsForPrompt, parseFrontmatter, upsertSkill, removeSkill,
+  scanSkills, getSkills, getSkill, getSkillBody, findSkills, formatSkillsForPrompt, parseFrontmatter, upsertSkill, removeSkill, invalidateSkillStateCache,
   scanCommands, getCommands, getCommand, rescan,
   recordSkillUse, getSkillUsage, resetSkillUsage, loadSkillUsage,
   resolveSkillSourceUrl, importSkillFromUrl, sanitizeImportedSkillName,

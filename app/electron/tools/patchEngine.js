@@ -433,7 +433,7 @@ function applyHashlinePatch(content, blocks) {
     }
 
     let endIdx = -1
-    const isSingleLineAnchor = sHash === eHash && endHintIdx === startHintIdx
+    const isSingleLineAnchor = block.endHash == null || (sHash === eHash && block.endLine != null && block.endLine === block.startLine)
     if (isSingleLineAnchor) {
       endIdx = startIdx
     } else if (endHintIdx >= startIdx && endHintIdx < lines.length && computeLineHash(lines[endHintIdx]) === eHash) {

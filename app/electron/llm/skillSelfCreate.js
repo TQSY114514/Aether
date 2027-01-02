@@ -364,7 +364,10 @@ function promoteToLive(db, signature, options = {}) {
     const fp = path.join(liveDir, 'SKILL.md')
     fs.writeFileSync(fp, body, 'utf8')
     try {
-      require('./skills').upsertSkill(skillName, { name: skillName, description, filePath: fp, baseDir: liveDir, body })
+      const skillsMod = require('./skills')
+      skillsMod.upsertSkill(skillName, { name: skillName, description, filePath: fp, baseDir: liveDir, body, projectScope: ws, source: 'project_draft' })
+      if (typeof db.updateSkillState === 'function') db.updateSkillState(skillName, 'active')
+      if (typeof skillsMod.invalidateSkillStateCache === 'function') skillsMod.invalidateSkillStateCache()
     } catch {}
     // Mark drafted so it isn't re-drafted to the review dir later.
     try {

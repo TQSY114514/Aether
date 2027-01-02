@@ -62,26 +62,44 @@ describe('Issue #227 runtime hardening', () => {
     db.close()
   })
 
-  it('openaiAdapter.parseSSELine throws normalized numeric status on SSE error payload', () => {
+  it('openaiAdapter.parseSSELine throws normalized numeric status on SSE error payload and ignores null', () => {
     const { parseSSELine } = require('../electron/llm/openaiAdapter')
+    expect(parseSSELine('data: null')).toEqual({})
     expect(() => parseSSELine('data: {"error":{"code":"rate_limit_exceeded","message":"too fast"}}')).toThrowError(/too fast/)
     try {
       parseSSELine('data: {"error":{"code":"rate_limit_exceeded","message":"too fast"}}')
     } catch (err) {
-      expect(err.status).toBe(500)
+      expect(err.status).toBe(429)
       expect(err.code).toBe('rate_limit_exceeded')
     }
   })
 
+  it('readInbox reopens already-read message when ids are specified without explicit onlyUnread', () => {
+    const db = new Database(':memory:')
+    const mb = require('../electron/llm/subagentMailbox')
+    mb.ensureTables(db)
+    const now = new Date().toISOString()
+    const id = Number(
+      db.prepare(`INSERT INTO subagent_mailbox (root_session_id, from_agent_id, to_agent_id, kind, priority, summary, body, no_reply, status, created_at) VALUES (?, ?, ?, 'info', 'normal', ?, ?, 0, 'read', ?)`)
+        .run('r2', 'a', 'b', 'already read', 'body text', now).lastInsertRowid
+    )
+    const reopened = mb.readInbox(db, { rootSessionId: 'r2', toAgentId: 'b', ids: [id], markRead: false })
+    expect(reopened.messages).toHaveLength(1)
+    expect(reopened.messages[0].id).toBe(id)
+    const explicitUnread = mb.readInbox(db, { rootSessionId: 'r2', toAgentId: 'b', ids: [id], onlyUnread: true, markRead: false })
+    expect(explicitUnread.messages).toHaveLength(0)
+    db.close()
+  })
+
   it('patchEngine rejects disappearing duplicate start anchor instead of proximity-matching', () => {
-    const { computeLineHash, applyHashlineEdits } = require('../electron/tools/patchEngine')
-    if (typeof applyHashlineEdits !== 'function') return
+    const { computeLineHash, applyHashlinePatch } = require('../electron/tools/patchEngine')
+    expect(typeof applyHashlinePatch).toBe('function')
     const dup = 'const x = 1;'
     const h = computeLineHash(dup)
     const content = [dup, 'const a = 2;', 'const b = 3;', dup, 'const c = 4;'].join('\n')
-    const patch = `@@ 2:${h}..2:${h}\nconst z = 9;\n@@`
-    const res = applyHashlineEdits(content, [{ startAnchor: `2:${h}`, endAnchor: `2:${h}`, newLines: ['const z = 9;'] }])
-    expect(res.ok).toBe(false)
+    const res = applyHashlinePatch(content, [{ startLine: 2, startHash: h, endLine: 2, endHash: h, replace: 'const z = 9;' }])
+    expect(res.conflicts.length).toBeGreaterThan(0)
     expect(res.conflicts.join(' ')).toMatch(/Ambiguous or stale/i)
   })
 })
+

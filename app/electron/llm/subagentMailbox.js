@@ -334,7 +334,7 @@ function readInbox(db, {
   rootSessionId,
   toAgentId,
   ids = null,
-  onlyUnread = true,
+  onlyUnread = undefined,
   markRead = true,
   limit = 10,
 } = {}) {
@@ -351,17 +351,18 @@ function readInbox(db, {
   const idList = Array.isArray(ids)
     ? ids.map((x) => Number(x)).filter((n) => Number.isInteger(n) && n > 0)
     : []
+  const effectiveOnlyUnread = onlyUnread === undefined ? idList.length === 0 : Boolean(onlyUnread)
 
   let rows
   if (idList.length > 0) {
     const placeholders = idList.map(() => '?').join(',')
-    const statusFilter = onlyUnread ? " AND status = 'unread'" : ''
+    const statusFilter = effectiveOnlyUnread ? " AND status = 'unread'" : ''
     rows = db.prepare(`
       SELECT * FROM ${TABLE}
       WHERE root_session_id = ? AND to_agent_id = ? AND id IN (${placeholders})${statusFilter}
       ORDER BY id ASC LIMIT ?
     `).all(normRoot, normTo, ...idList, cap)
-  } else if (onlyUnread) {
+  } else if (effectiveOnlyUnread) {
     rows = db.prepare(`
       SELECT * FROM ${TABLE}
       WHERE root_session_id = ? AND to_agent_id = ? AND status = 'unread'

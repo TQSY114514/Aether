@@ -214,6 +214,8 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
   }
   const gen = (async function* () {
     const idle = createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
+    let reader = null
+    let streamDone = false
     try {
       const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: true, ...restOpts }
       const { res } = await fetchWithRefusedParamsFallback(
@@ -233,12 +235,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
       }
       idle.touch()
 
-      const reader = res.body.getReader()
+      reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
       while (true) {
         const { done, value } = await reader.read()
-        if (done) break
+        if (done) { streamDone = true; break }
         idle.touch()
         buffer += decoder.decode(value, { stream: true })
         const lines = buffer.split('\n')
@@ -279,6 +281,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
       }
       if (flushed.content) { yield flushed.content }
     } finally {
+      if (reader && !streamDone) {
+        try { await reader.cancel().catch(() => {}) } catch {}
+      }
+      if (reader) {
+        try { reader.releaseLock() } catch {}
+      }
       idle.cleanup()
     }
   })()
@@ -289,6 +297,18 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
 // Parse one SSE `data:` line into { delta, usage }. delta is the content
 // string (or '' / null); usage is set when the chunk carries token usage
 // (the final chunk when stream_options.include_usage is on).
+function normalizeProviderErrorStatus(rawCode) {
+  const num = Number(rawCode)
+  if (Number.isInteger(num) && num >= 400 && num < 600) return num
+  const s = String(rawCode || '').toLowerCase()
+  if (s === 'rate_limit_exceeded' || s === 'rate_limit' || s === 'too_many_requests' || s === 'overloaded') return 429
+  if (s === 'invalid_api_key' || s === 'authentication_error' || s === 'unauthorized') return 401
+  if (s === 'insufficient_quota' || s === 'permission_denied' || s === 'access_denied') return 403
+  if (s === 'model_not_found' || s === 'not_found') return 404
+  if (s === 'context_length_exceeded' || s === 'invalid_request_error' || s === 'bad_request') return 400
+  return 500
+}
+
 function parseSSELine(line) {
   const clean = String(line || '').replace(/\r$/, '')
   if (!clean.startsWith('data:')) return {}
@@ -300,11 +320,11 @@ function parseSSELine(line) {
   } catch {
     return {} // malformed SSE line — ignore
   }
-  if (parsed && parsed.error) {
+  if (!parsed || typeof parsed !== 'object') return {}
+  if (parsed.error) {
     const errMsg = typeof parsed.error === 'string' ? parsed.error : (parsed.error.message || JSON.stringify(parsed.error))
     const err = new Error(`Provider error: ${errMsg}`)
-    const rawCode = Number(parsed.error?.code)
-    err.status = Number.isInteger(rawCode) && rawCode >= 400 && rawCode < 600 ? rawCode : 500
+    err.status = normalizeProviderErrorStatus(parsed.error?.code || parsed.error?.type)
     if (parsed.error?.code != null) err.code = parsed.error.code
     throw err
   }
@@ -397,6 +417,8 @@ async function _completeChatMessage({ provider, model, messages, signal, options
   const idle = useStream
     ? createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     : null
+  let reader = null
+  let streamDone = false
   try {
     const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: useStream, ...restOpts }
     const { res } = await fetchWithRefusedParamsFallback(
@@ -432,7 +454,7 @@ async function _completeChatMessage({ provider, model, messages, signal, options
       return { content, tool_calls: msg.tool_calls, usage: data.usage, reasoning }
     }
 
-    const reader = res.body.getReader()
+    reader = res.body.getReader()
     const decoder = new TextDecoder()
     let buffer = ''
     let fullContent = ''
@@ -444,7 +466,7 @@ async function _completeChatMessage({ provider, model, messages, signal, options
 
     while (true) {
       const { done, value } = await reader.read()
-      if (done) break
+      if (done) { streamDone = true; break }
       if (idle) idle.touch()
       buffer += decoder.decode(value, { stream: true })
 
@@ -493,12 +515,11 @@ async function _completeChatMessage({ provider, model, messages, signal, options
           throw err
         }
       }
-      if (data) {
+      if (data && typeof data === 'object') {
         if (data.error) {
           const errMsg = typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))
           const err = new Error(`Provider error: ${errMsg}`)
-          const rawCode = Number(data.error?.code)
-          err.status = Number.isInteger(rawCode) && rawCode >= 400 && rawCode < 600 ? rawCode : 500
+          err.status = normalizeProviderErrorStatus(data.error?.code || data.error?.type)
           if (data.error?.code != null) err.code = data.error.code
           throw err
         }
@@ -560,6 +581,12 @@ async function _completeChatMessage({ provider, model, messages, signal, options
       finish_reason: finalFinishReason,
     }
   } finally {
+    if (reader && !streamDone) {
+      try { await reader.cancel().catch(() => {}) } catch {}
+    }
+    if (reader) {
+      try { reader.releaseLock() } catch {}
+    }
     if (idle) idle.cleanup()
   }
 }
