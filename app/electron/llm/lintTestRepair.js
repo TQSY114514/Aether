@@ -144,7 +144,7 @@ async function runOne(cmd, cwd, timeoutMs) {
     const plan = resolveWindowsPlan(prog, args)
     if (plan.kind === 'cmd') {
       const cmdLine = plan.cmdArgs.length > 0 ? plan.cmdArgs.map(quoteCmdArg).join(' ') : cmd
-      result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
+      result = await runShellCommand(cmdLine, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024, env: { NoDefaultCurrentDirectoryInExePath: '1' } })
     } else if (plan.kind === 'powershell') {
       result = await runScriptLauncher(plan.psFile, plan.psArgs, { cwd, timeout: timeoutMs, maxBuffer: 64 * 1024 })
     } else if (plan.kind === 'shell_raw') {
