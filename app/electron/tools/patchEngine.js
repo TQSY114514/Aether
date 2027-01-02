@@ -420,21 +420,13 @@ function applyHashlinePatch(content, blocks) {
         continue
       }
       if (startMatches.length > 1) {
-        if (startHintIdx >= 0) {
-          // Pick closest match within ±5 lines only if strictly unique minimum distance
-          const near = startMatches
-            .map((idx) => ({ idx, dist: Math.abs(idx - startHintIdx) }))
-            .filter((x) => x.dist <= 5)
-            .sort((a, b) => a.dist - b.dist)
-          if (near.length >= 1 && (near.length === 1 || near[0].dist < near[1].dist)) {
-            startIdx = near[0].idx
-          }
-        }
-        if (startIdx < 0) {
-          const lineNums = startMatches.map((i) => `${i + 1}:${sHash}`).join(', ')
-          conflicts.push(`Ambiguous hashline start anchor [#${sHash}] matched multiple lines (${lineNums}). Re-read local context to disambiguate.`)
-          continue
-        }
+        const lineNums = startMatches.map((i) => `${i + 1}:${sHash}`).join(', ')
+        const hint = startHintIdx >= 0 ? formatSurroundingAnchors(lines, startHintIdx, 2) : ''
+        conflicts.push(
+          `Ambiguous or stale hashline start anchor [#${sHash}] matched multiple lines (${lineNums}). Re-read local context to disambiguate.` +
+          (hint ? `\nNearby live anchors:\n${hint}` : '')
+        )
+        continue
       } else {
         startIdx = startMatches[0]
       }

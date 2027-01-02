@@ -294,22 +294,31 @@ function parseSSELine(line) {
   if (!clean.startsWith('data:')) return {}
   const data = clean.slice(5).trim()
   if (data === '[DONE]' || data === '') return {}
+  let parsed
   try {
-    const parsed = JSON.parse(data)
-    const delta = parsed.choices?.[0]?.delta || {}
-    const finish_reason = parsed.choices?.[0]?.finish_reason || undefined
-    const reasoning = delta.reasoning_content || delta.reasoning || ''
-    const content = delta.content || ''
-    const tool_calls = delta.tool_calls || undefined
-    return {
-      delta: content,
-      reasoning: reasoning || undefined,
-      tool_calls,
-      finish_reason,
-      usage: parsed.usage ? normalizeUsage(parsed.usage) : null,
-    }
+    parsed = JSON.parse(data)
   } catch {
     return {} // malformed SSE line — ignore
+  }
+  if (parsed && parsed.error) {
+    const errMsg = typeof parsed.error === 'string' ? parsed.error : (parsed.error.message || JSON.stringify(parsed.error))
+    const err = new Error(`Provider error: ${errMsg}`)
+    const rawCode = Number(parsed.error?.code)
+    err.status = Number.isInteger(rawCode) && rawCode >= 400 && rawCode < 600 ? rawCode : 500
+    if (parsed.error?.code != null) err.code = parsed.error.code
+    throw err
+  }
+  const delta = parsed.choices?.[0]?.delta || {}
+  const finish_reason = parsed.choices?.[0]?.finish_reason || undefined
+  const reasoning = delta.reasoning_content || delta.reasoning || ''
+  const content = delta.content || ''
+  const tool_calls = delta.tool_calls || undefined
+  return {
+    delta: content,
+    reasoning: reasoning || undefined,
+    tool_calls,
+    finish_reason,
+    usage: parsed.usage ? normalizeUsage(parsed.usage) : null,
   }
 }
 
@@ -477,12 +486,20 @@ async function _completeChatMessage({ provider, model, messages, signal, options
       let data = null
       try {
         data = JSON.parse(buffer.trim())
-      } catch {}
+      } catch (parseErr) {
+        if (isJsonDetected) {
+          const err = new Error(`Malformed JSON provider response: ${parseErr.message}`)
+          err.status = 502
+          throw err
+        }
+      }
       if (data) {
         if (data.error) {
           const errMsg = typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))
           const err = new Error(`Provider error: ${errMsg}`)
-          err.status = data.error?.code || 500
+          const rawCode = Number(data.error?.code)
+          err.status = Number.isInteger(rawCode) && rawCode >= 400 && rawCode < 600 ? rawCode : 500
+          if (data.error?.code != null) err.code = data.error.code
           throw err
         }
         const msg = data.choices?.[0]?.message || {}

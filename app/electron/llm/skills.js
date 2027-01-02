@@ -142,9 +142,27 @@ function scanSkills() {
   return _skills.size
 }
 
+function getInactiveSkillNames() {
+  try {
+    const dbi = require('../database')
+    if (typeof dbi.allRows === 'function') {
+      return new Set(
+        (dbi.allRows("SELECT name FROM skill_usage WHERE state IN ('stale', 'archived')") || []).map((r) => r.name)
+      )
+    }
+  } catch {}
+  return new Set()
+}
+
 function getSkills() { return Array.from(_skills.values()) }
-function getSkillBody(name) { return _skills.get(name)?.body || null }
-function getSkill(name) { return _skills.get(name) || null }
+function getSkillBody(name) {
+  if (getInactiveSkillNames().has(name)) return null
+  return _skills.get(name)?.body || null
+}
+function getSkill(name) {
+  if (getInactiveSkillNames().has(name)) return null
+  return _skills.get(name) || null
+}
 
 /**
  * Progressive skill discovery:
@@ -154,7 +172,8 @@ function getSkill(name) { return _skills.get(name) || null }
 function findSkills(query, limit = 5) {
   const q = String(query || '').trim().toLowerCase()
   if (!q) return []
-  const skills = getSkills()
+  const inactive = getInactiveSkillNames()
+  const skills = getSkills().filter((s) => !inactive.has(s.name))
   if (skills.length === 0) return []
 
   const tokens = q.split(/\s+/).filter(Boolean)
@@ -206,6 +225,7 @@ function findSkills(query, limit = 5) {
 // Add or replace a single skill in the in-memory index without a disk rescan.
 // Used by habitLearner.promoteToSkill to refresh the user-habits entry in O(1).
 function upsertSkill(name, skill) { _skills.set(name, skill) }
+function removeSkill(name) { _skills.delete(name) }
 
 // ─── Usage Tracking ─────────────────────────────────────────────────────────
 // Track when each skill is invoked so the UI can show usage counts and
@@ -258,15 +278,8 @@ const { formatSkillEntries, SKILL_PROMPT_CHAR_BUDGET } = require('./skillsEntrie
 function formatSkillsForPrompt() {
   let skills = getSkills()
   if (skills.length === 0) return ''
-  try {
-    const dbi = require('../database')
-    if (typeof dbi.allRows === 'function') {
-      const inactive = new Set(
-        (dbi.allRows("SELECT name FROM skill_usage WHERE state IN ('stale', 'archived')") || []).map((r) => r.name)
-      )
-      if (inactive.size > 0) skills = skills.filter((s) => !inactive.has(s.name))
-    }
-  } catch {}
+  const inactive = getInactiveSkillNames()
+  if (inactive.size > 0) skills = skills.filter((s) => !inactive.has(s.name))
   if (skills.length === 0) return ''
   return formatSkillEntries(skills, _usage, SKILL_PROMPT_CHAR_BUDGET, getHomeDir())
 }
@@ -476,7 +489,7 @@ async function importSkillFromUrl(source, opts = {}) {
 }
 
 module.exports = {
-  scanSkills, getSkills, getSkill, getSkillBody, findSkills, formatSkillsForPrompt, parseFrontmatter, upsertSkill,
+  scanSkills, getSkills, getSkill, getSkillBody, findSkills, formatSkillsForPrompt, parseFrontmatter, upsertSkill, removeSkill,
   scanCommands, getCommands, getCommand, rescan,
   recordSkillUse, getSkillUsage, resetSkillUsage, loadSkillUsage,
   resolveSkillSourceUrl, importSkillFromUrl, sanitizeImportedSkillName,

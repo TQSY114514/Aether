@@ -180,7 +180,7 @@ Sub-agents & Extended Tools: you may call multiple INDEPENDENT tools in one roun
  * @param {Function} [args.waitIfPaused] - Async function that suspends execution if the loop is paused.
  * @returns {Promise<Object>} The final LLM response message and metrics.
  */
-async function runToolLoop({ provider, model, messages, tools = true, signal, onToolCall, onPlanStep, onPlanSnapshot, onStatus, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent, onTurnComplete, options = {}, agentMode = 'act', workspaceRoot = null, requestPermission, checkSavedRule, maxIterations, onThinkingStart, onThinkingEnd, onThinkingDelta, onUsage, sessionId, messageId, onBudgetUpdate, onAudit, onVerification, db, autoCommit = false, getPendingInjections, clearPendingInjections, budget: externalBudget, waitIfPaused, onFileSummary, toolJournal = [], onJournalEntry, findingsLedger = null, subagentId = null, rootSessionId = null, parentSubagentId = null, teamId = null }) {
+async function runToolLoop({ provider, model, messages, tools = true, signal, onToolCall, onPlanStep, onPlanSnapshot, onStatus, onTodoUpdate, onAskUser, onStream, onStreamDelta, onSubagentEvent, onTurnComplete, options = {}, agentMode = 'act', workspaceRoot = null, requestPermission, checkSavedRule, maxIterations, onThinkingStart, onThinkingEnd, onThinkingDelta, onUsage, sessionId, messageId, taskId = null, onBudgetUpdate, onAudit, onVerification, db, autoCommit = false, getPendingInjections, clearPendingInjections, budget: externalBudget, waitIfPaused, onFileSummary, toolJournal = [], onJournalEntry, findingsLedger = null, subagentId = null, rootSessionId = null, parentSubagentId = null, teamId = null }) {
   let activeProvider = provider
   let activeModel = model
   const normalizedAgentMode = normalizeAgentMode(agentMode)
@@ -778,7 +778,7 @@ Reply in this format:
             _lastInboxSig = sig
             const badge = mailbox.formatEnvelopeBadge(unread)
             if (badge) {
-              convo.push({ role: 'system', content: badge })
+              convo.push({ role: 'user', content: badge })
               try { onStatus?.({ text: `Inbox: ${unread.length} unread message(s)`, kind: 'mailbox' }) } catch {}
             }
           } else if (unread.length === 0) {
@@ -1576,7 +1576,7 @@ Reply ONLY with JSON:
                 const takeoverOn = Boolean(isWriteToolCall && sessionId != null && db && typeof db.prepare === 'function' && require('../featureFlags').isEnabled(db, 'agent.manualTakeover'))
                 const takeoverTargets = []
                 let takeoverMod = null
-                const takeoverTaskId = String(messageId || turnId || '0')
+                const takeoverTaskId = (taskId != null && String(taskId) !== '') ? String(taskId) : String(messageId || turnId || '0')
                 if (takeoverOn) {
                   try {
                     takeoverMod = require('./taskTakeover')
@@ -2130,7 +2130,7 @@ Reply ONLY with JSON:
             _exitInboxReminded = true
             loopStateMachine.transition(LoopStates.PLANNING, { phase: 'inbox_reminder' })
             if (msg.content) convo.push({ role: 'assistant', content: msg.content })
-            convo.push({ role: 'system', content: mailbox.formatEnvelopeBadge(actionable, { isExitReminder: true }) })
+            convo.push({ role: 'user', content: mailbox.formatEnvelopeBadge(actionable, { isExitReminder: true }) })
             try { onStatus?.({ text: `Inbox reminder: ${actionable.length} unread message(s)`, kind: 'mailbox' }) } catch {}
             continue
           }

@@ -140,17 +140,65 @@ function registerSkillsHandlers(ipcMain, db) {
   })
   ipcMain.handle('skills:drafts:enable', (_e, { projectScope, skillName, userApproved } = {}) => {
     try {
-      return require('../llm/skillDraftLifecycle').enableDraft(db, { projectScope, skillName, userApproved: userApproved === true })
+      const lifecycle = require('../llm/skillDraftLifecycle')
+      const res = lifecycle.enableDraft(db, { projectScope, skillName, userApproved: userApproved === true })
+      if (res && res.ok) {
+        try {
+          const skillsMod = require('../llm/skills')
+          const injected = lifecycle.getInjectableSkills(db, res.projectScope).find((r) => r.skill_name === res.skillName)
+          if (injected && injected.body) {
+            const safeName = String(res.skillName).replace(/[^a-zA-Z0-9._-]/g, '_')
+            const liveDir = res.projectScope && fs.existsSync(res.projectScope)
+              ? path.join(res.projectScope, '.aetherai', 'skills', safeName)
+              : null
+            let fp = liveDir ? path.join(liveDir, 'SKILL.md') : ''
+            if (liveDir) {
+              fs.mkdirSync(liveDir, { recursive: true })
+              fs.writeFileSync(fp, injected.body, 'utf8')
+            }
+            const parsed = skillsMod.parseFrontmatter ? skillsMod.parseFrontmatter(injected.body) : null
+            skillsMod.upsertSkill(res.skillName, {
+              name: res.skillName,
+              description: parsed?.meta?.description || `Project skill: ${res.skillName}`,
+              filePath: fp,
+              baseDir: liveDir || '',
+              body: injected.body,
+            })
+          }
+        } catch {}
+      }
+      return res
     } catch (e) { return { ok: false, error: e?.message || String(e) } }
   })
   ipcMain.handle('skills:drafts:disable', (_e, { projectScope, skillName } = {}) => {
     try {
-      return require('../llm/skillDraftLifecycle').disableDraft(db, { projectScope, skillName })
+      const res = require('../llm/skillDraftLifecycle').disableDraft(db, { projectScope, skillName })
+      if (res && res.ok) {
+        try {
+          const skillsMod = require('../llm/skills')
+          if (typeof skillsMod.removeSkill === 'function') skillsMod.removeSkill(res.skillName)
+          const safeName = String(res.skillName).replace(/[^a-zA-Z0-9._-]/g, '_')
+          const fp = res.projectScope ? path.join(res.projectScope, '.aetherai', 'skills', safeName, 'SKILL.md') : null
+          if (fp && fs.existsSync(fp)) fs.rmSync(fp, { force: true })
+        } catch {}
+      }
+      return res
     } catch (e) { return { ok: false, error: e?.message || String(e) } }
   })
   ipcMain.handle('skills:drafts:rollback', (_e, { projectScope, skillName } = {}) => {
     try {
-      return require('../llm/skillDraftLifecycle').rollbackDraft(db, { projectScope, skillName })
+      const res = require('../llm/skillDraftLifecycle').rollbackDraft(db, { projectScope, skillName })
+      if (res && res.ok) {
+        try {
+          // rollbackDraft creates a new 'draft' version, so deactivate any live copy until re-enabled.
+          const skillsMod = require('../llm/skills')
+          if (typeof skillsMod.removeSkill === 'function') skillsMod.removeSkill(res.skillName)
+          const safeName = String(res.skillName).replace(/[^a-zA-Z0-9._-]/g, '_')
+          const fp = res.projectScope ? path.join(res.projectScope, '.aetherai', 'skills', safeName, 'SKILL.md') : null
+          if (fp && fs.existsSync(fp)) fs.rmSync(fp, { force: true })
+        } catch {}
+      }
+      return res
     } catch (e) { return { ok: false, error: e?.message || String(e) } }
   })
 

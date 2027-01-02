@@ -1260,8 +1260,6 @@ ipcMain.handle('chat:complete', handleChatComplete)
           } catch {}
         }
         log.info('DB write', msgId, 'len=', fullContent.length, 'tokens=', tokens)
-        providerHealth.recordResult(p.id, true)
-        providerHealth.recordError(p.id, null)
         wc?.send('chat:stream-chunk', { messageId: msgId, delta: '', done: true, sessionId })
 
         // 实时用量回传（桌面版打磨 #1）: tokens + 成本, 供 UI 显示本轮开销。
@@ -1281,9 +1279,6 @@ ipcMain.handle('chat:complete', handleChatComplete)
         try { directThinkingBatcher?.flush(); directStreamBatcher?.flush() } catch {}
         idle.cleanup()
         abortControllers.delete(msgId)
-        providerHealth.recordResult(p.id, false)
-        if (err.status === 429) providerHealth.setCooldown(p.id)
-        providerHealth.recordError(p.id, err.message)
         if (hasThinking && !thinkingEnded) {
           thinkingEnded = true
           const durationMs = thinkingStartedAt ? Date.now() - thinkingStartedAt : 0

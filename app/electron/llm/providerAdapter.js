@@ -134,21 +134,26 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
   const db = options.db
   let iterator
   const startedAt = Date.now()
+  let hasYielded = false
   try {
     const iter = await run(p, m)
     // Support both async generator and normal generator
     iterator = iter[Symbol.asyncIterator] ? iter[Symbol.asyncIterator]() : iter[Symbol.iterator]()
     const first = await iterator.next()
-    if (!first.done) yield first.value
+    if (!first.done) {
+      hasYielded = true
+      yield first.value
+    }
     while (true) {
       const step = await iterator.next()
       if (step.done) break
+      hasYielded = true
       yield step.value
     }
     recordHealthOk(p, startedAt)
   } catch (err) {
     recordHealthErr(p, err)
-    if (db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
+    if (!hasYielded && db && featureFlags.isEnabled(db, 'llm.autoFallback')) {
       const status = err.status || err.statusCode
       if (status === 429 || status >= 500) {
         const alternates = getAlternateProviders(db, m.model_name).filter(alt => !triedProviders.has(alt.id))
@@ -169,14 +174,6 @@ async function* wrapStreamFallback(run, p, m, messages, signal, options, triedPr
       }
     }
     throw err
-  }
-  
-  if (iterator) {
-    while (true) {
-      const next = await iterator.next()
-      if (next.done) break
-      yield next.value
-    }
   }
 }
 
