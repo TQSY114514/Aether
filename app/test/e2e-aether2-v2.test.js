@@ -1043,7 +1043,7 @@ describe('Tier 2: Boundary & Corner Cases (R1–R6)', () => {
 
     it('T2-R3-04: off reasoning level explicitly disables thinking across all providers', () => {
       expect(reasoning.buildReasoningParams('o1', 'medium', false)).toEqual({})
-      expect(reasoning.buildReasoningParams('claude-3-5-sonnet', 'medium', false)).toEqual({})
+      expect(reasoning.buildReasoningParams('claude-3-5-sonnet', 'medium', false)).toEqual({ thinking: { type: 'disabled' } })
       expect(reasoning.buildReasoningParams('gemini-2.5-pro', 'medium', false)).toEqual({ thinking_config: { thinking_budget: 0 } })
       expect(reasoning.buildReasoningParams('deepseek-r1', 'medium', false)).toEqual({ thinking: { type: 'disabled' } })
       expect(reasoning.buildReasoningParams('qwq-32b', 'medium', false)).toEqual({ enable_thinking: false })

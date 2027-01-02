@@ -226,6 +226,69 @@ class FindingsLedger {
   }
 }
 
+/**
+ * Verify that an exact `quote` excerpt actually appears inside the cited file
+ * (and optional line window) on disk inside `workspaceRoot`. Deterministic,
+ * zero-LLM check inspired by DSH dsh-a-hallucination (`answer_verify`).
+ *
+ * @param {{ cite?: string, quote?: string, claim?: string }} entry
+ * @param {string} workspaceRoot
+ * @returns {{ ok: boolean, normalizedCite?: string, claim?: string, reason?: string }}
+ */
+function verifyClaimQuote(entry = {}, workspaceRoot) {
+  const citeCheck = verifyCitation(entry.cite, workspaceRoot)
+  if (!citeCheck.ok) {
+    return { ok: false, claim: entry.claim, reason: citeCheck.reason }
+  }
+  const quote = String(entry.quote || '').trim()
+  if (!quote) {
+    return { ok: false, claim: entry.claim, normalizedCite: citeCheck.normalizedCite, reason: 'quote excerpt is required' }
+  }
+  const parsed = parseCitation(citeCheck.normalizedCite)
+  const realRoot = _realpathSync(path.resolve(workspaceRoot))
+  const realTarget = _realpathSync(path.resolve(realRoot, parsed.filePath))
+  const stat = fs.statSync(realTarget)
+  if (stat.size > MAX_VERIFY_BYTES) {
+    return { ok: false, claim: entry.claim, normalizedCite: citeCheck.normalizedCite, reason: `file exceeds ${MAX_VERIFY_BYTES} bytes` }
+  }
+  const content = fs.readFileSync(realTarget, 'utf8')
+  const lines = content.split(/\r?\n/)
+  const slice = parsed.startLine !== null
+    ? lines.slice(parsed.startLine - 1, parsed.endLine).join('\n')
+    : content
+  const normSlice = slice.replace(/\s+/g, ' ')
+  const normQuote = quote.replace(/\s+/g, ' ')
+  if (!normSlice.includes(normQuote)) {
+    return {
+      ok: false,
+      claim: entry.claim,
+      normalizedCite: citeCheck.normalizedCite,
+      reason: `quoted excerpt not found in ${citeCheck.normalizedCite}`,
+    }
+  }
+  return { ok: true, claim: entry.claim, normalizedCite: citeCheck.normalizedCite }
+}
+
+/**
+ * Batch-verify a list of `{ claim, cite, quote }` assertions before answering.
+ * Returns `{ ok, total, passed, failed, verdict, results }`.
+ */
+function verifyAnswerClaims(claims = [], workspaceRoot) {
+  const list = Array.isArray(claims) ? claims : []
+  const results = list.map((c) => verifyClaimQuote(c, workspaceRoot))
+  const passed = results.filter((r) => r.ok).length
+  const failed = results.length - passed
+  const verdict = results.length === 0 ? 'abstain' : (failed === 0 ? 'pass' : 'fail')
+  return {
+    ok: failed === 0 && results.length > 0,
+    total: results.length,
+    passed,
+    failed,
+    verdict,
+    results,
+  }
+}
+
 module.exports = {
   FindingsLedger,
   MAX_FINDINGS,
@@ -233,4 +296,6 @@ module.exports = {
   MAX_CLAIM_CHARS,
   parseCitation,
   verifyCitation,
+  verifyClaimQuote,
+  verifyAnswerClaims,
 }

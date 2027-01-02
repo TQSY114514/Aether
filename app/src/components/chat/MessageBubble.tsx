@@ -278,7 +278,7 @@ function MessageBubble({ message, searchHighlight, active }: { message: Message;
   const renderedContent = useMemo(() => renderContent(userDisplayText), [renderContent, userDisplayText, hlVersion])
 
   return (
-    <div id={`msg-${message.id}`} className={`w-full flex flex-col message-enter group py-3 ${active ? 'msg-anchor-flash' : ''}`}>
+    <div id={`msg-${message.id}`} className={`w-full flex flex-col group py-3 ${active ? 'msg-anchor-flash' : ''}`}>
       {isUser ? (
         <div className="flex flex-col items-end w-full">
           <div

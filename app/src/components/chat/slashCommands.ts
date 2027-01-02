@@ -43,7 +43,11 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
     argOptions: ['plan', 'act', 'yolo'],
     requiresArg: true,
     action: (arg) => {
-      if (!arg) return
+      const store = useStore.getState()
+      if (!arg || !arg.trim()) {
+        store.triggerToast('/mode [plan|act|yolo]', 'info')
+        return
+      }
       const validModes: AgentMode[] = ['plan', 'act', 'explore', 'workspace', 'auto_review', 'unrestricted', 'ask', 'auto', 'yolo', 'off', 'auto_confirm', 'custom']
       const lower = arg.toLowerCase().trim() as AgentMode
       if (validModes.includes(lower)) {
@@ -54,8 +58,10 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
             : lower === 'off'
               ? 'off'
               : 'act'
-        useStore.getState().setAgentMode(canonical)
-        useStore.getState().triggerToast(t('cmd.set_mode') + ' ' + canonical, 'success')
+        store.setAgentMode(canonical)
+        store.triggerToast(t('cmd.set_mode') + ' ' + canonical, 'success')
+      } else {
+        store.triggerToast(`Unknown mode "${arg.trim()}" (plan | act | yolo)`, 'warning')
       }
     },
   },
@@ -68,9 +74,12 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
     argOptions: ['minimal', 'low', 'medium', 'high', 'max', 'off'],
     requiresArg: true,
     action: (arg) => {
-      if (!arg) return
-      const lower = arg.toLowerCase().trim()
       const store = useStore.getState()
+      if (!arg || !arg.trim()) {
+        store.triggerToast('/effort [minimal|low|medium|high|max|off]', 'info')
+        return
+      }
+      const lower = arg.toLowerCase().trim()
       if (lower === 'off') {
         store.setThinkingEnabled(false)
         store.triggerToast(t('effort.off'), 'info')
@@ -78,6 +87,8 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         store.setThinkingEnabled(true)
         store.setEffortLevel(lower as EffortLevel)
         store.triggerToast(t('cmd.set_effort') + ' ' + lower, 'success')
+      } else {
+        store.triggerToast(`Unknown effort "${arg.trim()}" (minimal | low | medium | high | max | off)`, 'warning')
       }
     },
   },
@@ -89,16 +100,25 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
     paramHint: '[name]',
     requiresArg: true,
     action: (arg) => {
-      if (!arg) return
       const store = useStore.getState()
+      if (!arg || !arg.trim()) {
+        store.triggerToast('/model <name>', 'info')
+        return
+      }
       const sid = store.currentSessionId
+      if (!sid) {
+        store.triggerToast(t('chat.error.no_session', '请先新建或选择一个会话'), 'warning')
+        return
+      }
       const lowerArg = arg.toLowerCase().trim()
       const match = store.allModels.find(
         (m) => m.model_name.toLowerCase().includes(lowerArg) || m.display_name?.toLowerCase().includes(lowerArg)
       )
-      if (match && sid) {
+      if (match) {
         store.saveSessionConfig(sid, { providerId: match.provider_id, modelId: match.id })
         store.triggerToast(match.display_name || match.model_name, 'success')
+      } else {
+        store.triggerToast(`No matching model for "${arg.trim()}"`, 'warning')
       }
     },
   },
@@ -465,36 +485,28 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
     name: t('slash.checkpoints', '历史快照'),
     description: t('slash.checkpoints_desc', '打开历史回滚快照与检查点抽屉'),
     category: 'session',
-    action: () => {
-      useStore.getState().setCheckpointsOpen(true)
-    },
+    action: () => useStore.getState().setCheckpointsOpen(true),
   },
   {
     id: 'history',
     name: t('slash.checkpoints', '历史快照'),
     description: t('slash.checkpoints_desc', '打开历史回滚快照与检查点抽屉'),
     category: 'session',
-    action: () => {
-      useStore.getState().setCheckpointsOpen(true)
-    },
+    action: () => useStore.getState().setCheckpointsOpen(true),
   },
   {
     id: 'btw',
     name: t('slash.btw', '旁支提问'),
     description: t('slash.btw_desc', '打开只读旁支提问抽屉，不污染会话主历史'),
     category: 'session',
-    action: () => {
-      useStore.getState().toggleBtw()
-    },
+    action: () => useStore.getState().toggleBtw(),
   },
   {
     id: 'regenerate',
     name: t('slash.regenerate', '重新生成'),
     description: t('slash.regenerate_desc', '撤销最后一条回复并重新生成'),
     category: 'session',
-    action: () => {
-      useStore.getState().regenerate()
-    },
+    action: () => { useStore.getState().regenerate() },
   },
   {
     id: 'export',
@@ -542,34 +554,20 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
     description: t('slash.help_desc', '列出所有支持的斜杠命令与快捷键说明'),
     category: 'session',
     action: () => {
+      const sections: Array<[SlashCommand['category'], string]> = [
+        ['agent', '#### 智能体与控制 (Agent & Control)'],
+        ['dev', '#### 开发与验证 (Dev & Verification)'],
+        ['session', '#### 会话与工作流 (Session & Workflow)'],
+      ]
       const msg = [
         '### Aether 快捷指令指南',
-        '',
-        '#### 智能体与控制 (Agent & Control)',
-        '- `/mode [plan|act]` — 切换 Agent 运行模式（Plan 只读规划 / Act 自动行动）',
-        '- `/effort [minimal|low|medium|high|max|off]` — 调整模型思考深度预算',
-        '- `/model [name]` — 快速切换模型',
-        '- `/cd [path]` — 快速切换当前会话工作目录 (cwd)',
-        '- `/poor` — 开关穷鬼省流模式',
-        '',
-        '#### 开发与验证 (Dev & Verification)',
-        '- `/doctor` — 运行系统运行环境与工具链全面自检',
-        '- `/review [focus]` — 在右侧工作区面板打开 Git Diff 代码审查',
-        '- `/test [args]` — 执行项目测试套件',
-        '- `/lint [args]` — 执行代码规范与类型检查',
-        '- `/commit [msg]` — 智能语义化 Git Commit',
-        '- `/undo` — 撤销上一步操作并恢复检查点',
-        '',
-        '#### 会话与工作流 (Session & Workflow)',
-        '- `/compact` — 智能压缩上下文历史以节省 Token',
-        '- `/clear` — 清空当前会话历史',
-        '- `/fork` — 分叉当前会话到新分支',
-        '- `/export` — 导出当前会话为 Markdown 文档',
-        '- `/role <role> <task>` — 直接调度指定角色子代理，进度内联展示于对话流',
-        '- `/checkpoints` — 打开时间旅行历史快照抽屉',
-        '- `/history` — 打开时间旅行历史快照抽屉',
-        '- `/btw` — 打开只读旁支提问抽屉 (Alt+B)',
-        '- `/help` — 查看本帮助',
+        ...sections.flatMap(([cat, heading]) => [
+          '',
+          heading,
+          ...DEFAULT_COMMANDS
+            .filter((c) => c.category === cat)
+            .map((c) => `- \`/${c.id}${c.paramHint ? ` ${c.paramHint}` : ''}\` — ${c.description}`),
+        ]),
       ].join('\n')
 
       const sid = useStore.getState().currentSessionId
@@ -582,6 +580,8 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
         }).then(() => {
           useStore.getState().loadMessages(sid)
         })
+      } else {
+        showToast(t('chat.error.no_session', '请先新建或选择一个会话'), { type: 'info' })
       }
     },
   },
@@ -608,10 +608,12 @@ export const DEFAULT_COMMANDS: SlashCommand[] = [
 
 /**
  * Intercept and execute typed slash commands from composer input.
+ * Also supports custom/recipe prompt commands when `commands` is supplied.
  */
 export async function executeTypedSlashCommand(
   rawInput: string,
-  setInput: (v: string) => void
+  setInput: (v: string) => void,
+  commands: SlashCommand[] = DEFAULT_COMMANDS
 ): Promise<boolean> {
   const trimmed = rawInput.trim()
   if (!trimmed.startsWith('/')) return false
@@ -620,10 +622,20 @@ export async function executeTypedSlashCommand(
   const cmdId = parts[0].slice(1).toLowerCase()
   const arg = parts.slice(1).join(' ').trim()
 
-  const cmd = DEFAULT_COMMANDS.find((c) => c.id.toLowerCase() === cmdId)
-  if (cmd && cmd.action) {
+  const pool = commands.length > 0 ? commands : DEFAULT_COMMANDS
+  const cmd = pool.find((c) => c.id.toLowerCase() === cmdId)
+    || DEFAULT_COMMANDS.find((c) => c.id.toLowerCase() === cmdId)
+  if (!cmd) return false
+
+  if (cmd.action) {
     setInput('')
     await cmd.action(arg)
+    return true
+  }
+
+  if (cmd.prompt) {
+    const expanded = arg ? `${cmd.prompt}\n\n${arg}` : cmd.prompt
+    setInput(expanded)
     return true
   }
 

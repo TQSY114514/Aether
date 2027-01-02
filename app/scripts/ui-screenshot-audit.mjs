@@ -464,10 +464,11 @@ async function captureScenario(cdp, url, scenario) {
     await cdp.send('Page.navigate', { url }, sessionId)
     await new Promise((r) => setTimeout(r, 1800))
 
-    // Enforce target theme attribute and let styles settle
+    // Enforce target theme / direction attributes and let styles settle
     await cdp.send('Runtime.evaluate', {
       expression: `(() => {
         document.documentElement.setAttribute('data-theme', ${JSON.stringify(scenario.theme)});
+        document.documentElement.setAttribute('dir', ${JSON.stringify(scenario.dir || 'ltr')});
         return document.documentElement.getAttribute('data-theme');
       })()`,
     }, sessionId)
@@ -483,6 +484,18 @@ async function captureScenario(cdp, url, scenario) {
         })()`,
       }, sessionId)
       await new Promise((r) => setTimeout(r, 500))
+    }
+
+    if (scenario.clickButtonText) {
+      await cdp.send('Runtime.evaluate', {
+        expression: `(() => {
+          const btns = Array.from(document.querySelectorAll('button'));
+          const target = btns.find(el => (el.textContent || '').trim().includes(${JSON.stringify(scenario.clickButtonText)}));
+          target?.click();
+          return Boolean(target);
+        })()`,
+      }, sessionId)
+      await new Promise((r) => setTimeout(r, 700))
     }
 
     const probeRes = await cdp.send('Runtime.evaluate', {
@@ -583,6 +596,9 @@ async function main() {
       { file: '03-drafting-postdigital-1440x900.png', theme: 'postdigital', width: 1440, height: 900 },
       { file: '04-atelier-narrow-1024x720.png', theme: 'light', width: 1024, height: 720 },
       { file: '05-overview-open-1440x900.png', theme: 'light', width: 1440, height: 900, clickTab: 'Overview' },
+      { file: '06-settings-1440x900.png', theme: 'light', width: 1440, height: 900, clickButtonText: '设置' },
+      { file: '07-arena-1440x900.png', theme: 'light', width: 1440, height: 900, clickButtonText: '竞技场' },
+      { file: '08-rtl-1440x900.png', theme: 'light', width: 1440, height: 900, dir: 'rtl' },
     ]
 
     const results = []

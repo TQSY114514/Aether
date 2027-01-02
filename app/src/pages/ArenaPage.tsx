@@ -37,9 +37,10 @@ interface ModelScoreItem {
 interface BenchmarkTemplate {
   id: string
   name: string
-  category: string
-  prompt: string
+  category?: string
+  prompt?: string
   description?: string
+  tasks?: Array<string | { prompt?: string; verifyCommand?: string }>
 }
 
 export default function ArenaPage() {
@@ -154,6 +155,7 @@ export default function ArenaPage() {
       if (activeRunIdRef.current !== runId) return
       setResults(normalizeArenaCompareResponse(arenaRes, modelAId, modelBId, startA, startB))
     } catch (err: any) {
+      if (activeRunIdRef.current !== runId) return
       const msg = err?.message || 'Unknown error'
       setResults({
         a: { content: `[Error: ${msg}]`, error: msg, latency_ms: Date.now() - startA, done: true },
@@ -163,14 +165,17 @@ export default function ArenaPage() {
     } finally {
       unsubModelDone?.()
       if (unsubModelDoneRef.current === unsubModelDone) unsubModelDoneRef.current = null
-      if (activeRunIdRef.current === runId) activeRunIdRef.current = null
-      setRunning(false)
+      if (activeRunIdRef.current === runId) {
+        activeRunIdRef.current = null
+        setRunning(false)
+      }
     }
   }, [prompt, modelAId, modelBId, running])
 
   const handleVote = useCallback(
     async (verdict: 'a' | 'b' | 'tie' | 'bad') => {
       if (!modelA || !modelB || votedWinner) return
+      if (results?.a?.error && results?.b?.error) return
       setVotedWinner(verdict)
       try {
         let winnerModelId: number | null = null
@@ -189,35 +194,35 @@ export default function ArenaPage() {
           loserModelNames = modelA.id !== modelB.id ? [modelA.model_name] : []
         }
         await window.electronAPI.arena.vote({
-          prompt: prompt.trim() || 'Arena Battle',
+          prompt: (prompt || '').trim() || 'Arena Battle',
           winnerModelId,
           winnerModelName,
           loserModelIds,
           loserModelNames,
         })
         loadScores()
-        useStore.getState().triggerToast(
-          verdict === 'a' || verdict === 'b' ? t('arena.vote_success') : t('arena.vote_recorded'),
-          'success'
-        )
+        const eloChanged = (verdict === 'a' || verdict === 'b') && loserModelIds.length > 0
+        useStore.getState().triggerToast(eloChanged ? t('arena.vote_success') : t('arena.vote_recorded'), 'success')
       } catch (err: any) {
         setVotedWinner(null)
         useStore.getState().triggerToast(t('arena.vote_failed', err.message), 'warning')
       }
     },
-    [modelA, modelB, votedWinner, loadScores, prompt]
+    [modelA, modelB, votedWinner, loadScores, prompt, results]
   )
 
   const handleReplayTemplate = (tpl: BenchmarkTemplate) => {
-    setPrompt(tpl.prompt)
+    const firstTask = Array.isArray(tpl.tasks) && tpl.tasks.length > 0 ? tpl.tasks[0] : ''
+    const nextPrompt = tpl.prompt || (typeof firstTask === 'string' ? firstTask : firstTask?.prompt) || tpl.description || ''
+    setPrompt(nextPrompt)
     setActiveTab('compare')
     useStore.getState().triggerToast(t('arena.template_loaded', tpl.name), 'info')
   }
 
   const handleCopySlot = (slot: 'a' | 'b', text: string) => {
-    navigator.clipboard.writeText(text)
+    navigator.clipboard?.writeText(text).catch(() => {})
     setCopiedSlot(slot)
-    setTimeout(() => setCopiedSlot(null), 2000)
+    setTimeout(() => setCopiedSlot((cur) => (cur === slot ? null : cur)), 2000)
   }
 
   // Sorted leaderboard
@@ -364,20 +369,22 @@ export default function ArenaPage() {
             style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
           >
             <textarea
+              aria-label={t('arena.prompt_placeholder')}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
+              onKeyDown={(e) => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !running && (prompt || '').trim() && modelAId && modelBId) { e.preventDefault(); void handleRunCompare() } }}
               placeholder={t('arena.prompt_placeholder')}
               rows={3}
-              className="w-full text-xs leading-relaxed bg-transparent outline-none resize-y placeholder:text-[var(--text-muted)]"
+              className="w-full text-xs leading-relaxed bg-transparent rounded outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] resize-y placeholder:text-[var(--text-muted)]"
               style={{ color: 'var(--text-primary)' }}
             />
             <div className="flex items-center justify-between pt-1 border-t border-[var(--border)]">
               <span className="text-[10px] font-mono tabular-nums text-[var(--text-muted)]">
-                {t('arena.prompt_meta', prompt.length)}
+                {(prompt || '').length} · Ctrl+Enter
               </span>
               <button
                 onClick={running ? handleStopCompare : handleRunCompare}
-                disabled={!running && (!prompt.trim() || !modelAId || !modelBId)}
+                disabled={!running && (!(prompt || '').trim() || !modelAId || !modelBId)}
                 className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-md text-xs font-medium bg-[var(--text-primary)] text-[var(--bg-primary)] hover:opacity-90 active:opacity-80 focus-visible:outline-2 focus-visible:outline-[var(--accent)] transition-opacity disabled:opacity-30 cursor-pointer"
               >
                 {running ? <Square size={12} className="fill-current" /> : <Play size={12} className="fill-current" />}
@@ -562,7 +569,10 @@ export default function ArenaPage() {
                         #{idx + 1}
                       </td>
                       <td className="py-2.5 px-4 font-medium text-[var(--text-primary)]">
-                        {item.model_name}
+                        <span>{item.model_name}</span>
+                        {(item as { intent?: string }).intent ? (
+                          <span className="ml-2 text-[10px] font-mono px-1.5 py-0.5 rounded border border-[var(--border)] text-[var(--text-muted)]">{(item as { intent?: string }).intent}</span>
+                        ) : null}
                       </td>
                       <td className="py-2.5 px-4 font-mono tabular-nums font-semibold text-[var(--accent)]">
                         {Math.round(item.score)}

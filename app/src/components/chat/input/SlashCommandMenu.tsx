@@ -9,6 +9,7 @@ export interface SlashCommandMenuProps {
   selectedIndex: number
   onSelectIndex: (index: number) => void
   onSelectCommand: (cmd: SlashCommand) => void
+  isFiltered?: boolean
   argCandidates?: SlashArgCandidate[]
   selectedArgIndex?: number
   onSelectArgIndex?: (index: number) => void
@@ -26,6 +27,7 @@ export default function SlashCommandMenu({
   selectedIndex,
   onSelectIndex,
   onSelectCommand,
+  isFiltered = false,
   argCandidates = [],
   selectedArgIndex = 0,
   onSelectArgIndex,
@@ -72,6 +74,7 @@ export default function SlashCommandMenu({
                   'flex items-center justify-between gap-2 px-3 py-1.5 rounded-md cursor-pointer transition-colors motion-reduce:transition-none',
                   active ? 'bg-[var(--bg-secondary)]' : 'hover:bg-[var(--bg-secondary)]/50'
                 )}
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => onSelectArgIndex?.(idx)}
                 onClick={() => onSelectArg?.(cand)}
               >
@@ -89,7 +92,7 @@ export default function SlashCommandMenu({
         <div className="p-1 space-y-0.5">
         {commands.map((cmd, idx) => {
           const active = idx === selectedIndex
-          const showCatHeader = cmd.category && cmd.category !== lastCategory
+          const showCatHeader = !isFiltered && Boolean(cmd.category && cmd.category !== lastCategory)
           if (cmd.category) {
             lastCategory = cmd.category
           }
@@ -97,7 +100,13 @@ export default function SlashCommandMenu({
           return (
             <div key={cmd.id}>
               {showCatHeader && (
-                <div className="px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-[var(--text-muted)] opacity-75 border-t first:border-t-0 mt-1 first:mt-0" style={{ borderColor: 'var(--border)' }}>
+                <div
+                  className={cn(
+                    'px-2 py-1 text-[9px] font-semibold uppercase tracking-wider text-[var(--text-muted)] opacity-75',
+                    idx > 0 && 'border-t mt-1'
+                  )}
+                  style={idx > 0 ? { borderColor: 'var(--border)' } : undefined}
+                >
                   {CATEGORY_NAMES[cmd.category]?.() || cmd.category}
                 </div>
               )}
@@ -105,9 +114,10 @@ export default function SlashCommandMenu({
                 role="option"
                 aria-selected={active}
                 className={cn(
-                  'flex flex-col gap-1 px-3 py-2 rounded-md cursor-pointer transition-colors',
+                  'flex flex-col gap-1 px-3 py-2 rounded-md cursor-pointer transition-colors motion-reduce:transition-none',
                   active ? 'bg-[var(--bg-secondary)]' : 'hover:bg-[var(--bg-secondary)]/50'
                 )}
+                onMouseDown={(e) => e.preventDefault()}
                 onMouseEnter={() => onSelectIndex(idx)}
                 onClick={() => onSelectCommand(cmd)}
               >

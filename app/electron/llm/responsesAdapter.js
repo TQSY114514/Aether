@@ -20,6 +20,7 @@
 const { baseUrl, normalizeUsage } = require('../utils/llmShared')
 const { retryPromise, retryStream } = require('../utils/retry')
 const _credentialPool = require('./credentialPool')
+const { fetchWithRefusedParamsFallback } = require('./refusedParams')
 
 function pickKey(provider) {
   if (provider.id != null) {
@@ -33,9 +34,40 @@ function headers(provider) {
   return { 'Content-Type': 'application/json', Authorization: `Bearer ${pickKey(provider)}` }
 }
 
+function mapToolsToResponses(tools) {
+  if (!Array.isArray(tools) || !tools.length) return undefined
+  return tools.map((t) => {
+    if (t && t.type === 'function' && t.function && typeof t.function === 'object') {
+      const fn = t.function
+      return {
+        type: 'function',
+        name: fn.name,
+        ...(fn.description != null ? { description: fn.description } : {}),
+        ...(fn.parameters != null ? { parameters: fn.parameters } : {}),
+        strict: typeof fn.strict === 'boolean' ? fn.strict : false,
+      }
+    }
+    return t
+  })
+}
+
+function normalizeResponsesReasoning(opts) {
+  if (!opts || typeof opts !== 'object') return opts
+  const out = { ...opts }
+  if (out.reasoning_effort != null) {
+    if (!out.reasoning || typeof out.reasoning !== 'object') {
+      out.reasoning = { effort: out.reasoning_effort }
+    } else if (out.reasoning.effort == null) {
+      out.reasoning = { ...out.reasoning, effort: out.reasoning_effort }
+    }
+    delete out.reasoning_effort
+  }
+  return out
+}
+
 // Convert Aether's OpenAI-style message array into Responses API `input` items.
 //   - system / user / assistant (no tool_calls): { role, content }
-//   - assistant with tool_calls: { role, content, output: [function_call, ...] }
+//   - assistant with tool_calls: optional message item + top-level function_call items
 //   - tool-role results: { type: 'function_call_output', call_id, output }
 function toResponsesInput(messages) {
   const input = []
@@ -48,15 +80,18 @@ function toResponsesInput(messages) {
       })
       continue
     }
-    const item = { role: m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system' : 'user'), content: m.content }
-    if (m.role === 'assistant' && m.tool_calls && m.tool_calls.length) {
-      item.output = m.tool_calls.map(tc => {
+    const role = m.role === 'assistant' ? 'assistant' : (m.role === 'system' ? 'system' : 'user')
+    const hasToolCalls = m.role === 'assistant' && Array.isArray(m.tool_calls) && m.tool_calls.length > 0
+    if (!hasToolCalls || (m.content != null && String(m.content).length > 0)) {
+      input.push({ role, content: m.content ?? '' })
+    }
+    if (hasToolCalls) {
+      for (const tc of m.tool_calls) {
         const fn = tc.function || {}
         const args = typeof fn.arguments === 'string' ? fn.arguments : JSON.stringify(fn.arguments || {})
-        return { type: 'function_call', call_id: tc.id, name: fn.name, arguments: args }
-      })
+        input.push({ type: 'function_call', call_id: tc.id, name: fn.name, arguments: args })
+      }
     }
-    input.push(item)
   }
   return input
 }
@@ -100,7 +135,7 @@ function extractToolCalls(output) {
       if (item.type === 'function_call') {
         let args = item.arguments
         if (typeof args !== 'string') { try { args = JSON.stringify(args || {}) } catch { args = '{}' } }
-        calls.push({ id: item.call_id, type: 'function', function: { name: item.name, arguments: args } })
+        calls.push({ id: item.call_id || item.id, type: 'function', function: { name: item.name, arguments: args } })
       } else if (Array.isArray(item.output)) collect(item.output)
     }
   }
@@ -109,10 +144,11 @@ function extractToolCalls(output) {
 }
 
 // Responses SSE: each `data:` line is a JSON object with a `type` field
-// (e.g. response.output_text.delta, response.completed). No `event:` prefix.
+// (e.g. response.output_text.delta, response.completed). Space after `:` is optional per SSE spec.
 function parseSSEEvent(line) {
-  if (!line.startsWith('data: ')) return null
-  const data = line.slice(6).trim()
+  const trimmedLine = String(line || '').replace(/\r$/, '')
+  if (!trimmedLine.startsWith('data:')) return null
+  const data = trimmedLine.slice(5).trim()
   if (!data || data === '[DONE]') return null
   try {
     const parsed = JSON.parse(data)
@@ -137,9 +173,11 @@ function stripInternalOptions(options = {}) {
     onPlanSnapshot: _opsn, onStatus: _os, onTodoUpdate: _otu, onAskUser: _oau,
     onStream: _ostr, onSubagentEvent: _ose, onThinkingStart: _ots, onThinkingEnd: _ote,
     onUsage: _ou, onBudgetUpdate: _obu, onAudit: _oa, onVerification: _ov,
+    stream: _s,
     ...bodyOpts
   } = options || {}
-  return bodyOpts
+  if (bodyOpts.tools) bodyOpts.tools = mapToolsToResponses(bodyOpts.tools)
+  return normalizeResponsesReasoning(bodyOpts)
 }
 
 function streamChat({ provider, model, messages, signal, options = {} }) {
@@ -150,13 +188,14 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
     const idle = createIdleTimeout(signal, { idleMs: options?.idleTimeoutMs, maxMs: options?.maxTimeoutMs })
     let reader = null
     let streamDone = false
+    const fnCallMap = new Map()
     try {
-      const res = await fetch(`${baseUrl(provider)}/responses`, {
-        method: 'POST',
-        headers: headers(provider),
-        body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: true, ...bodyOpts }),
-        signal: idle.signal,
-      })
+      const reqBody = { model: model.model_name, input: toResponsesInput(messages), stream: true, ...bodyOpts }
+      const { res } = await fetchWithRefusedParamsFallback(
+        `${baseUrl(provider)}/responses`,
+        { method: 'POST', headers: headers(provider), signal: idle.signal },
+        reqBody
+      )
       try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
       if (!res.ok) {
         const errBody = await res.text().catch(() => '')
@@ -169,6 +208,59 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
       }
       idle.touch()
 
+      const handleLine = (line) => {
+        const evt = parseSSEEvent(line)
+        if (!evt) return { text: null }
+        if (evt.type === 'response.output_text.delta' && evt.delta != null) {
+          return { text: evt.delta }
+        }
+        if (evt.type === 'response.output_item.added' && evt.item?.type === 'function_call') {
+          const key = evt.item.id || evt.item.call_id || String(evt.output_index ?? fnCallMap.size)
+          fnCallMap.set(key, {
+            id: evt.item.call_id || evt.item.id || key,
+            name: evt.item.name || '',
+            arguments: typeof evt.item.arguments === 'string' ? evt.item.arguments : '',
+          })
+          return { text: null }
+        }
+        if (evt.type === 'response.function_call_arguments.delta' && evt.delta != null) {
+          const key = evt.item_id || evt.call_id || String(evt.output_index ?? 0)
+          const entry = fnCallMap.get(key) || { id: key, name: '', arguments: '' }
+          entry.arguments += evt.delta
+          fnCallMap.set(key, entry)
+          return { text: null }
+        }
+        if (evt.type === 'response.output_item.done' && evt.item?.type === 'function_call') {
+          const key = evt.item.id || evt.item.call_id || String(evt.output_index ?? fnCallMap.size)
+          const prev = fnCallMap.get(key)
+          const args = typeof evt.item.arguments === 'string'
+            ? evt.item.arguments
+            : (prev?.arguments || JSON.stringify(evt.item.arguments || {}))
+          fnCallMap.set(key, {
+            id: evt.item.call_id || evt.item.id || prev?.id || key,
+            name: evt.item.name || prev?.name || '',
+            arguments: args,
+          })
+          return { text: null }
+        }
+        if (evt.type === 'response.completed') {
+          const u = evt.response?.usage ? normalizeUsage(evt.response.usage) : null
+          gen.usage = u
+          if (!fnCallMap.size && Array.isArray(evt.response?.output)) {
+            gen.toolCalls = extractToolCalls(evt.response.output) || null
+          }
+          try { options?.onUsage?.(u) } catch {}
+        } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && evt.delta != null) {
+          try { onThinking?.(evt.delta) } catch {}
+        } else if (evt.type === 'response.failed') {
+          const msg = evt.response?.error?.message || 'Responses API request failed'
+          const err = new Error(msg)
+          err.status = 500
+          throw err
+        }
+        return { text: null }
+      }
+
       reader = res.body.getReader()
       const decoder = new TextDecoder()
       let buffer = ''
@@ -180,23 +272,20 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
         const lines = buffer.split('\n')
         buffer = lines.pop() || ''
         for (const line of lines) {
-          const evt = parseSSEEvent(line)
-          if (!evt) continue
-          if (evt.type === 'response.output_text.delta' && evt.delta != null) {
-            yield evt.delta
-          } else if (evt.type === 'response.completed') {
-            const u = evt.response?.usage ? normalizeUsage(evt.response.usage) : null
-            gen.usage = u
-            try { options?.onUsage?.(u) } catch {}
-          } else if ((evt.type === 'response.reasoning_summary_text.delta' || evt.type === 'response.reasoning_text.delta') && evt.delta != null) {
-            try { onThinking?.(evt.delta) } catch {}
-          } else if (evt.type === 'response.failed') {
-            const msg = evt.response?.error?.message || 'Responses API request failed'
-            const err = new Error(msg)
-            err.status = 500
-            throw err
-          }
+          const out = handleLine(line)
+          if (out.text != null) yield out.text
         }
+      }
+      if (buffer.trim()) {
+        const out = handleLine(buffer)
+        if (out.text != null) yield out.text
+      }
+      if (fnCallMap.size > 0) {
+        gen.toolCalls = Array.from(fnCallMap.values()).map((c) => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.name, arguments: c.arguments || '{}' },
+        }))
       }
     } finally {
       if (reader) {
@@ -207,17 +296,18 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
     }
   })()
   gen.usage = null
+  gen.toolCalls = null
   return gen
 }
 
 // Non-streaming completion. Returns the full text content string.
 async function completeChat({ provider, model, messages, signal, options = {} }) {
-  const res = await fetch(`${baseUrl(provider)}/responses`, {
-    method: 'POST',
-    headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }),
-    signal: withTimeout(signal),
-  })
+  const reqBody = { model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/responses`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    reqBody
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
@@ -232,12 +322,12 @@ async function completeChat({ provider, model, messages, signal, options = {} })
 // Non-streaming returning { content, tool_calls, usage, reasoning } so the tool
 // loop can inspect tool_calls AND log real server-reported token usage.
 async function completeChatMessage({ provider, model, messages, signal, options = {} }) {
-  const res = await fetch(`${baseUrl(provider)}/responses`, {
-    method: 'POST',
-    headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }),
-    signal: withTimeout(signal),
-  })
+  const reqBody = { model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/responses`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    reqBody
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
@@ -247,11 +337,15 @@ async function completeChatMessage({ provider, model, messages, signal, options 
   }
   const data = await res.json()
   const output = data.output || []
+  const content = extractText(output)
+  const reasoning = extractReasoning(output)
+  if (reasoning) { try { options?.onThinkingDelta?.(reasoning) } catch {} }
+  if (content) { try { options?.onStreamDelta?.(content) } catch {} }
   return {
-    content: extractText(output),
+    content,
     tool_calls: extractToolCalls(output),
     usage: data.usage ? normalizeUsage(data.usage) : null,
-    reasoning: extractReasoning(output),
+    reasoning,
   }
 }
 

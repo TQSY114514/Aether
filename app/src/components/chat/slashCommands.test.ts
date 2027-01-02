@@ -87,4 +87,41 @@ describe('slashCommands P0 UX safety', () => {
     expect(handled).toBe(true)
     expect(useStore.getState().agentMode).toBe('yolo')
   })
+
+  it('shows warning toast instead of failing silently on invalid /mode, /effort, or unknown /model', async () => {
+    useStore.setState({ currentSessionId: 42, allModels: [], toasts: [] })
+    await executeTypedSlashCommand('/mode warp', () => {})
+    expect(useStore.getState().toasts.some((x) => x.type === 'warning' && x.message.includes('warp'))).toBe(true)
+
+    useStore.setState({ toasts: [] })
+    await executeTypedSlashCommand('/effort infinite', () => {})
+    expect(useStore.getState().toasts.some((x) => x.type === 'warning' && x.message.includes('infinite'))).toBe(true)
+
+    useStore.setState({ toasts: [] })
+    await executeTypedSlashCommand('/model nonexistent-xyz', () => {})
+    expect(useStore.getState().toasts.some((x) => x.type === 'warning' && x.message.includes('nonexistent-xyz'))).toBe(true)
+  })
+
+  it('expands custom/recipe prompt commands when loaded commands are supplied', async () => {
+    let nextInput = ''
+    const customCmds = [
+      {
+        id: 'recipe:7',
+        name: 'Review Recipe',
+        description: 'Run review',
+        category: 'session' as const,
+        prompt: 'Audit this diff for security bugs.',
+      },
+    ]
+    const handled = await executeTypedSlashCommand('/recipe:7 focus on auth', (v) => { nextInput = v }, customCmds)
+    expect(handled).toBe(true)
+    expect(nextInput).toBe('Audit this diff for security bugs.\n\nfocus on auth')
+  })
+
+  it('shows info toast when /help runs with no active session', async () => {
+    useStore.setState({ currentSessionId: null, toasts: [] })
+    const handled = await executeTypedSlashCommand('/help', () => {})
+    expect(handled).toBe(true)
+    expect(useStore.getState().toasts.length).toBeGreaterThan(0)
+  })
 })

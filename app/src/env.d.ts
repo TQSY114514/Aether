@@ -393,10 +393,12 @@ interface Window {
       objectiveRun: (data: { runId: string; prompt: string; verifyCommand: string; cwd?: string; modelIds: number[]; expectedExitCode?: number; timeoutMs?: number; updateScores?: boolean }) => Promise<{ prompt: string; verifyCommand: string; aborted: boolean; baselineAlreadyPassed: boolean; winnerId: number | null; winnerName: string | null; winnerPatch?: string | null; isTie: boolean; models: Array<{ modelId: number; modelName: string; providerName?: string; passed: boolean; aborted: boolean; exitCode: number; stdout: string; stderr: string; durationMs: number; latencyMs: number; cost: number; tokens: number; rawResponse?: string; patchApplied: boolean; filesModified: string[] }>; eloUpdated: boolean; timestamp: string; error?: string }>
       objectiveStop: (data: { runId: string }) => Promise<{ ok: boolean; error?: string }>
       autoRoute: (params?: { prompt?: string; intent?: string }) => Promise<{ intent: string; model_id: number; model_name: string; provider_id: number; provider_name: string; route_reason: string } | null>
-      applyPatch: (data: { sessionId?: number | null; content: string; cwd?: string }) => Promise<{ ok: boolean; appliedCount?: number; filesModified?: string[]; conflicts?: string[]; error?: string }>
+      applyPatch: (data: { sessionId?: number | null; content: string; cwd?: string; dryRun?: boolean; expectedHashes?: Record<string, string | null>; modelId?: string | number | null; modelName?: string | null; providerName?: string | null; taskType?: string }) => Promise<{ ok: boolean; dryRun?: boolean; appliedCount?: number; filesModified?: string[]; conflicts?: string[]; beforeHashes?: Record<string, string>; previews?: Array<{ path: string; beforeHash: string | null; afterHash: string | null; before: string; after: string }>; staleFiles?: Array<{ path: string; expected: string | null; actual: string | null }>; error?: string }>
       inferVerify: (data?: { sessionId?: number | null; cwd?: string }) => Promise<{ ok: boolean; workspaceRoot?: string; commands: { command: string; source: string; confidence?: string }[]; error?: string }>
-      runEvolution: (data: { sessionId?: number | null; cwd?: string; goal: string; verifyCommand?: string; spendCapUsd?: number; allowedModels?: string[]; modelIds?: number[]; confirmed: boolean; acceptanceCriteria?: string }) => Promise<{ ok: boolean; disabled?: boolean; runId?: string; winner?: any; ranked?: any[]; archivedRefs?: any[]; rejectedCount?: number; error?: string }>
+      runEvolution: (data: { sessionId?: number | null; cwd?: string; goal: string; verifyCommand?: string; spendCapUsd?: number; allowedModels?: string[]; modelIds?: number[]; confirmed: boolean; acceptanceCriteria?: string }) => Promise<{ ok: boolean; disabled?: boolean; runId?: string; winner?: any; ranked?: any[]; archivedRefs?: any[]; rejectedCount?: number; spendCapHit?: boolean; spentUsd?: number; aborted?: boolean; error?: string }>
+      stopEvolution: (sessionId?: number | null) => Promise<{ ok: boolean; stopped: boolean }>
       listEvolutionRefs: (data?: { sessionId?: number | null; cwd?: string; runId?: string }) => Promise<{ ok: boolean; refs: { ref: string; commitHash: string }[]; error?: string }>
+      evidenceSummary: (data?: { taskType?: string; minSamples?: number }) => Promise<{ ok: boolean; outcome: 'winner' | 'tie' | 'no_valid_candidate' | 'insufficient_evidence'; taskType: string; winner: any; tiedModels: string[]; allowManualPick: boolean; summary: string; models: any[]; error?: string }>
       onModelDone: (callback: (payload: { sessionId: number; result: ArenaResult }) => void) => () => void
     }
     mcp: {
@@ -528,6 +530,8 @@ interface Window {
       deleteCheckpoint: (id: number) => Promise<{ ok: boolean }>
       cleanupCheckpoints: (sessionId: number) => Promise<{ ok: boolean }>
       getAuditLog: (sessionId: number, limit?: number) => Promise<{ id: number; session_id: number; turn_id: number; payload: any; created_at: string }[]>
+      takeoverReconcile: (opts: { sessionId: number; taskId: string; cwd?: string }) => Promise<{ ok: boolean; disabled?: boolean; confirmed?: any[]; unknownNeedsReview?: any[]; modifiedExternally?: any[]; hasBlockers?: boolean; error?: string }>
+      takeoverPrepare: (opts: { sessionId: number; taskId: string; reason: string; cwd?: string; workspaceRoot?: string; sourceProvider?: any; targetProvider?: any; targetModel?: any; messages?: any[]; goal?: string; constraints?: string[]; artifacts?: any[]; nextStep?: string }) => Promise<{ ok: boolean; disabled?: boolean; mode?: string; reason?: string; reconciliation?: any; packet?: any; sanitized?: any; userMessageDelta?: number; canExecuteImmediately?: boolean; outboundSent?: boolean; error?: string }>
     }
     git: {
       undo: (opts?: string | { cwd?: string; sessionId?: string | number }) => Promise<{ success: boolean; message?: string; undoneCommit?: string | null; error?: string }>
@@ -585,6 +589,12 @@ interface Window {
       pin: (name: string, pinned: boolean) => Promise<{ ok: boolean }>
       importDir: () => Promise<{ ok: boolean; count?: number; error?: string }>
       importUrl: (source: string) => Promise<{ ok: boolean; name?: string; filePath?: string; resolvedUrl?: string; error?: string }>
+      drafts: {
+        list: (opts?: { projectScope?: string }) => Promise<Array<{ id: number; projectScope: string; skillName: string; version: number; versionCount: number; status: string; body: string; evidencePassed: boolean; hadRedaction: boolean; createdAt: string }>>
+        enable: (opts: { projectScope: string; skillName: string; userApproved: boolean }) => Promise<{ ok: boolean; status?: string; error?: string }>
+        disable: (opts: { projectScope: string; skillName: string }) => Promise<{ ok: boolean; status?: string; error?: string }>
+        rollback: (opts: { projectScope: string; skillName: string }) => Promise<{ ok: boolean; newVersion?: number; restoredSourceVersion?: number; error?: string }>
+      }
     }
     recipe: {
       list: (workspaceRoot?: string) => Promise<Recipe[]>

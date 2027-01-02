@@ -130,6 +130,30 @@ function registerSkillsHandlers(ipcMain, db) {
     return { success: true, count }
   })
 
+  // ─── Skill Draft Lifecycle (Phase 07 UI loop) ────────────────────────────
+  ipcMain.handle('skills:drafts:list', (_e, opts = {}) => {
+    try {
+      const lifecycle = require('../llm/skillDraftLifecycle')
+      const scope = opts && opts.projectScope ? String(opts.projectScope) : null
+      return lifecycle.listLatestDrafts(db, scope)
+    } catch { return [] }
+  })
+  ipcMain.handle('skills:drafts:enable', (_e, { projectScope, skillName, userApproved } = {}) => {
+    try {
+      return require('../llm/skillDraftLifecycle').enableDraft(db, { projectScope, skillName, userApproved: userApproved === true })
+    } catch (e) { return { ok: false, error: e?.message || String(e) } }
+  })
+  ipcMain.handle('skills:drafts:disable', (_e, { projectScope, skillName } = {}) => {
+    try {
+      return require('../llm/skillDraftLifecycle').disableDraft(db, { projectScope, skillName })
+    } catch (e) { return { ok: false, error: e?.message || String(e) } }
+  })
+  ipcMain.handle('skills:drafts:rollback', (_e, { projectScope, skillName } = {}) => {
+    try {
+      return require('../llm/skillDraftLifecycle').rollbackDraft(db, { projectScope, skillName })
+    } catch (e) { return { ok: false, error: e?.message || String(e) } }
+  })
+
   // ─── Hooks (Claude Code-style extensibility) ──────────────────────────────
 }
 

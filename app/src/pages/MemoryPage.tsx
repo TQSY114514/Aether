@@ -483,11 +483,11 @@ export default function MemoryPage({ embedded = false }: { embedded?: boolean } 
             className="flex-1 px-3 py-2 text-sm rounded-lg border outline-none resize-none bg-[var(--content-bg)]"
             style={{ borderColor: 'var(--border)' }}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleAdd() } }} />
-          <button onClick={handleAdd} className="px-4 py-2 bg-black text-white text-sm rounded-lg hover:opacity-80 shrink-0 self-end">添加</button>
+          <button onClick={handleAdd} className="px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] text-sm rounded-lg hover:opacity-90 active:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] shrink-0 self-end cursor-pointer">添加</button>
         </div>
 
         {/* Memory list */}
-        <div className="relative w-full" style={{ height: `${virtualizer.getTotalSize()}px` }}>
+        <div className="relative w-full space-y-2">
           {filtered.length === 0 && (
             <div className="text-center py-12 text-sm" style={{ color: 'var(--text-muted)' }}>
               {searchQuery ? '没有匹配的记忆' : '还没有记忆，添加一条试试'}
@@ -501,8 +501,8 @@ export default function MemoryPage({ embedded = false }: { embedded?: boolean } 
                     rows={2} className="w-full px-2 py-1 text-sm rounded border outline-none resize-none bg-[var(--content-bg)]"
                     style={{ borderColor: 'var(--accent)' }} />
                   <div className="flex gap-2">
-                    <button onClick={() => handleEdit(entry.id)} className="px-3 py-1 bg-black text-white text-xs rounded-lg">保存</button>
-                    <button onClick={() => setEditingId(null)} className="px-3 py-1 text-xs rounded-lg border" style={{ borderColor: 'var(--border)' }}>取消</button>
+                    <button onClick={() => handleEdit(entry.id)} className="px-3 py-1 bg-[var(--accent)] text-[var(--accent-fg)] text-xs rounded-lg cursor-pointer">保存</button>
+                    <button onClick={() => setEditingId(null)} className="px-3 py-1 text-xs rounded-lg border cursor-pointer" style={{ borderColor: 'var(--border)' }}>取消</button>
                   </div>
                 </div>
               ) : (

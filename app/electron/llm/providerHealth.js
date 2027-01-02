@@ -10,11 +10,11 @@ const MAX_SAMPLES = 20 // rolling window size
 const HEALTHY_THRESHOLD = 0.7 // success rate >= this → healthy
 const COOLDOWN_MS = 60_000 // 1-minute cooldown after a 429
 
-const _entries = new Map() // providerId → { samples: number[], lastError: string | null, cooldownUntil: number }
+const _entries = new Map() // providerId → { samples: number[], latencies: number[], lastError: string | null, cooldownUntil: number }
 
 function _ensure(providerId) {
   if (!_entries.has(providerId)) {
-    _entries.set(providerId, { samples: [], lastError: null, cooldownUntil: 0 })
+    _entries.set(providerId, { samples: [], latencies: [], lastError: null, cooldownUntil: 0 })
   }
   return _entries.get(providerId)
 }
@@ -24,6 +24,14 @@ function recordResult(providerId, success) {
   const entry = _ensure(providerId)
   entry.samples.push(success ? 1 : 0)
   if (entry.samples.length > MAX_SAMPLES) entry.samples.shift()
+}
+
+// Record observed request or TTFT latency in milliseconds.
+function recordLatency(providerId, ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return
+  const entry = _ensure(providerId)
+  entry.latencies.push(ms)
+  if (entry.latencies.length > MAX_SAMPLES) entry.latencies.shift()
 }
 
 // Record an error message (e.g. after a non-recoverable failure).
@@ -61,11 +69,12 @@ function lastError(providerId) {
   return entry ? entry.lastError : null
 }
 
-// Get average latency from samples. Returns null if no latency data yet.
-// (Not yet integrated with the adapter — placeholder for future use.)
+// Get rolling average latency in milliseconds. Returns null if no latency samples yet.
 function avgLatency(providerId) {
-  // Placeholder: latency tracking can be added when adapters report it.
-  return null
+  const entry = _entries.get(providerId)
+  if (!entry || !entry.latencies || entry.latencies.length === 0) return null
+  const sum = entry.latencies.reduce((a, b) => a + b, 0)
+  return Math.round(sum / entry.latencies.length)
 }
 
 // Clear all tracking data (e.g. on app restart or provider change).
@@ -78,11 +87,12 @@ function snapshot(providerIds = []) {
   const ids = providerIds.length > 0 ? providerIds : Array.from(_entries.keys())
   return ids.map(id => {
     const entry = _entries.get(id)
-    if (!entry) return { id, healthy: true, successRate: 1, lastError: null, coolingDown: false, samples: 0 }
+    if (!entry) return { id, healthy: true, successRate: 1, avgLatencyMs: null, lastError: null, coolingDown: false, samples: 0 }
     return {
       id,
       healthy: isHealthy(id),
       successRate: entry.samples.length > 0 ? +(successRate(id).toFixed(2)) : 1,
+      avgLatencyMs: avgLatency(id),
       lastError: entry.lastError,
       coolingDown: isCoolingDown(id),
       samples: entry.samples.length,
@@ -91,6 +101,6 @@ function snapshot(providerIds = []) {
 }
 
 module.exports = {
-  recordResult, recordError, setCooldown, isCoolingDown,
+  recordResult, recordLatency, recordError, setCooldown, isCoolingDown,
   successRate, isHealthy, lastError, avgLatency, reset, snapshot,
 }

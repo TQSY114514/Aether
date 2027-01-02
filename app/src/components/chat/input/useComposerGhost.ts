@@ -72,7 +72,12 @@ export function useComposerGhost({
   const slashResults = useMemo(() => {
     if (!showSlash) return []
     const q = slashQuery.trim().toLowerCase()
-    if (!q) return slashCommands
+    if (!q) {
+      const catRank: Record<string, number> = { agent: 0, dev: 1, session: 2 }
+      return slashCommands
+        .slice()
+        .sort((a, b) => (catRank[a.category] ?? 9) - (catRank[b.category] ?? 9))
+    }
     return slashCommands
       .map((cmd) => {
         const haystack = `${cmd.id} ${cmd.name} ${cmd.description}`.toLowerCase()
@@ -243,13 +248,15 @@ export function useComposerGhost({
     }
     if (cmd.action) {
       setShowSlash(false)
+      setSlashQuery('')
+      applyComposerText('')
       cmd.action()
       return
     }
     const lines = input.split('\n')
     lines[lines.length - 1] = cmd.prompt || `/${cmd.id}`
     applyComposerText(lines.join('\n'))
-  }, [input, applyComposerText, setShowSlash])
+  }, [input, applyComposerText, setShowSlash, setSlashQuery])
 
   const handleSelectSlashArg = useCallback((cand: SlashArgCandidate) => {
     const lines = input.split('\n')
@@ -293,8 +300,9 @@ export function useComposerGhost({
         e.preventDefault()
         const selected = slashResults[slashIndex] || slashResults[0]
         if (selected) {
+          const needsSpace = Boolean(selected.requiresArg || selected.argOptions?.length || selected.paramHint)
           const lines = input.split('\n')
-          lines[lines.length - 1] = `/${selected.id} `
+          lines[lines.length - 1] = needsSpace ? `/${selected.id} ` : `/${selected.id}`
           applyComposerText(lines.join('\n'))
         }
         return true

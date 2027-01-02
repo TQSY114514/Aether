@@ -39,8 +39,9 @@ export default function ArenaResultsDeck({
   const [applying, setApplying] = useState<Record<string, boolean>>({})
   const [applied, setApplied] = useState<Record<string, string[]>>({})
   const [applyError, setApplyError] = useState<Record<string, string>>({})
+  const [previews, setPreviews] = useState<Record<string, { filesModified: string[]; beforeHashes: Record<string, string>; previewText?: string } | null>>({})
 
-  // Round summary: fastest and cheapest models
+  // Round summary: fastest and cheapest models (only when actual positive cost is known)
   const withLatency = useMemo(() => results.filter((r) => r.latency_ms != null), [results])
   const withCost = useMemo(() => results.filter((r) => r.usage?.cost != null && r.usage.cost > 0), [results])
   const fastest = useMemo(() => (withLatency.length >= 2 ? withLatency.reduce((a, b) => (a.latency_ms! < b.latency_ms! ? a : b)) : null), [withLatency])
@@ -75,21 +76,64 @@ export default function ArenaResultsDeck({
     return () => clearInterval(interval)
   }, [results.length, revealed, done])
 
-  const handleApplyPatch = async (key: string, content: string, modelName: string) => {
+  const handlePreviewPatch = async (key: string, content: string) => {
+    if (applying[key] || applied[key]) return
     setApplying(prev => ({ ...prev, [key]: true }))
     setApplyError(prev => ({ ...prev, [key]: '' }))
     try {
       const res = await window.electronAPI.arena.applyPatch({
         sessionId: sessionId ?? null,
         content,
+        dryRun: true,
       })
       if (!res.ok) {
-        const errMsg = res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', '未检测到可应用的修改')
+        const errMsg = res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', '')
         setApplyError(prev => ({ ...prev, [key]: errMsg }))
+        setPreviews(prev => ({ ...prev, [key]: null }))
+        toast(errMsg, { type: 'error' })
+      } else {
+        setPreviews(prev => ({
+          ...prev,
+          [key]: {
+            filesModified: res.filesModified || [],
+            beforeHashes: res.beforeHashes || {},
+          },
+        }))
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Preview error'
+      setApplyError(prev => ({ ...prev, [key]: msg }))
+      toast(msg, { type: 'error' })
+    } finally {
+      setApplying(prev => ({ ...prev, [key]: false }))
+    }
+  }
+
+  const handleConfirmApplyPatch = async (key: string, content: string, modelName: string, meta?: { modelId?: number | string; providerName?: string }) => {
+    const preview = previews[key]
+    if (!preview || applying[key] || applied[key]) return
+    setApplying(prev => ({ ...prev, [key]: true }))
+    setApplyError(prev => ({ ...prev, [key]: '' }))
+    try {
+      const res = await window.electronAPI.arena.applyPatch({
+        sessionId: sessionId ?? null,
+        content,
+        expectedHashes: preview.beforeHashes,
+        modelId: meta?.modelId ?? null,
+        modelName,
+        providerName: meta?.providerName ?? null,
+      })
+      if (!res.ok) {
+        const errMsg = res.error === 'stale_file_hash'
+          ? t('chat.arena.patch_stale')
+          : (res.conflicts?.join('; ') || res.error || t('chat.arena.patch_failed', ''))
+        setApplyError(prev => ({ ...prev, [key]: errMsg }))
+        setPreviews(prev => ({ ...prev, [key]: null }))
         toast(errMsg, { type: 'error' })
       } else {
         const files = res.filesModified || []
         setApplied(prev => ({ ...prev, [key]: files }))
+        setPreviews(prev => ({ ...prev, [key]: null }))
         toast(t('chat.arena.patch_applied', files.join(', ') || modelName), { type: 'success' })
       }
     } catch (err: any) {
@@ -110,50 +154,53 @@ export default function ArenaResultsDeck({
         </div>
         {results.length > 0 && (
           <button
+            type="button"
             onClick={() => {
               try {
                 const md = arenaRoundToMarkdown(prompt, results)
                 downloadText(`aether-arena-${Date.now()}.md`, md, 'text/markdown')
               } catch {}
             }}
-            className="text-[10px] px-2 py-1 rounded-lg border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] transition-colors flex items-center gap-1"
+            className="text-[11px] px-2 py-1 rounded-[6px] border border-[var(--border)] text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transition-none transition-colors flex items-center gap-1"
           >
-            <FileText size={11} /> {t('chat.arena.export_report', '导出报告')}
+            <FileText size={11} /> {t('chat.arena.export_report')}
           </button>
         )}
       </div>
 
       {(fastest || cheapest) && (
-        <div className="flex items-center flex-wrap gap-3 rounded-lg border border-[var(--border)] px-3 py-1.5 text-[11px] bg-[var(--content-bg)] text-[var(--text-secondary)]">
+        <div className="flex items-center flex-wrap gap-3 rounded-[6px] border border-[var(--border)] px-3 py-1.5 text-[11px] bg-[var(--content-bg)] text-[var(--text-secondary)]">
           {fastest && (
-            <span>
-              最快 <span className="font-medium text-[var(--text-primary)]">{fastest.model_name}</span> · {fastest.latency_ms}ms
+            <span className="tabular-nums">
+              {fastest.model_name} · {fastest.latency_ms}ms
             </span>
           )}
           {cheapest && (
-            <span>
-              最便宜 <span className="font-medium text-[var(--text-primary)]">{cheapest.model_name}</span> · ${cheapest.usage!.cost.toFixed(4)}
+            <span className="tabular-nums">
+              {cheapest.model_name} · ${cheapest.usage!.cost.toFixed(4)}
             </span>
           )}
         </div>
       )}
 
-      {results.map((r) => {
-        const key = `${r.model_id}::${r.variant || 'default'}`
-        const isRevealed = revealed.has(key)
+      {results.map((r, idx) => {
+        const key = `${r.model_id}::${r.variant || `slot-${(r as any).slot_index ?? idx}`}`
+        const isRevealed = revealed.has(key) || revealed.has(`${r.model_id}::${r.variant || 'default'}`)
         const isWinner = voted && r.model_id === winnerId
         const isLoser = voted && r.model_id !== winnerId
-        const hasPatch = /(?:^|\n)--- (?:a\/)?|<<<<<<< SEARCH\b/m.test(r.content)
+        const hasPatch = /(?:^|\n)--- (?:a\/)?\S+\s*\n\+\+\+ (?:b\/)?\S+|<<<<<<< SEARCH\b/m.test(r.content)
         const isApplying = !!applying[key]
         const appliedFiles = applied[key]
+        const preview = previews[key]
         const err = applyError[key]
+        const hasKnownCost = r.usage?.cost != null && r.usage.cost > 0
 
         return (
           <div
             key={key}
-            className="border rounded-lg overflow-hidden animate-blur-fade transition-[border-color,background-color,opacity] duration-200 motion-reduce:transition-none"
+            className="border rounded-[10px] overflow-hidden animate-blur-fade transition-[border-color,background-color,opacity] duration-200 motion-reduce:transition-none"
             style={{
-              borderColor: isWinner ? 'var(--success)' : isLoser ? 'var(--border)' : 'var(--border)',
+              borderColor: isWinner ? 'var(--success)' : 'var(--border)',
               opacity: isLoser ? 0.6 : isRevealed ? 1 : 0,
               backgroundColor: isLoser ? 'var(--bg-secondary)' : 'var(--bg-primary)',
             }}
@@ -165,9 +212,11 @@ export default function ArenaResultsDeck({
               </span>
               <span className="text-[10px] flex items-center gap-1.5 shrink-0 text-[var(--text-muted)]">
                 <span>{r.provider_name}</span>
-                {r.latency_ms != null && <span className="tabular-nums">{r.latency_ms}ms</span>}
-                {r.usage?.total_tokens != null && <span className="tabular-nums">{r.usage.total_tokens} tok</span>}
-                {r.usage?.cost != null && r.usage.cost > 0 && <span className="tabular-nums">${r.usage.cost.toFixed(4)}</span>}
+                {r.latency_ms != null && <span className="tabular-nums font-mono">{r.latency_ms}ms</span>}
+                {r.usage?.total_tokens != null && <span className="tabular-nums font-mono">{r.usage.total_tokens} tok</span>}
+                <span className="tabular-nums font-mono">
+                  {hasKnownCost ? `$${r.usage!.cost.toFixed(4)}` : t('chat.arena.cost_unknown')}
+                </span>
               </span>
             </div>
 
@@ -175,56 +224,81 @@ export default function ArenaResultsDeck({
               <div className="mc" dangerouslySetInnerHTML={{ __html: renderMarkdown(r.content) }} />
             </div>
 
-            <div className="px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+            <div className="px-3 py-2 border-t border-[var(--border)] bg-[var(--bg-secondary)] flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2 flex-wrap">
                 {!voted ? (
                   <button
-                    onClick={() =>
-                      onVote(
-                        { model_id: r.model_id, model_name: r.model_name },
-                        results.filter(x => x.model_id !== r.model_id).map(x => ({ model_id: x.model_id, model_name: x.model_name }))
+                    type="button"
+                    onClick={() => {
+                      const uniqueLosers = Array.from(
+                        new Map(
+                          results
+                            .filter((x) => x.model_id !== r.model_id)
+                            .map((x) => [x.model_id, { model_id: x.model_id, model_name: x.model_name }])
+                        ).values()
                       )
-                    }
+                      onVote({ model_id: r.model_id, model_name: r.model_name }, uniqueLosers)
+                    }}
                     disabled={!done}
                     title={done ? t('chat.arena.vote') : t('chat.arena.wait_all')}
-                    className="inline-flex items-center gap-1 text-xs px-3 py-1 rounded-lg border border-[var(--border)] bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    className="inline-flex items-center gap-1 text-xs px-3 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--content-bg)] hover:bg-[var(--bg-secondary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transition-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
                     <Star size={12} /> {t('chat.arena.vote')}
                   </button>
                 ) : isWinner ? (
-                  <div className="text-xs flex items-center gap-1 text-[var(--success)] font-medium">
+                  <div className="text-xs flex items-center gap-1 font-medium" style={{ color: 'var(--success)' }}>
                     <Check size={12} /> {t('chat.arena.voted')}
                   </div>
                 ) : null}
 
-                {/* Apply Patch Action Button */}
-                {hasPatch && (
+                {hasPatch && !appliedFiles && !preview && (
                   <button
-                    onClick={() => handleApplyPatch(key, r.content, r.model_name)}
+                    type="button"
+                    onClick={() => handlePreviewPatch(key, r.content)}
                     disabled={isApplying}
-                    title={t('chat.arena.apply_patch', '应用修改到工作区')}
-                    className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg border border-[var(--border)] bg-[var(--content-bg)] hover:border-[var(--accent)] hover:text-[var(--accent)] transition-colors disabled:opacity-40"
+                    title={t('chat.arena.preview_patch')}
+                    className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--content-bg)] hover:border-[var(--accent)] hover:text-[var(--accent)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transition-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                   >
-                    {isApplying ? (
-                      <Loader2 size={12} className="animate-spin" />
-                    ) : appliedFiles ? (
-                      <Check size={12} className="text-emerald-500" />
-                    ) : (
-                      <Wrench size={12} />
-                    )}
-                    <span>
-                      {isApplying
-                        ? t('chat.arena.patch_applying', '正在应用...')
-                        : appliedFiles
-                        ? t('chat.arena.patch_applied', appliedFiles.join(', '))
-                        : t('chat.arena.apply_patch', '应用到工作区')}
-                    </span>
+                    {isApplying ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <Wrench size={12} />}
+                    <span>{isApplying ? t('chat.arena.patch_applying') : t('chat.arena.preview_patch')}</span>
                   </button>
+                )}
+
+                {hasPatch && !appliedFiles && preview && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleConfirmApplyPatch(key, r.content, r.model_name, { modelId: r.model_id, providerName: r.provider_name })}
+                      disabled={isApplying}
+                      className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-[6px] border border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-fg)] hover:bg-[var(--accent-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] focus-visible:ring-offset-1 active:scale-[0.98] motion-reduce:scale-100 motion-reduce:transition-none transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {isApplying ? <Loader2 size={12} className="animate-spin motion-reduce:animate-none" /> : <Check size={12} />}
+                      <span>{t('chat.arena.confirm_apply', preview.filesModified.join(', ') || r.model_name)}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviews(prev => ({ ...prev, [key]: null }))}
+                      disabled={isApplying}
+                      className="inline-flex items-center text-xs px-2 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--content-bg)] text-[var(--text-secondary)] hover:bg-[var(--bg-primary)] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)] transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      {t('chat.arena.cancel_preview')}
+                    </button>
+                  </div>
+                )}
+
+                {hasPatch && appliedFiles && (
+                  <span
+                    className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-[6px] border border-[var(--border)] bg-[var(--content-bg)]"
+                    style={{ color: 'var(--success)' }}
+                  >
+                    <Check size={12} />
+                    <span>{t('chat.arena.patch_applied', appliedFiles.join(', '))}</span>
+                  </span>
                 )}
               </div>
 
               {err && (
-                <div className="text-[11px] text-[var(--error)] flex items-center gap-1 max-w-[50%] truncate" title={err}>
+                <div className="text-[11px] flex items-center gap-1 max-w-[50%] truncate" style={{ color: 'var(--error)' }} title={err}>
                   <AlertTriangle size={11} className="shrink-0" />
                   <span className="truncate">{err}</span>
                 </div>

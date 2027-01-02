@@ -112,7 +112,7 @@ describe('anthropic streamChat — tool_use content_block state machine', () => 
     ])
   })
 
-  it('falls back to an empty object when input_json is malformed', async () => {
+  it('preserves raw malformed input_json so downstream toolArgs reports a parse error instead of running empty args', async () => {
     const sse = [
       MSG_START,
       SSE({ type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'toolu_d', name: 'run_command', input: {} } }),
@@ -123,7 +123,7 @@ describe('anthropic streamChat — tool_use content_block state machine', () => 
 
     const { stream } = await consume(sse)
     expect(stream.toolCalls).toEqual([
-      { id: 'toolu_d', type: 'function', function: { name: 'run_command', arguments: '{}' } },
+      { id: 'toolu_d', type: 'function', function: { name: 'run_command', arguments: 'not-json{' } },
     ])
   })
 

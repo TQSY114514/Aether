@@ -213,6 +213,11 @@ defineTask('skill-autodraft', 4 * 3600 * 1000, async (db, ctx = {}) => {
 // 空闲门控 + 6 小时冷却；无待处理轨迹且未超容时跳过，用户回归立即让路。
 defineTask('strategy-reflect', 6 * 3600 * 1000, async (db, ctx = {}) => {
   try {
+    const featureFlags = require('../featureFlags')
+    if (!featureFlags.isEnabled(db, 'skills.selfEvolution')) {
+      log.info('cron: strategy-reflect skipped (skills.selfEvolution disabled)')
+      return { ok: false, skipped: true, reason: 'flag_disabled' }
+    }
     const reflect = require('../evolution/reflect')
     const r = await reflect.reflectNow(db, { shouldYield: ctx.shouldYield })
     if (r.yielded) {

@@ -22,7 +22,7 @@ export default function AboutMascotCard() {
   const { toast } = useUI()
   const mascotEnabled = useFeatureFlag('ux.mascotCompanion', false)
   const [busy, setBusy] = useState(false)
-  const [version, setVersion] = useState('1.1.0')
+  const [version, setVersion] = useState('1.2.1')
   const [selectedState, setSelectedState] = useState<MascotState>('ready')
 
   useEffect(() => {

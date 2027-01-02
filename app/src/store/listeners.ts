@@ -145,6 +145,11 @@ export function ensureChunkListener() {
     }
     const state = getStore().getState()
     const buf = state.streamingBySession[sessionId]
+    // Guard against late/stale chunks or done signals from a previous attempt
+    // clobbering a newer active stream in the same session.
+    if (buf && messageId > 0 && buf.messageId != null && buf.messageId > 0 && buf.messageId !== messageId) {
+      return
+    }
     if (!buf && !done) {
       getStore().setState((s) => ({
         streamingBySession: { ...s.streamingBySession, [sessionId]: { content: delta, messageId } },
@@ -169,10 +174,13 @@ export function ensureChunkListener() {
       if (_streamRaf) { cancelAnimationFrame(_streamRaf); _streamRaf = 0 }
       if (_thinkingStreamRaf) { cancelAnimationFrame(_thinkingStreamRaf); _thinkingStreamRaf = 0 }
       if (_toolStreamRaf) { cancelAnimationFrame(_toolStreamRaf); _toolStreamRaf = 0 }
-      _pendingDeltas = {}
-      _pendingThinkingDeltas = {}
-      _pendingThinkingSegDeltas = {}
-      _pendingToolStreams = {}
+      delete _pendingDeltas[sessionId]
+      const _doneMsgId = messageId || (buf && buf.messageId) || null
+      if (_doneMsgId != null) {
+        delete _pendingThinkingDeltas[_doneMsgId]
+        delete _pendingThinkingSegDeltas[_doneMsgId]
+        delete _pendingToolStreams[_doneMsgId]
+      }
       delete _streamRoundSeqBySession[sessionId]
       const sid = sessionId
       const finishedMsgId = messageId || (buf && buf.messageId) || null
@@ -625,19 +633,21 @@ export function ensureSubagentListener() {
   if (_subagentListenerInstalled) return
   _subagentListenerInstalled = true
   window.electronAPI.chat.onSubagentEvent?.(({ messageId, sessionId, event }) => {
-    if (!messageId || !event || !event.id) return
+    const normalizedId = event?.id || (event as any)?.subagentId
+    if (!messageId || !event || !normalizedId) return
+    const normalizedEvent = event.id ? event : { ...event, id: String(normalizedId) }
     const eventSid = sessionId != null && Number.isFinite(Number(sessionId)) ? Number(sessionId) : null
     if (eventSid != null) {
       if (_deletedSessionIds.has(eventSid)) return
       const prevCache = _subagentsBySession.get(eventSid) || {}
-      _subagentsBySession.set(eventSid, mergeSubagentEntryIntoMap(prevCache, messageId, eventSid, event))
+      _subagentsBySession.set(eventSid, mergeSubagentEntryIntoMap(prevCache, messageId, eventSid, normalizedEvent))
     }
     getStore().setState((s) => {
       const belongsToCurrent = eventSid != null
         ? s.currentSessionId != null && Number(s.currentSessionId) === eventSid
         : s.messages.some((m) => m.id === messageId)
       if (!belongsToCurrent) return s
-      const nextMap = mergeSubagentEntryIntoMap(s.subagentsByMessage, messageId, eventSid ?? s.currentSessionId, event)
+      const nextMap = mergeSubagentEntryIntoMap(s.subagentsByMessage, messageId, eventSid ?? s.currentSessionId, normalizedEvent)
       if (s.currentSessionId != null && !_deletedSessionIds.has(Number(s.currentSessionId))) {
         _subagentsBySession.set(Number(s.currentSessionId), nextMap)
       }

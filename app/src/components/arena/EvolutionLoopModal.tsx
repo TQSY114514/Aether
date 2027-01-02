@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { GitBranch, Play, X } from 'lucide-react'
 import { t } from '@/utils/i18n'
@@ -12,6 +12,7 @@ interface EvolutionLoopModalProps {
 
 export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: EvolutionLoopModalProps) {
   const currentSessionId = useStore((s) => s.currentSessionId)
+  const launchedSessionIdRef = useRef<number | null>(null)
   const allModels = useStore((s) => s.allModels)
   const [goal, setGoal] = useState(initialGoal)
   const [verifyCommand, setVerifyCommand] = useState('')
@@ -60,12 +61,13 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
       setError(t('evolve.invalid_cap', 'Spend cap must be greater than 0.'))
       return
     }
+    launchedSessionIdRef.current = currentSessionId ?? null
     setRunning(true)
     setError(null)
     setResult(null)
     try {
       const res = await window.electronAPI?.arena?.runEvolution?.({
-        sessionId: currentSessionId ?? undefined,
+        sessionId: launchedSessionIdRef.current ?? undefined,
         goal: goal.trim(),
         verifyCommand: verifyCommand.trim() || undefined,
         spendCapUsd: cap,
@@ -88,7 +90,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
 
   return createPortal(
     <div
-      className="fixed inset-0 flex items-center justify-center p-4"
+      className="fixed inset-0 flex items-center justify-center p-4 animate-backdrop-fade motion-reduce:animate-none"
       style={{ zIndex: 'var(--z-modal, 200)', backgroundColor: 'rgba(0,0,0,0.45)' }}
       onMouseDown={(e) => { if (e.target === e.currentTarget) onClose() }}
       role="dialog"
@@ -96,7 +98,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
       aria-label={t('evolve.title', 'Evolution Loop')}
     >
       <div
-        className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-[10px] border p-4 shadow-lg space-y-3"
+        className="w-full max-w-xl max-h-[85vh] overflow-y-auto rounded-[10px] border p-4 shadow-lg space-y-3 animate-modal-enter motion-reduce:animate-none"
         style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)', color: 'var(--text-primary)' }}
       >
         <div className="flex items-center justify-between pb-2 border-b" style={{ borderColor: 'var(--border)' }}>
@@ -189,7 +191,7 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
         </label>
 
         {error && (
-          <p className="text-xs" style={{ color: 'var(--danger, var(--text-primary))' }}>{error}</p>
+          <p className="text-xs" style={{ color: 'var(--error)' }}>{error}</p>
         )}
 
         {result && (
@@ -200,10 +202,23 @@ export default function EvolutionLoopModal({ open, initialGoal = '', onClose }: 
             <div>runId: {result.runId}</div>
             <div>winner: {result.winner ? result.winner.modelName || result.winner.candidateId : 'none'}</div>
             <div>archivedRefs: {Array.isArray(result.archivedRefs) ? result.archivedRefs.length : 0}</div>
+            {result.spentUsd != null && (
+              <div>spent: ${Number(result.spentUsd).toFixed(4)}{result.spendCapHit ? ' (cap reached)' : ''}{result.aborted ? ' (stopped)' : ''}</div>
+            )}
           </div>
         )}
 
         <div className="flex justify-end gap-2 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+          {running && (
+            <button
+              type="button"
+              onClick={() => { void window.electronAPI?.arena?.stopEvolution?.(launchedSessionIdRef.current ?? null) }}
+              className="px-3 py-1.5 text-xs rounded-[6px] border cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--error)]"
+              style={{ borderColor: 'var(--error)', color: 'var(--error)' }}
+            >
+              {t('arena.stop_battle', 'Stop')}
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

@@ -142,6 +142,7 @@ const { retryPromise, retryStream } = require('../utils/retry')
 const _credentialPool = require('./credentialPool')
 const { classifyProviderEndpoint } = require('./providerTopology')
 const { DEFAULT_REQUEST_TIMEOUT_MS, createIdleTimeout, withRequestTimeout } = require('./streamTimeout')
+const { fetchWithRefusedParamsFallback } = require('./refusedParams')
 
 // Non-streaming request timeout; streaming paths use resettable createIdleTimeout.
 const REQUEST_TIMEOUT_MS = DEFAULT_REQUEST_TIMEOUT_MS
@@ -214,12 +215,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
   const gen = (async function* () {
     const idle = createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     try {
-      const res = await fetch(`${baseUrl(provider)}/chat/completions`, {
-        method: 'POST',
-        headers: headers(provider),
-        body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: true, ...restOpts }),
-        signal: idle.signal,
-      })
+      const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: true, ...restOpts }
+      const { res } = await fetchWithRefusedParamsFallback(
+        `${baseUrl(provider)}/chat/completions`,
+        { method: 'POST', headers: headers(provider), signal: idle.signal },
+        reqBody
+      )
       try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
       if (!res.ok) {
         const errBody = await res.text().catch(() => '')
@@ -289,8 +290,9 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
 // string (or '' / null); usage is set when the chunk carries token usage
 // (the final chunk when stream_options.include_usage is on).
 function parseSSELine(line) {
-  if (!line.startsWith('data: ')) return {}
-  const data = line.slice(6).trim()
+  const clean = String(line || '').replace(/\r$/, '')
+  if (!clean.startsWith('data:')) return {}
+  const data = clean.slice(5).trim()
   if (data === '[DONE]' || data === '') return {}
   try {
     const parsed = JSON.parse(data)
@@ -314,12 +316,12 @@ function parseSSELine(line) {
 // Non-streaming completion. Returns the full message content string (empty on
 // no-content). Throws on non-2xx.
 async function completeChat({ provider, model, messages, signal, options = {} }) {
-  const res = await fetch(`${baseUrl(provider)}/chat/completions`, {
-    method: 'POST',
-    headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: false, ...options }),
-    signal: withTimeout(signal),
-  })
+  const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: false, ...options }
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/chat/completions`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    reqBody
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
@@ -336,7 +338,19 @@ async function completeChat({ provider, model, messages, signal, options = {} })
 function mergeToolCallDeltas(toolCallsMap, toolCalls) {
   if (!Array.isArray(toolCalls)) return
   for (const tc of toolCalls) {
-    const idx = tc.index ?? 0
+    let idx = tc.index
+    if (idx == null) {
+      if (tc.id) {
+        const existing = Object.keys(toolCallsMap).find((k) => toolCallsMap[k]?.id === tc.id)
+        if (existing != null) idx = existing
+        else {
+          idx = Object.keys(toolCallsMap).length
+          while (toolCallsMap[idx] !== undefined) idx++
+        }
+      } else {
+        idx = 0
+      }
+    }
     if (!toolCallsMap[idx]) {
       toolCallsMap[idx] = {
         id: tc.id || '',
@@ -375,12 +389,12 @@ async function _completeChatMessage({ provider, model, messages, signal, options
     ? createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     : null
   try {
-    const res = await fetch(`${baseUrl(provider)}/chat/completions`, {
-      method: 'POST',
-      headers: headers(provider),
-      body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: useStream, ...restOpts }),
-      signal: idle ? idle.signal : withTimeout(signal),
-    })
+    const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: useStream, ...restOpts }
+    const { res } = await fetchWithRefusedParamsFallback(
+      `${baseUrl(provider)}/chat/completions`,
+      { method: 'POST', headers: headers(provider), signal: idle ? idle.signal : withTimeout(signal) },
+      reqBody
+    )
     try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
     if (!res.ok) {
       const errBody = await res.text().catch(() => '')
@@ -460,8 +474,17 @@ async function _completeChatMessage({ provider, model, messages, signal, options
     }
 
     if (isJsonDetected || (buffer.trim().startsWith('{') && !fullContent && Object.keys(toolCallsMap).length === 0)) {
+      let data = null
       try {
-        const data = JSON.parse(buffer.trim())
+        data = JSON.parse(buffer.trim())
+      } catch {}
+      if (data) {
+        if (data.error) {
+          const errMsg = typeof data.error === 'string' ? data.error : (data.error.message || JSON.stringify(data.error))
+          const err = new Error(`Provider error: ${errMsg}`)
+          err.status = data.error?.code || 500
+          throw err
+        }
         const msg = data.choices?.[0]?.message || {}
         const finish_reason = data.choices?.[0]?.finish_reason || undefined
         let content = msg.content || ''
@@ -474,10 +497,10 @@ async function _completeChatMessage({ provider, model, messages, signal, options
         if (reasoning) { try { onThinking?.(reasoning) } catch {} }
         if (content) { try { onStream?.(content) } catch {} }
         return { content, tool_calls: msg.tool_calls, usage: data.usage, reasoning, finish_reason }
-      } catch {}
+      }
     }
 
-    if (buffer.startsWith('data: ')) {
+    if (buffer.trim().startsWith('data:')) {
       const { delta, reasoning, tool_calls, finish_reason, usage } = parseSSELine(buffer)
       if (usage) finalUsage = usage
       if (finish_reason) finalFinishReason = finish_reason

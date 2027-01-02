@@ -104,12 +104,24 @@ function buildGraph(db) {
       }
     }
 
-    // Upsert edges.
+    // Upsert edges (kg_edges has no UNIQUE constraint on from/to/relation in older DBs).
     for (const [key, edge] of edgeSet) {
       try {
-        const [from, to, rel] = key.split('|')
-        db.run(`INSERT OR REPLACE INTO kg_edges ("from", "to", relation, confidence) VALUES (?, ?, ?, ?)`,
-          [from, to, rel, edge.confidence])
+        const parts = key.split('|')
+        const rel = parts.pop()
+        const from = edge.from || parts[0]
+        const to = edge.to || parts.slice(1).join('|')
+        if (!from || !to || !rel) continue
+        const existingEdge = db.allRows(
+          'SELECT id FROM kg_edges WHERE "from" = ? AND "to" = ? AND relation = ? LIMIT 1',
+          [from, to, rel]
+        )[0]
+        if (existingEdge) {
+          db.run('UPDATE kg_edges SET confidence = ? WHERE id = ?', [edge.confidence, existingEdge.id])
+        } else {
+          db.run('INSERT INTO kg_edges ("from", "to", relation, confidence) VALUES (?, ?, ?, ?)',
+            [from, to, rel, edge.confidence])
+        }
       } catch (e) {
         log.debug('kg upsert edge failed:', e && e.message)
       }

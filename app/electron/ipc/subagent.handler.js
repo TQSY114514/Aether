@@ -202,7 +202,8 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
     for (const rec of activeRecords) {
       if (!rec) continue
       const recParent = rec.parentSessionId != null ? Number(rec.parentSessionId) : null
-      if (filterParentId != null && recParent !== filterParentId) continue
+      const recRoot = rec.rootSessionId != null ? Number(rec.rootSessionId) : null
+      if (filterParentId != null && recParent !== filterParentId && recRoot !== filterParentId) continue
 
       const snap = rec.liveBuffer && typeof rec.liveBuffer.snapshot === 'function'
         ? rec.liveBuffer.snapshot({ tailCount: 1 })
@@ -428,15 +429,25 @@ function registerSubagentHandlers(ipcMain, db, deps = {}) {
       }
     } else if (childSessionId != null) {
       if (callerSessionId == null || !db) return denyTranscript()
-      let ownerParentId = null
-      try {
-        if (typeof db.getSession === 'function') {
-          ownerParentId = db.getSession(childSessionId)?.parent_session_id ?? null
-        } else if (typeof db.prepare === 'function') {
-          ownerParentId = db.prepare('SELECT parent_session_id FROM session WHERE id = ?').get(childSessionId)?.parent_session_id ?? null
+      let cursor = childSessionId
+      let authorized = false
+      for (let hop = 0; hop < 4 && cursor != null; hop++) {
+        let ownerParentId = null
+        try {
+          if (typeof db.getSession === 'function') {
+            ownerParentId = db.getSession(cursor)?.parent_session_id ?? null
+          } else if (typeof db.prepare === 'function') {
+            ownerParentId = db.prepare('SELECT parent_session_id FROM session WHERE id = ?').get(cursor)?.parent_session_id ?? null
+          }
+        } catch {}
+        if (ownerParentId == null) break
+        if (Number(ownerParentId) === Number(callerSessionId)) {
+          authorized = true
+          break
         }
-      } catch {}
-      if (ownerParentId == null || Number(ownerParentId) !== Number(callerSessionId)) {
+        cursor = ownerParentId
+      }
+      if (!authorized) {
         return denyTranscript()
       }
     }

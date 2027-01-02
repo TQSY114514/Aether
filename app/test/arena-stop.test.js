@@ -12,6 +12,7 @@ let handlers = {}
 const fakeWc = { send: (channel, payload) => events.push({ channel, payload }) }
 const fakeIpcMain = { handle: (ch, fn) => { handlers[ch] = fn }, on: () => {} }
 
+const _settings = new Map()
 const db = {
   getAllModels: () => [
     { id: 1, provider_id: 10, provider_name: 'pA', model_name: 'mA', api_url: 'x', api_key: 'k', api_format: 'openai' },
@@ -24,6 +25,8 @@ const db = {
   classifyIntent: () => 'general',
   recordArenaVote: () => {},
   getModelScores: () => [],
+  getSetting: (k) => _settings.get(k) ?? null,
+  setSetting: (k, v) => _settings.set(k, v),
 }
 
 const origLoad = Module._load
@@ -103,6 +106,7 @@ describe('arena', () => {
     const fs = require('fs')
     const os = require('os')
     const testDir = fs.mkdtempSync(path.join(os.tmpdir(), 'arena-apply-test-'))
+    _settings.set('agent_workspace_root', testDir)
     const testFile = path.join(testDir, 'sample.txt')
     fs.writeFileSync(testFile, 'initial content\n', 'utf8')
 
@@ -121,6 +125,7 @@ describe('arena', () => {
     expect(res.filesModified).toContain('sample.txt')
     expect(fs.readFileSync(testFile, 'utf8')).toContain('fixed content by arena winner')
 
+    _settings.delete('agent_workspace_root')
     fs.rmSync(testDir, { recursive: true, force: true })
   })
 })

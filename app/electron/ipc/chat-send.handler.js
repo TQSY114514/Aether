@@ -1241,7 +1241,7 @@ ipcMain.handle('chat:complete', handleChatComplete)
           }
           if (isMemoryAuthorized && isMemoryTrusted) memoryProjector.debounceProjectWorkspaceMemory(db, wsRoot)
         }
-        try { db.setSetting('llm.lastProvider', String(p?.id || p || '')); db.setSetting('llm.lastModel', String(m || '')) } catch {}
+        try { db.setSetting('llm.lastProvider', String(p?.id ?? p ?? '')); db.setSetting('llm.lastModel', String(m?.model_name || m?.id || (typeof m === 'string' ? m : ''))) } catch {}
         if (autoMemoryOn) habitLearner.detectAndLearn({ db, provider: p, model: m, userMessage: content, assistantReply: fullContent, onPropose: (h) => { try { getWebContents()?.send('chat:habit-proposed', h) } catch {} } })
         if (autoMemoryOn && sessionId && db) {
           try {

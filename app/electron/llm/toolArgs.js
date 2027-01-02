@@ -56,13 +56,28 @@ function validateToolArgs(args, schema) {
   if (!schema || schema.type !== 'object' || !schema.properties) return { ok: true }
   const errors = []
 
-  // Check required fields
+  // Check required fields. Empty string '' is valid (e.g. edit_file deleting text,
+  // write_file creating an empty file) unless the property declares minLength > 0.
   if (schema.required) {
     for (const key of schema.required) {
-      if (args[key] === undefined || args[key] === null || args[key] === '') {
+      if (args[key] === undefined || args[key] === null) {
         errors.push(`missing required field: "${key}"`)
+      } else if (args[key] === '' && schema.properties[key]?.minLength > 0) {
+        errors.push(`"${key}" is too short (min ${schema.properties[key].minLength} chars)`)
       }
     }
+  }
+
+  const matchesType = (expected, value) => {
+    if (value == null) return true
+    if (expected === 'string') return typeof value === 'string'
+    if (expected === 'number') return typeof value === 'number'
+    if (expected === 'integer') return typeof value === 'number' && Number.isInteger(value)
+    if (expected === 'boolean') return typeof value === 'boolean'
+    if (expected === 'array') return Array.isArray(value)
+    if (expected === 'object') return typeof value === 'object' && !Array.isArray(value)
+    if (expected === 'null') return value === null
+    return true
   }
 
   // Check types of provided fields
@@ -70,8 +85,23 @@ function validateToolArgs(args, schema) {
     const prop = schema.properties[key]
     if (!prop) continue // unknown field — allow (extensible)
 
+    const actualType = Array.isArray(value) ? 'array' : typeof value
     const expectedType = prop.type
-    let actualType = typeof value
+
+    if (Array.isArray(expectedType)) {
+      if (value != null && !expectedType.some((t) => matchesType(t, value))) {
+        errors.push(`"${key}" should be one of [${expectedType.join(', ')}], got ${actualType}`)
+      }
+      continue
+    }
+
+    if (Array.isArray(prop.anyOf) && !expectedType) {
+      const ok = prop.anyOf.some((branch) => branch && branch.type && matchesType(branch.type, value))
+      if (value != null && !ok) {
+        errors.push(`"${key}" does not match any allowed schema type, got ${actualType}`)
+      }
+      continue
+    }
 
     // Handle type coercion for string fields
     if (expectedType === 'string' && value != null) {
@@ -79,7 +109,6 @@ function validateToolArgs(args, schema) {
         errors.push(`"${key}" should be a string, got array`)
         continue
       }
-      actualType = 'string' // value is coerced to string for this branch
       // Check minLength
       if (prop.minLength && String(value).length < prop.minLength) {
         errors.push(`"${key}" is too short (min ${prop.minLength} chars)`)

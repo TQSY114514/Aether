@@ -221,8 +221,10 @@ function recordSkillUse(name) {
         if (!dbi.run) return
         for (const [name, u] of Object.entries(_usage)) {
           try {
-            dbi.run('INSERT OR REPLACE INTO skill_usage (name, use_count, last_used_at) VALUES (?, ?, ?)',
-              [name, u.count, u.lastUsedAt])
+            dbi.run(
+              'INSERT INTO skill_usage (name, use_count, last_used_at) VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET use_count=excluded.use_count, last_used_at=excluded.last_used_at',
+              [name, u.count, u.lastUsedAt]
+            )
           } catch {}
         }
         try { dbi.saveDatabase() } catch {}
@@ -254,7 +256,17 @@ function loadSkillUsage() {
 const { formatSkillEntries, SKILL_PROMPT_CHAR_BUDGET } = require('./skillsEntries')
 
 function formatSkillsForPrompt() {
-  const skills = getSkills()
+  let skills = getSkills()
+  if (skills.length === 0) return ''
+  try {
+    const dbi = require('../database')
+    if (typeof dbi.allRows === 'function') {
+      const inactive = new Set(
+        (dbi.allRows("SELECT name FROM skill_usage WHERE state IN ('stale', 'archived')") || []).map((r) => r.name)
+      )
+      if (inactive.size > 0) skills = skills.filter((s) => !inactive.has(s.name))
+    }
+  } catch {}
   if (skills.length === 0) return ''
   return formatSkillEntries(skills, _usage, SKILL_PROMPT_CHAR_BUDGET, getHomeDir())
 }

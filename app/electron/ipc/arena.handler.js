@@ -127,6 +127,52 @@ function runVerifyCommand(verifyCommand, taskCwd, signal, expectedExitCode = 0) 
   })
 }
 
+const ARENA_EVIDENCE_TABLE = 'arena_patch_evidence'
+
+function ensureArenaEvidenceTable(db) {
+  if (!db || typeof db.exec !== 'function') return false
+  db.exec(`CREATE TABLE IF NOT EXISTS ${ARENA_EVIDENCE_TABLE} (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER,
+    model_id TEXT,
+    model_name TEXT,
+    provider_name TEXT,
+    task_type TEXT NOT NULL DEFAULT 'general',
+    outcome TEXT NOT NULL,
+    passed INTEGER NOT NULL DEFAULT 0,
+    adopted INTEGER NOT NULL DEFAULT 0,
+    rejected_reason TEXT,
+    files_json TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  )`)
+  return true
+}
+
+function recordArenaPatchEvidence(db, entry) {
+  try {
+    if (!db || typeof db.prepare !== 'function' || !ensureArenaEvidenceTable(db)) return
+    db.prepare(`
+      INSERT INTO ${ARENA_EVIDENCE_TABLE}
+        (session_id, model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason, files_json, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `).run(
+      entry.sessionId ?? null,
+      entry.modelId != null ? String(entry.modelId) : null,
+      entry.modelName ? String(entry.modelName) : null,
+      entry.providerName ? String(entry.providerName) : null,
+      String(entry.taskType || 'general'),
+      String(entry.outcome || 'unknown'),
+      entry.passed ? 1 : 0,
+      entry.adopted ? 1 : 0,
+      entry.rejectedReason ? String(entry.rejectedReason).slice(0, 500) : null,
+      JSON.stringify(Array.isArray(entry.filesModified) ? entry.filesModified : []),
+      new Date().toISOString()
+    )
+  } catch (e) {
+    log.warn('recordArenaPatchEvidence failed:', e?.message || e)
+  }
+}
+
 /**
  * Register all Arena IPC handlers (arena:send, arena:stop, arena:vote, arena:benchmark-*).
  * @param {import('electron').IpcMain} ipcMain
@@ -250,8 +296,9 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
 
     const results = await Promise.all(runs.map(runOne))
     if (abortControllers.get(sessionId) === controller) abortControllers.delete(sessionId)
-    if (persistSession) {
+    if (persistSession && !controller.signal.aborted) {
       for (const r of results) {
+        if (r.error === 'aborted/timeout') continue
         db.addMessage({
           session_id: numericSessionId, role: 'assistant', content: r.content || '',
           model_used: r.model_name, provider_used: null, token_count: r.usage?.total_tokens || null,
@@ -261,7 +308,7 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
       }
       db.touchSession(numericSessionId)
     }
-    return { results }
+    return { results, ...(controller.signal.aborted ? { cancelled: true } : {}) }
   })
 
   ipcMain.handle('arena:stop', (_e, sessionId) => {
@@ -281,7 +328,7 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
   ipcMain.handle('arena:vote', async (_e, data) => {
     const { prompt, winnerModelId, winnerModelName, loserModelIds, loserModelNames, intent } = data
     const detectedIntent = intent || db.classifyIntent(prompt)
-    db.recordArenaVote({ prompt, winnerModelId, winnerModelName, loserModelIds, loserModelNames, intent: detectedIntent })
+    await db.recordArenaVote({ prompt, winnerModelId, winnerModelName, loserModelIds, loserModelNames, intent: detectedIntent })
     return { success: true }
   })
 
@@ -575,10 +622,21 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
     const content = data?.content
     const sessionId = data?.sessionId
     const cwd = data?.cwd
+    const dryRun = data?.dryRun === true
+    const evidenceMeta = {
+      sessionId: sessionId ?? null,
+      modelId: data?.modelId ?? null,
+      modelName: data?.modelName ?? null,
+      providerName: data?.providerName ?? null,
+      taskType: data?.taskType || 'general',
+    }
+    const expectedHashes = data?.expectedHashes && typeof data.expectedHashes === 'object' && !Array.isArray(data.expectedHashes)
+      ? data.expectedHashes
+      : null
     if (!content || typeof content !== 'string') {
       return { ok: false, error: 'empty_content' }
     }
-    const { getWorkspaceRoot, isDangerousRoot, hasUnsafeWindowsPrefix, isSensitivePath } = require('../tools/sandbox')
+    const { getWorkspaceRoot, isAuthorizedWorkspace, isDangerousRoot, hasUnsafeWindowsPrefix, isSensitivePath } = require('../tools/sandbox')
     let fallbackRoot = null
     if (sessionId != null) {
       try {
@@ -607,13 +665,144 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
       wsRoot = fallbackRoot
     }
 
-    if (!wsRoot || !require('fs').existsSync(wsRoot)) {
+    const fsMod = require('fs')
+    if (!wsRoot || !fsMod.existsSync(wsRoot)) {
       return { ok: false, error: 'no_workspace_found' }
+    }
+    if (!isAuthorizedWorkspace(db, wsRoot)) {
+      return { ok: false, error: 'unauthorized_workspace' }
     }
 
     try {
+      const crypto = require('crypto')
+      const hashFile = (absPath) => {
+        try {
+          if (!fsMod.existsSync(absPath)) return null
+          return crypto.createHash('sha256').update(fsMod.readFileSync(absPath)).digest('hex')
+        } catch {
+          return null
+        }
+      }
+
+      // Check baseline hashes before touching any file
+      if (expectedHashes) {
+        const staleFiles = []
+        for (const [relPath, expectedSha] of Object.entries(expectedHashes)) {
+          if (typeof relPath !== 'string' || !relPath) continue
+          const absTarget = path.resolve(wsRoot, relPath)
+          const relCheck = path.relative(wsRoot, absTarget)
+          if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) {
+            return { ok: false, error: 'forbidden_path' }
+          }
+          if (fsMod.existsSync(absTarget)) {
+            try {
+              const realRoot = fsMod.realpathSync(wsRoot)
+              const realTarget = fsMod.realpathSync(absTarget)
+              const realRel = path.relative(realRoot, realTarget)
+              if (realRel.startsWith('..') || path.isAbsolute(realRel)) {
+                return { ok: false, error: 'forbidden_path' }
+              }
+            } catch {
+              return { ok: false, error: 'forbidden_path' }
+            }
+          }
+          const currentSha = hashFile(absTarget)
+          if (currentSha !== expectedSha) {
+            staleFiles.push({ path: relPath, expected: expectedSha, actual: currentSha })
+          }
+        }
+        if (staleFiles.length > 0) {
+          recordArenaPatchEvidence(db, {
+            ...evidenceMeta,
+            outcome: 'stale_patch',
+            passed: false,
+            adopted: false,
+            rejectedReason: 'stale_file_hash',
+            filesModified: staleFiles.map((s) => s.path),
+          })
+          return {
+            ok: false,
+            error: 'stale_file_hash',
+            staleFiles,
+            conflicts: staleFiles.map((s) => `File modified since preview: ${s.path}`),
+          }
+        }
+      }
+
       const { extractAndApplyPatches } = require('../llm/objectiveArena')
+      if (dryRun) {
+        // Preview patches in an isolated temporary directory copy without mutating wsRoot
+        const os = require('os')
+        const tempRoot = fsMod.mkdtempSync(path.join(os.tmpdir(), 'aether-arena-preview-'))
+        try {
+          // Discover referenced candidate paths from unified diffs / SEARCH blocks
+          const candidateSet = new Set()
+          const lines = content.replace(/\r\n/g, '\n').split('\n')
+          let lastTargetPath = null
+          for (let i = 0; i < lines.length; i++) {
+            const rawLine = lines[i]
+            const mUnified = rawLine.match(/^\+\+\+\s+(?:b\/)?(.+?)\s*$/)
+            if (mUnified && mUnified[1] && mUnified[1] !== '/dev/null') candidateSet.add(mUnified[1].trim())
+            const cleaned = rawLine.replace(/^[#*\-\s`]+/, '').replace(/[`:\s]+$/, '').trim()
+            if (cleaned && !rawLine.trim().startsWith('```') && !rawLine.trim().startsWith('<<<<<<<') && !cleaned.includes(' ') && cleaned.length < 240 && (cleaned.includes('/') || cleaned.includes('\\') || /\.[a-z0-9]{1,10}$/i.test(cleaned))) {
+              lastTargetPath = cleaned.replace(/^(?:file|path):\s*/i, '')
+            }
+            if (rawLine.trim() === '<<<<<<< SEARCH' && lastTargetPath) {
+              candidateSet.add(lastTargetPath)
+            }
+          }
+          const beforeHashes = {}
+          const beforeContents = {}
+          for (const rel of candidateSet) {
+            const srcAbs = path.resolve(wsRoot, rel)
+            const relCheck = path.relative(wsRoot, srcAbs)
+            if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+            if (!fsMod.existsSync(srcAbs) || !fsMod.statSync(srcAbs).isFile()) continue
+            const raw = fsMod.readFileSync(srcAbs)
+            beforeHashes[rel] = crypto.createHash('sha256').update(raw).digest('hex')
+            beforeContents[rel] = raw.toString('utf-8')
+            const dstAbs = path.join(tempRoot, relCheck)
+            fsMod.mkdirSync(path.dirname(dstAbs), { recursive: true })
+            fsMod.writeFileSync(dstAbs, raw)
+          }
+          const previewRes = extractAndApplyPatches(tempRoot, content)
+          const previews = (previewRes.filesModified || []).map((rel) => {
+            const normRel = rel.replace(/\\/g, '/')
+            const afterRaw = fsMod.existsSync(path.join(tempRoot, rel))
+              ? fsMod.readFileSync(path.join(tempRoot, rel))
+              : null
+            return {
+              path: normRel,
+              beforeHash: beforeHashes[normRel] ?? beforeHashes[rel] ?? null,
+              afterHash: afterRaw ? crypto.createHash('sha256').update(afterRaw).digest('hex') : null,
+              before: beforeContents[normRel] ?? beforeContents[rel] ?? '',
+              after: afterRaw ? afterRaw.toString('utf-8') : '',
+            }
+          })
+          return {
+            ok: Boolean(previewRes.ok && previewRes.appliedCount > 0),
+            dryRun: true,
+            appliedCount: previewRes.appliedCount,
+            filesModified: previewRes.filesModified,
+            conflicts: previewRes.conflicts,
+            beforeHashes,
+            previews,
+          }
+        } finally {
+          try { fsMod.rmSync(tempRoot, { recursive: true, force: true }) } catch {}
+        }
+      }
+
       const result = extractAndApplyPatches(wsRoot, content)
+      const appliedOk = Boolean(result.ok && result.appliedCount > 0)
+      recordArenaPatchEvidence(db, {
+        ...evidenceMeta,
+        outcome: appliedOk ? 'adopted' : 'conflict',
+        passed: appliedOk,
+        adopted: appliedOk,
+        rejectedReason: appliedOk ? null : (Array.isArray(result.conflicts) && result.conflicts[0] ? String(result.conflicts[0]) : 'conflict'),
+        filesModified: result.filesModified || [],
+      })
       if (result.appliedCount > 0 && sessionId != null && Array.isArray(result.filesModified) && result.filesModified.length > 0) {
         try {
           const shadowGit = require('../llm/shadowGit')
@@ -625,7 +814,7 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
         } catch {}
       }
       return {
-        ok: Boolean(result.ok && result.appliedCount > 0),
+        ok: appliedOk,
         appliedCount: result.appliedCount,
         filesModified: result.filesModified,
         conflicts: result.conflicts,
@@ -686,26 +875,56 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
           const prov = typeof db.getProviderDecrypted === 'function'
             ? db.getProviderDecrypted(m.provider_id)
             : db.getProvider?.(m.provider_id)
-          return { model: m, provider: prov }
+          if (!m || !prov) return null
+          return {
+            ...m,
+            api_url: prov.api_url ?? m.api_url,
+            api_key: prov.api_key ?? m.api_key,
+            api_format: prov.api_format ?? m.api_format,
+            provider_name: prov.name ?? m.provider_name,
+          }
         })
-        .filter((x) => x.model && x.provider)
+        .filter(Boolean)
 
-      const { runEvolutionLoop } = require('../llm/objectiveArena')
-      return await runEvolutionLoop({
-        db,
-        sessionId: data?.sessionId ?? null,
-        workspaceDir: wsRoot,
-        goal: data?.goal || '',
-        models: selected,
-        verifyCommand: data?.verifyCommand || null,
-        spendCapUsd: data?.spendCapUsd ?? 1.0,
-        allowedModels: Array.isArray(data?.allowedModels) ? data.allowedModels : selected.map((x) => x.model.model_name),
-        confirmed: data?.confirmed === true,
-        acceptanceCriteria: data?.acceptanceCriteria || '',
-      })
+      const evoKey = `evolution:${data?.sessionId ?? 'global'}`
+      const prevEvo = abortControllers.get(evoKey)
+      if (prevEvo) { try { prevEvo.abort() } catch {} }
+      const evoCtrl = new AbortController()
+      abortControllers.set(evoKey, evoCtrl)
+      try {
+        const { runEvolutionLoop } = require('../llm/objectiveArena')
+        return await runEvolutionLoop({
+          db,
+          sessionId: data?.sessionId ?? null,
+          workspaceDir: wsRoot,
+          goal: data?.goal || '',
+          models: selected,
+          verifyCommand: data?.verifyCommand || null,
+          spendCapUsd: data?.spendCapUsd ?? 1.0,
+          allowedModels: Array.isArray(data?.allowedModels) ? data.allowedModels : selected.map((x) => x.model_name),
+          confirmed: data?.confirmed === true,
+          acceptanceCriteria: data?.acceptanceCriteria || '',
+          signal: evoCtrl.signal,
+        })
+      } finally {
+        if (abortControllers.get(evoKey) === evoCtrl) abortControllers.delete(evoKey)
+      }
     } catch (err) {
       return { ok: false, error: err?.message || String(err) }
     }
+  })
+
+  ipcMain.handle('arena:stop-evolution', (_e, sessionId) => {
+    const evoKey = `evolution:${sessionId ?? 'global'}`
+    const c = abortControllers.get(evoKey)
+    if (c) {
+      if (c.signal && c.signal.aborted) {
+        return { ok: true, stopped: false }
+      }
+      try { c.abort() } catch {}
+      return { ok: true, stopped: true }
+    }
+    return { ok: true, stopped: false }
   })
 
   ipcMain.handle('arena:list-evolution-refs', (_e, { sessionId, cwd, runId } = {}) => {
@@ -720,6 +939,43 @@ function registerArenaHandlers(ipcMain, db, getWebContents = () => null) {
       return { ok: true, refs: shadowGit.listCandidateRefs(sessionId, wsRoot, runId || undefined) }
     } catch (err) {
       return { ok: false, refs: [], error: err?.message || String(err) }
+    }
+  })
+
+  ipcMain.handle('arena:evidence:summary', (_e, { taskType = 'general', minSamples = 3 } = {}) => {
+    try {
+      const { evaluateCandidates } = require('../llm/arenaEvidence')
+      if (!db || typeof db.prepare !== 'function' || !ensureArenaEvidenceTable(db)) {
+        return { ok: true, ...evaluateCandidates([], { taskType, minSamples }) }
+      }
+      const rows = db.prepare(
+        `SELECT model_id, model_name, provider_name, task_type, outcome, passed, adopted, rejected_reason
+         FROM ${ARENA_EVIDENCE_TABLE}
+         WHERE model_id IS NOT NULL AND task_type = ?
+         ORDER BY id DESC LIMIT 500`
+      ).all(String(taskType || 'general'))
+      const records = rows.map((r) => ({
+        modelId: r.model_id,
+        modelName: r.model_name || r.model_id,
+        providerName: r.provider_name || null,
+        taskType: r.task_type || 'general',
+        passed: Boolean(r.passed),
+        adopted: Boolean(r.adopted),
+        rejectedReason: r.rejected_reason || null,
+      }))
+      return { ok: true, ...evaluateCandidates(records, { taskType: String(taskType || 'general'), minSamples: Number(minSamples) || 3 }) }
+    } catch (err) {
+      return {
+        ok: false,
+        outcome: 'no_valid_candidate',
+        taskType: String(taskType || 'general'),
+        winner: null,
+        tiedModels: [],
+        allowManualPick: true,
+        summary: err?.message || String(err),
+        models: [],
+        error: err?.message || String(err),
+      }
     }
   })
 }

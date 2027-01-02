@@ -103,6 +103,7 @@ function parseSearchReplaceBlocks(text) {
  */
 function applyHunks(original, hunks) {
   const rawText = Array.isArray(original) ? original.join('\n') : String(original || '')
+  const useCRLF = rawText.includes('\r\n')
   const norm = normalizeLineEndings(rawText)
   const fileLines = norm.split('\n')
 
@@ -154,8 +155,9 @@ function applyHunks(original, hunks) {
       }
     }
 
-    // 2. Fallback: Search globally across the whole file
+    // 2. Fallback: Search globally across the whole file — reject if ambiguous
     if (matchOffset < 0 && ctxLines.length > 0) {
+      const globalMatches = []
       for (let start = 0; start <= result.length - ctxLines.length; start++) {
         let ok = true
         for (let ci = 0; ci < ctxLines.length; ci++) {
@@ -164,15 +166,20 @@ function applyHunks(original, hunks) {
             break
           }
         }
-        if (ok) {
-          matchOffset = start
-          break
-        }
+        if (ok) globalMatches.push(start)
+      }
+      if (globalMatches.length === 1) {
+        matchOffset = globalMatches[0]
+      } else if (globalMatches.length > 1) {
+        const lineNums = globalMatches.map((m) => m + 1).join(', ')
+        conflicts.push(`hunk at line ${hunk.oldStart}: ambiguous global match at lines (${lineNums}). Re-read local context to disambiguate.`)
+        continue
       }
     }
 
-    // 3. Fallback: Whitespace-tolerant search (trimming line endings/trailing spaces)
+    // 3. Fallback: Whitespace-tolerant search — reject if ambiguous
     if (matchOffset < 0 && ctxLines.length > 0) {
+      const wsMatches = []
       for (let start = 0; start <= result.length - ctxLines.length; start++) {
         let ok = true
         for (let ci = 0; ci < ctxLines.length; ci++) {
@@ -181,10 +188,14 @@ function applyHunks(original, hunks) {
             break
           }
         }
-        if (ok) {
-          matchOffset = start
-          break
-        }
+        if (ok) wsMatches.push(start)
+      }
+      if (wsMatches.length === 1) {
+        matchOffset = wsMatches[0]
+      } else if (wsMatches.length > 1) {
+        const lineNums = wsMatches.map((m) => m + 1).join(', ')
+        conflicts.push(`hunk at line ${hunk.oldStart}: ambiguous whitespace-tolerant match at lines (${lineNums}). Re-read local context to disambiguate.`)
+        continue
       }
     }
 
@@ -201,7 +212,8 @@ function applyHunks(original, hunks) {
     applied++
   }
 
-  return { content: result.join('\n'), applied, conflicts }
+  const joined = result.join('\n')
+  return { content: useCRLF ? joined.replace(/\n/g, '\r\n') : joined, applied, conflicts }
 }
 
 /**
@@ -239,17 +251,45 @@ function formatWithHashlines(content) {
 }
 
 /**
+ * Format content using OMP-style `LINE:HASH|content` tags (1-indexed).
+ * @param {string} content
+ * @returns {string}
+ */
+function formatWithLineHashlines(content) {
+  const lines = normalizeLineEndings(content).split('\n')
+  return lines.map((line, i) => `${i + 1}:${computeLineHash(line)}|${line}`).join('\n')
+}
+
+/**
+ * Render surrounding lines with live `LINE:HASH|content` anchors for stale-anchor recovery.
+ * @param {string[]} lines
+ * @param {number} centerIdx 0-based index
+ * @param {number} [radius=3]
+ * @returns {string}
+ */
+function formatSurroundingAnchors(lines, centerIdx, radius = 3) {
+  if (!Array.isArray(lines) || lines.length === 0) return ''
+  const clamped = Math.max(0, Math.min(lines.length - 1, Number.isFinite(centerIdx) ? centerIdx : 0))
+  const start = Math.max(0, clamped - radius)
+  const end = Math.min(lines.length - 1, clamped + radius)
+  const out = []
+  for (let i = start; i <= end; i++) {
+    out.push(`${i + 1}:${computeLineHash(lines[i])}|${lines[i]}`)
+  }
+  return out.join('\n')
+}
+
+/**
  * Parse oh-my-pi/omp-inspired hashline edit blocks.
  * Formats:
  *   <<<<<<< HASH startHash..endHash
+ *   <<<<<<< HASH startLine:startHash..endLine:endHash
  *   replacement lines
  *   >>>>>>>
  *   or:
  *   @@ #startHash..#endHash @@
+ *   @@ startLine:startHash..endLine:endHash @@
  *   replacement lines
- *
- * @param {string} text
- * @returns {Array<{ startHash: string, endHash: string, replace: string }>}
  */
 function cleanReplaceLines(lines) {
   const copy = [...lines]
@@ -259,48 +299,57 @@ function cleanReplaceLines(lines) {
   return copy.join('\n')
 }
 
+function parseAnchorToken(raw) {
+  const m = String(raw || '').trim().match(/^(?:(\d+):|#)?([0-9a-fA-F]{4,8})$/i)
+  if (!m) return null
+  return {
+    line: m[1] ? parseInt(m[1], 10) : null,
+    hash: m[2].toLowerCase(),
+  }
+}
+
 function parseHashlineBlocks(text) {
   const norm = normalizeLineEndings(text)
   const lines = norm.split('\n')
   const blocks = []
   let state = 'outside'
-  let currentStartHash = null
-  let currentEndHash = null
+  let currentStart = null
+  let currentEnd = null
   let currentReplace = []
+
+  const flush = () => {
+    if (!currentStart) return
+    const end = currentEnd || currentStart
+    blocks.push({
+      startHash: currentStart.hash,
+      endHash: end.hash,
+      ...(currentStart.line != null ? { startLine: currentStart.line } : {}),
+      ...(end.line != null ? { endLine: end.line } : {}),
+      replace: cleanReplaceLines(currentReplace),
+    })
+  }
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]
     const trimmed = line.trim()
 
-    // Pattern 1: <<<<<<< HASH [start] (optional ..[end])
-    const blockMatch = trimmed.match(/^<{7}\s*HASH\s+([0-9a-fA-F]{4,8})(?:\.\.([0-9a-fA-F]{4,8}))?/i)
+    // Pattern 1: <<<<<<< HASH [line:]hash (optional ..[line:]hash)
+    const blockMatch = trimmed.match(/^<{7}\s*HASH\s+((?:\d+:|#)?[0-9a-fA-F]{4,8})(?:\.\.((?:\d+:|#)?[0-9a-fA-F]{4,8}))?/i)
     if (blockMatch) {
-      if (state === 'replace') {
-        blocks.push({
-          startHash: currentStartHash.toLowerCase(),
-          endHash: (currentEndHash || currentStartHash).toLowerCase(),
-          replace: cleanReplaceLines(currentReplace),
-        })
-      }
-      currentStartHash = blockMatch[1]
-      currentEndHash = blockMatch[2] || null
+      if (state === 'replace') flush()
+      currentStart = parseAnchorToken(blockMatch[1])
+      currentEnd = blockMatch[2] ? parseAnchorToken(blockMatch[2]) : null
       currentReplace = []
       state = 'replace'
       continue
     }
 
-    // Pattern 2: @@ #[start]..#[end] @@ or @@ #[start] @@
-    const hunkMatch = trimmed.match(/^@@\s*#([0-9a-fA-F]{4,8})(?:\.\.#?([0-9a-fA-F]{4,8}))?\s*@@/i)
+    // Pattern 2: @@ #[start]..#[end] @@ or @@ line:hash..line:hash @@
+    const hunkMatch = trimmed.match(/^@@\s*((?:\d+:|#)[0-9a-fA-F]{4,8})(?:\.\.((?:\d+:|#)?[0-9a-fA-F]{4,8}))?\s*@@/i)
     if (hunkMatch) {
-      if (state === 'replace') {
-        blocks.push({
-          startHash: currentStartHash.toLowerCase(),
-          endHash: (currentEndHash || currentStartHash).toLowerCase(),
-          replace: cleanReplaceLines(currentReplace),
-        })
-      }
-      currentStartHash = hunkMatch[1]
-      currentEndHash = hunkMatch[2] || null
+      if (state === 'replace') flush()
+      currentStart = parseAnchorToken(hunkMatch[1])
+      currentEnd = hunkMatch[2] ? parseAnchorToken(hunkMatch[2]) : null
       currentReplace = []
       state = 'replace'
       continue
@@ -312,14 +361,10 @@ function parseHashlineBlocks(text) {
         continue
       }
       if (trimmed.startsWith('>>>>>>>')) {
-        blocks.push({
-          startHash: currentStartHash.toLowerCase(),
-          endHash: (currentEndHash || currentStartHash).toLowerCase(),
-          replace: cleanReplaceLines(currentReplace),
-        })
+        flush()
         state = 'outside'
-        currentStartHash = null
-        currentEndHash = null
+        currentStart = null
+        currentEnd = null
         currentReplace = []
         continue
       }
@@ -334,25 +379,20 @@ function parseHashlineBlocks(text) {
     }
   }
 
-  if (state === 'replace' && currentStartHash) {
-    blocks.push({
-      startHash: currentStartHash.toLowerCase(),
-      endHash: (currentEndHash || currentStartHash).toLowerCase(),
-      replace: cleanReplaceLines(currentReplace),
-    })
-  }
+  if (state === 'replace' && currentStart) flush()
 
   return blocks
 }
 
 /**
  * Apply hashline edit blocks to file content.
- * @param {string} content
- * @param {Array<{ startHash: string, endHash: string, replace: string }>} blocks
- * @returns {{ content: string, applied: number, conflicts: string[] }}
+ * Line numbers (when present) act as disambiguation hints; content hash is authoritative.
+ * On stale anchor mismatch, returns surrounding live `LINE:HASH|content` lines for fast recovery.
  */
 function applyHashlinePatch(content, blocks) {
-  const norm = normalizeLineEndings(content)
+  const original = String(content ?? '')
+  const useCRLF = original.includes('\r\n')
+  const norm = normalizeLineEndings(original)
   let lines = norm.split('\n')
   let applied = 0
   const conflicts = []
@@ -360,43 +400,86 @@ function applyHashlinePatch(content, blocks) {
   for (const block of blocks) {
     const sHash = block.startHash.toLowerCase()
     const eHash = block.endHash ? block.endHash.toLowerCase() : sHash
+    const startHintIdx = Number.isInteger(block.startLine) && block.startLine >= 1 ? block.startLine - 1 : -1
+    const endHintIdx = Number.isInteger(block.endLine) && block.endLine >= 1 ? block.endLine - 1 : startHintIdx
 
     let startIdx = -1
-    for (let i = 0; i < lines.length; i++) {
-      if (computeLineHash(lines[i]) === sHash) {
-        startIdx = i
-        break
+    if (startHintIdx >= 0 && startHintIdx < lines.length && computeLineHash(lines[startHintIdx]) === sHash) {
+      startIdx = startHintIdx
+    } else {
+      const startMatches = []
+      for (let i = 0; i < lines.length; i++) {
+        if (computeLineHash(lines[i]) === sHash) startMatches.push(i)
       }
-    }
-
-    if (startIdx === -1) {
-      conflicts.push(`Hashline start anchor [#${sHash}] not found in file.`)
-      continue
+      if (startMatches.length === 0) {
+        const hint = formatSurroundingAnchors(lines, startHintIdx >= 0 ? startHintIdx : 0, 3)
+        conflicts.push(
+          `Hashline start anchor [#${sHash}]${block.startLine ? ` (hint line ${block.startLine})` : ''} not found in file.` +
+          (hint ? `\nNearby live anchors:\n${hint}` : '')
+        )
+        continue
+      }
+      if (startMatches.length > 1) {
+        if (startHintIdx >= 0) {
+          // Pick closest match within ±5 lines only if strictly unique minimum distance
+          const near = startMatches
+            .map((idx) => ({ idx, dist: Math.abs(idx - startHintIdx) }))
+            .filter((x) => x.dist <= 5)
+            .sort((a, b) => a.dist - b.dist)
+          if (near.length >= 1 && (near.length === 1 || near[0].dist < near[1].dist)) {
+            startIdx = near[0].idx
+          }
+        }
+        if (startIdx < 0) {
+          const lineNums = startMatches.map((i) => `${i + 1}:${sHash}`).join(', ')
+          conflicts.push(`Ambiguous hashline start anchor [#${sHash}] matched multiple lines (${lineNums}). Re-read local context to disambiguate.`)
+          continue
+        }
+      } else {
+        startIdx = startMatches[0]
+      }
     }
 
     let endIdx = -1
-    for (let j = startIdx; j < lines.length; j++) {
-      if (computeLineHash(lines[j]) === eHash) {
-        endIdx = j
-        break
+    const isSingleLineAnchor = sHash === eHash && endHintIdx === startHintIdx
+    if (isSingleLineAnchor) {
+      endIdx = startIdx
+    } else if (endHintIdx >= startIdx && endHintIdx < lines.length && computeLineHash(lines[endHintIdx]) === eHash) {
+      endIdx = endHintIdx
+    } else {
+      const endMatches = []
+      for (let j = startIdx; j < lines.length; j++) {
+        if (computeLineHash(lines[j]) === eHash) endMatches.push(j)
       }
+      if (endMatches.length === 0) {
+        const hint = formatSurroundingAnchors(lines, endHintIdx >= 0 ? endHintIdx : startIdx, 3)
+        conflicts.push(
+          `Hashline end anchor [#${eHash}] not found after start anchor [#${sHash}].` +
+          (hint ? `\nNearby live anchors:\n${hint}` : '')
+        )
+        continue
+      }
+      if (endMatches.length > 1) {
+        const lineNums = endMatches.map((j) => `${j + 1}:${eHash}`).join(', ')
+        conflicts.push(`Ambiguous hashline end anchor [#${eHash}] matched multiple lines after start [#${sHash}] (${lineNums}). Re-read local context to disambiguate.`)
+        continue
+      }
+      endIdx = endMatches[0]
     }
 
-    if (endIdx === -1) {
-      conflicts.push(`Hashline end anchor [#${eHash}] not found after start anchor [#${sHash}].`)
-      continue
-    }
-
-    const replacementLines = block.replace ? block.replace.split('\n') : []
+    const replacementLines = block.replace ? normalizeLineEndings(block.replace).split('\n') : []
     lines.splice(startIdx, endIdx - startIdx + 1, ...replacementLines)
     applied++
   }
 
-  return { content: lines.join('\n'), applied, conflicts }
+  const joined = lines.join('\n')
+  return { content: useCRLF ? joined.replace(/\n/g, '\r\n') : joined, applied, conflicts }
 }
 
 function applySearchReplace(content, blocks) {
-  let cur = normalizeLineEndings(content)
+  const original = String(content ?? '')
+  const useCRLF = original.includes('\r\n')
+  let cur = normalizeLineEndings(original)
   let applied = 0
   const conflicts = []
 
@@ -406,6 +489,16 @@ function applySearchReplace(content, blocks) {
 
     const idx = cur.indexOf(s)
     if (idx !== -1) {
+      if (s.length > 0 && cur.indexOf(s, idx + 1) !== -1) {
+        let count = 0
+        let pos = 0
+        while ((pos = cur.indexOf(s, pos)) !== -1) {
+          count++
+          pos += Math.max(1, s.length)
+        }
+        conflicts.push(`Ambiguous SEARCH block matched ${count} occurrences. Include surrounding context lines to disambiguate.`)
+        continue
+      }
       cur = cur.slice(0, idx) + r + cur.slice(idx + s.length)
       applied++
       continue
@@ -421,7 +514,7 @@ function applySearchReplace(content, blocks) {
     }
   }
 
-  return { content: cur, applied, conflicts }
+  return { content: useCRLF ? cur.replace(/\n/g, '\r\n') : cur, applied, conflicts }
 }
 
 /**
@@ -433,7 +526,7 @@ function applySearchReplace(content, blocks) {
 function applyAnyPatch(originalContent, patchText) {
   const normPatch = normalizeLineEndings(patchText)
 
-  if (normPatch.includes('<<<<<<< HASH') || /@@\s*#[0-9a-fA-F]+/i.test(normPatch)) {
+  if (normPatch.includes('<<<<<<< HASH') || /@@\s*(?:\d+:|#)[0-9a-fA-F]+/i.test(normPatch)) {
     const blocks = parseHashlineBlocks(normPatch)
     if (blocks.length > 0) {
       const res = applyHashlinePatch(originalContent, blocks)
@@ -457,6 +550,8 @@ function applyAnyPatch(originalContent, patchText) {
 module.exports = {
   computeLineHash,
   formatWithHashlines,
+  formatWithLineHashlines,
+  formatSurroundingAnchors,
   parseHashlineBlocks,
   applyHashlinePatch,
   parseUnifiedDiff,

@@ -2103,8 +2103,8 @@ describe('Aether 3.0 Production Architecture E2E Test Suite', () => {
       it('T1-F24-05: Tool schemas include required parameter validation', () => {
         const { TOOLS } = require('../electron/tools/registry')
         const probeTool = TOOLS.find((t: any) => t.name === 'probe_model_health')
-        expect(probeTool?.parameters?.required).toContain('providerId')
-        expect(probeTool?.parameters?.required).toContain('modelId')
+        expect(probeTool?.parameters?.properties?.targets?.items?.required).toContain('providerId')
+        expect(probeTool?.parameters?.properties?.targets?.items?.required).toContain('modelId')
       })
     })
 

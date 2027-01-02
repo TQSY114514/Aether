@@ -1309,6 +1309,26 @@ function deleteSession(id) {
       try {
         db.prepare("DELETE FROM settings WHERE key = ?").run(`auto_delivery.${targetId}`);
       } catch {}
+      try {
+        db.prepare("DELETE FROM subagent_mailbox WHERE root_session_id = ?").run(String(targetId));
+      } catch {}
+      try {
+        db.prepare("DELETE FROM subagent_tombstones WHERE root_session_id = ? OR subagent_id = ?").run(String(targetId), String(targetId));
+      } catch {}
+      try {
+        const tasks = db.prepare("SELECT id, config FROM scheduled_task").all();
+        const sidNum = Number(targetId);
+        const sidStr = String(targetId);
+        for (const t of tasks) {
+          let cfg = null;
+          try { cfg = JSON.parse(t.config || "null"); } catch { cfg = null; }
+          if (!cfg || typeof cfg !== "object") continue;
+          const ref = cfg.sessionId ?? cfg.targetSessionId ?? cfg.session_id;
+          if (ref != null && (String(ref) === sidStr || (Number.isFinite(sidNum) && Number(ref) === sidNum))) {
+            db.prepare("DELETE FROM scheduled_task WHERE id = ?").run(t.id);
+          }
+        }
+      } catch {}
       db.prepare("DELETE FROM session WHERE id = ?").run(targetId);
     }
     deleteSingle(sid);
@@ -2303,8 +2323,12 @@ function resolveMemoryConflict(keepId, removeId) {
     db.prepare("DELETE FROM memory WHERE id = ?").run(removeId);
   } catch {}
   try {
-    db.prepare("UPDATE memory SET conflicts_with = NULL WHERE id = ?").run(
+    db.prepare("DELETE FROM memories_fts WHERE memory_id = ?").run(Number(removeId));
+  } catch {}
+  try {
+    db.prepare("UPDATE memory SET conflicts_with = NULL WHERE id = ? OR conflicts_with = ?").run(
       keepId,
+      removeId,
     );
   } catch {}
 }
@@ -2312,9 +2336,10 @@ function resolveMemoryConflict(keepId, removeId) {
 // ===== Skill Usage & Success Rate =====
 function recordSkillResult(name, success) {
   try {
+    const ok = success ? 1 : 0;
     db.prepare(
       "INSERT INTO skill_success (name, total_uses, successes, last_result) VALUES (?, 1, ?, ?) ON CONFLICT(name) DO UPDATE SET total_uses=total_uses+1, successes=successes+?, last_result=?, updated_at=CURRENT_TIMESTAMP",
-    ).run(name, success ? 1 : 0, success ? 1 : 0, success ? 1 : 0);
+    ).run(name, ok, ok, ok, ok);
   } catch {}
 }
 function getSkillStats() {

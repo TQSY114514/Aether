@@ -199,12 +199,18 @@ function loadPatterns(db) {
       try { tools = JSON.parse(row.tools) } catch { tools = [row.signature] }
       let params = null
       try { params = JSON.parse(row.params_json || 'null') } catch { params = null }
+      // replay.js shares skill_patterns with object params_json ({ sessionId, recordedAt }); skip those rows.
+      if (params && typeof params === 'object' && !Array.isArray(params)) continue
       _patterns.set(row.signature, {
         count: row.count || 1,
         lastSeen: new Date(row.last_seen || Date.now()).getTime(),
         tools,
         params: Array.isArray(params) ? params : null,
       })
+    }
+    if (_patterns.size > MAX_PATTERNS) {
+      const sorted = Array.from(_patterns.entries()).sort((a, b) => a[1].lastSeen - b[1].lastSeen)
+      for (const [sig] of sorted.slice(0, _patterns.size - MAX_PATTERNS)) _patterns.delete(sig)
     }
   } catch (e) {
     log.warn('skillSelfCreate: loadPatterns failed:', e.message)
@@ -227,7 +233,9 @@ function detectAndDraft(db) {
 
     const skillName = 'auto-' + sig.replace(/[^a-z0-9_-]/gi, '-').toLowerCase().slice(0, 50)
     const description = `Auto-drafted workflow: ${p.tools.join(' → ')}`
-    const body = generateSkillBody(skillName, p.tools, p.params)
+    const skillDraftLifecycle = require('./skillDraftLifecycle')
+    const rawBody = generateSkillBody(skillName, p.tools, p.params)
+    const { text: body } = skillDraftLifecycle.sanitizeSkillBody(rawBody)
 
     // Write SKILL.md to auto-drafts directory
     const ws = getWorkspaceRoot()
@@ -235,6 +243,16 @@ function detectAndDraft(db) {
     const draftsDir = path.join(ws, '.aetherai', 'skills', 'auto')
     const skillDir = path.join(draftsDir, skillName)
     try {
+      if (db && typeof db.exec === 'function' && typeof db.prepare === 'function') {
+        skillDraftLifecycle.createProjectDraft(db, {
+          projectScope: ws,
+          skillName,
+          body,
+          source: { signature: sig, tools: p.tools, count: p.count, from: 'detectAndDraft' },
+          evidencePassed: true,
+          hadFailure: false,
+        })
+      }
       fs.mkdirSync(skillDir, { recursive: true })
       fs.writeFileSync(path.join(skillDir, 'SKILL.md'), body, 'utf8')
       // Record that we drafted it
@@ -296,14 +314,44 @@ function pickBestTemplate(bucket) {
 // applied automatically (the "auto-apply" step of the self-evolution loop),
 // instead of sitting in the review drafts dir. Registers it with the skills
 // loader in O(1) so it's live immediately.
-function promoteToLive(db, signature) {
+// Routes through skillDraftLifecycle so secrets are scrubbed, bad experiences
+// are rejected, project scope is isolated, and real SQLite DBs require explicit
+// user approval (`options.userApproved === true`) before writing live skills.
+function promoteToLive(db, signature, options = {}) {
   const p = _patterns.get(signature)
   if (!p) return null
+  if (options.hadFailure === true || options.evidencePassed === false) return null
+  const skillDraftLifecycle = require('./skillDraftLifecycle')
   const skillName = 'auto-' + signature.replace(/[^a-z0-9_-]/gi, '-').toLowerCase().slice(0, 50)
   const description = `Auto-drafted workflow: ${p.tools.join(' → ')}`
-  const body = generateSkillBody(skillName, p.tools, p.params)
-  const ws = getWorkspaceRoot()
+  const rawBody = generateSkillBody(skillName, p.tools, p.params)
+  const { text: body } = skillDraftLifecycle.sanitizeSkillBody(rawBody)
+  const ws = options.projectScope || getWorkspaceRoot()
   if (!ws) return null
+
+  const hasSqlite = Boolean(db && typeof db.exec === 'function' && typeof db.prepare === 'function')
+  if (hasSqlite) {
+    const draftRes = skillDraftLifecycle.createProjectDraft(db, {
+      projectScope: ws,
+      skillName,
+      body,
+      source: { signature, tools: p.tools, count: p.count, from: 'promoteToLive' },
+      evidencePassed: options.evidencePassed !== false,
+      hadFailure: Boolean(options.hadFailure),
+    })
+    if (!draftRes.ok) return null
+    if (options.userApproved !== true) {
+      log.info(`skillSelfCreate: staged "${skillName}" as project-scoped draft v${draftRes.version} (approval required)`)
+      return null
+    }
+    const enabledRes = skillDraftLifecycle.enableDraft(db, {
+      projectScope: ws,
+      skillName,
+      userApproved: true,
+    })
+    if (!enabledRes.ok) return null
+  }
+
   const liveDir = path.join(ws, '.aetherai', 'skills', skillName)
   try {
     fs.mkdirSync(liveDir, { recursive: true })
@@ -329,13 +377,13 @@ function promoteToLive(db, signature) {
 // auto-drafted tool-pattern skill whose tool names/signature relate to the
 // habit's imperative, so the user's standing preference becomes an applied
 // agent skill. Safe no-op when nothing matches.
-function promoteToLiveFromHabit(db, imperative) {
+function promoteToLiveFromHabit(db, imperative, options = {}) {
   const tokens = String(imperative || '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)
   const promoted = []
   for (const [sig, p] of _patterns) {
     const haystack = (sig + ' ' + p.tools.join(' ')).toLowerCase()
     if (tokens.some(tok => tok.length > 2 && haystack.includes(tok))) {
-      const name = promoteToLive(db, sig)
+      const name = promoteToLive(db, sig, options)
       if (name) promoted.push(name)
     }
   }

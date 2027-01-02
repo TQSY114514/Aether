@@ -87,12 +87,12 @@ async function detectAndLearn({ db, provider, model, userMessage, assistantReply
 function isProposed(db, key) {
   try {
     const row = db.prepare('SELECT proposed FROM user_habit WHERE key=?').get(key)
-    return Number(row?.proposed) === 1
+    return Number(row?.proposed) >= 1
   } catch { return false }
 }
 
 function markProposed(db, key) {
-  try { db.run('UPDATE user_habit SET proposed=1 WHERE key=?', [key]) } catch {}
+  try { db.run('UPDATE user_habit SET proposed=1 WHERE key=? AND COALESCE(proposed, 0) = 0', [key]) } catch {}
 }
 
 // User accepted → promote now (rewrites the user-habits skill).
@@ -105,7 +105,7 @@ function confirmHabit(db, key) {
   // auto-applied (user preference → agent skill → applied).
   try {
     const row = readHabit(db, key)
-    if (row && row.imperative) require('./skillSelfCreate').promoteToLiveFromHabit(db, row.imperative)
+    if (row && row.imperative) require('./skillSelfCreate').promoteToLiveFromHabit(db, row.imperative, { userApproved: true })
   } catch {}
 }
 
@@ -124,8 +124,16 @@ function normalizeKey(s) {
 // The `proposed` column is migrated at database.js init time (run once per app start).
 function bumpOccurrence(db, key, imperative, reason) {
   try {
-    db.run('INSERT INTO user_habit (key, imperative, reason, occurrences) VALUES (?, ?, ?, 1) ON CONFLICT(key) DO UPDATE SET occurrences=occurrences+1, last_seen=CURRENT_TIMESTAMP, imperative=excluded.imperative, reason=excluded.reason',
-      [key, imperative, reason])
+    db.run(
+      `INSERT INTO user_habit (key, imperative, reason, occurrences) VALUES (?, ?, ?, 1)
+       ON CONFLICT(key) DO UPDATE SET
+         occurrences = occurrences + 1,
+         last_seen = CURRENT_TIMESTAMP,
+         proposed = CASE WHEN lower(trim(user_habit.imperative)) != lower(trim(excluded.imperative)) THEN 0 ELSE user_habit.proposed END,
+         imperative = excluded.imperative,
+         reason = excluded.reason`,
+      [key, imperative, reason]
+    )
   } catch {}
   let occ = 0
   try {
@@ -141,9 +149,9 @@ function promoteToSkill(db) {
     const { app } = require('electron')
     const skillsDir = path.join(app.getPath('userData'), 'skills', HABIT_DIRNAME)
     fs.mkdirSync(skillsDir, { recursive: true })
-    const habits = readHabits(db, PROMOTE_THRESHOLD)
+    const habits = readConfirmedHabits(db)
     if (habits.length === 0) {
-      // no habits → remove the skill file so it stops applying
+      // no confirmed habits → remove the skill file so it stops applying
       try { fs.unlinkSync(path.join(skillsDir, 'SKILL.md')) } catch {}
       return
     }
@@ -167,6 +175,12 @@ ${body}
   } catch (e) {
     log.warn('promote failed:', e && e.message)
   }
+}
+
+function readConfirmedHabits(db) {
+  try {
+    return db.prepare('SELECT key, imperative, reason, occurrences FROM user_habit WHERE proposed = 2 ORDER BY occurrences DESC, last_seen DESC').all()
+  } catch { return [] }
 }
 
 function readHabits(db, minOccurrences = 1) {

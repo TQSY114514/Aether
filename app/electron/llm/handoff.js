@@ -172,6 +172,26 @@ function collectFallbackFiles(history) {
   return Array.from(files)
 }
 
+function formatVerbatimTail(history, maxMsgs = 6, maxChars = 2400) {
+  const usable = (Array.isArray(history) ? history : [])
+    .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
+  if (usable.length === 0) return ''
+  const tail = usable.slice(-maxMsgs)
+  const parts = []
+  let used = 0
+  for (let i = tail.length - 1; i >= 0; i--) {
+    const m = tail[i]
+    const label = m.role === 'user' ? 'User' : 'Assistant'
+    const text = sanitizeUntrustedBlock(m.content.trim())
+    const entry = `**${label}**: ${text}`
+    if (used + entry.length > maxChars && parts.length > 0) break
+    const clipped = entry.length > maxChars ? `${entry.slice(0, maxChars - 1)}…` : entry
+    parts.unshift(clipped)
+    used += clipped.length
+  }
+  return parts.join('\n\n')
+}
+
 function buildFallbackDraft({ session, history, goal, errorAnchors, plan }) {
   const cleanGoal = String(goal || '').trim()
   const userMsgs = history.filter(m => m && m.role === 'user' && typeof m.content === 'string' && m.content.trim())
@@ -192,9 +212,12 @@ function buildFallbackDraft({ session, history, goal, errorAnchors, plan }) {
     ? lastAssistant.content.trim().slice(0, 600)
     : 'Continuing work from the parent session.'
 
+  const verbatimTail = formatVerbatimTail(history)
+
   const sections = [
     `## Objective\n${objective}`,
     `## Context & Decisions\n${summarySnippet}`,
+    ...(verbatimTail ? [`## Recent Messages (Verbatim)\n${verbatimTail}`] : []),
     `## Files & Locations\n${files.length ? files.map(f => `- ${f}`).join('\n') : '- (Specify target files here)'}`,
     `## Plan & Progress\n${planLines.join('\n')}`,
     `## Verification & Open Errors\n${errorLines.join('\n')}`,
@@ -648,5 +671,6 @@ module.exports = {
   commitHandoff,
   deriveHandoffTitle,
   buildFallbackDraft,
+  formatVerbatimTail,
   buildCompactSessionDigest,
 }

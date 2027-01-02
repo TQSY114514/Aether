@@ -26,7 +26,7 @@ import {
   type PreviewTarget, type WorkspaceTab,
 } from './workspaceState'
 import {
-  extractWorkspaceBasename, getArtifactKindLabel,
+  buildNeedsYouItems, extractWorkspaceBasename, getArtifactKindLabel,
   isSafeGitHubPrUrl, normalizePullRequests, OVERVIEW_DEFAULT_ARTIFACT_LIMIT,
   OVERVIEW_DEFAULT_PR_LIMIT, OVERVIEW_DEFAULT_SUBAGENT_LIMIT, sliceWithOverflow,
   type OverviewPullRequest,
@@ -69,6 +69,7 @@ export default function OverviewPanel({
   const subagentsByMessage = useStore((s) => s.subagentsByMessage)
   const permissionRequests = useStore((s) => s.permissionRequests)
   const pendingQuestions = useStore((s) => s.pendingQuestions)
+  const sessionStatusById = useStore((s) => s.sessionStatusById)
   const sessions = useStore((s) => s.sessions)
   const selectSession = useStore((s) => s.selectSession)
   const { toast } = useUI()
@@ -93,16 +94,6 @@ export default function OverviewPanel({
   const [menuOpen, setMenuOpen] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
   const refreshSeqRef = useRef(0)
-
-  const needsYouItems = useMemo<NeedsYouItem[]>(() => {
-    const titleById = new Map(sessions.map((s) => [s.id, s.title || `#${s.id}`]))
-    const out: NeedsYouItem[] = []
-    for (const r of permissionRequests) out.push({ id: `perm:${r.reqId}`, kind: 'permission', sessionId: r.sessionId, sessionTitle: titleById.get(r.sessionId) || `#${r.sessionId}`, label: r.name })
-    for (const q of pendingQuestions) {
-      if (q.sessionId != null) out.push({ id: `q:${q.reqId}`, kind: 'question', sessionId: q.sessionId, sessionTitle: titleById.get(q.sessionId) || `#${q.sessionId}`, label: q.questions[0]?.question || tr('workspace.overview.question_fallback', 'Question', '提问') })
-    }
-    return out
-  }, [permissionRequests, pendingQuestions, sessions])
 
   useEffect(() => {
     if (!menuOpen) return
@@ -244,6 +235,17 @@ export default function OverviewPanel({
     [mergedSubagents]
   )
 
+  const needsYouItems = useMemo<NeedsYouItem[]>(() => buildNeedsYouItems({
+    sessions,
+    permissionRequests,
+    pendingQuestions,
+    sessionStatusById,
+    subagents: mergedSubagents,
+    questionFallbackLabel: tr('workspace.overview.question_fallback', 'Question', '提问'),
+    interruptedFallbackLabel: tr('workspace.overview.reason_interrupted', 'Interrupted', '已中断'),
+    readyFallbackLabel: tr('workspace.overview.reason_ready', 'Result ready', '有结果'),
+  }), [sessions, permissionRequests, pendingQuestions, sessionStatusById, mergedSubagents])
+
   // Poll subagent.list while any subagent is active so terminal transitions
   // (done/failed/cancelled) settle even without a dedicated completion event.
   useEffect(() => {
@@ -328,7 +330,7 @@ export default function OverviewPanel({
   return (
     <div className={`h-full flex flex-col min-h-0 bg-[var(--bg-secondary)] text-[var(--text-primary)] ${className}`}>
       {/* Header */}
-      <div className="h-10 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))]">
+      <div className="h-10 shrink-0 flex items-center justify-between gap-2 px-3 border-b border-[var(--border)] bg-[var(--elevated-bg,var(--bg-primary))] app-drag">
         <h2
           className="text-[13px] font-semibold tracking-tight truncate"
           style={{ fontFamily: 'var(--heading-font, var(--font-sans))' }}
@@ -405,7 +407,11 @@ export default function OverviewPanel({
 
       {/* Scrollable Overview content */}
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2.5 py-2.5 space-y-3">
-        <OverviewNeedsYouInbox items={needsYouItems} onSelectSession={(sid) => void selectSession(sid)} />
+        <OverviewNeedsYouInbox
+          items={needsYouItems}
+          onSelectSession={(sid) => void selectSession(sid)}
+          onInspectSubagent={onInspectSubagent}
+        />
         {/* Primary AGY-style action list */}
         <OverviewQuickActions
           activeTab={activeTab}

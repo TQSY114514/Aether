@@ -800,6 +800,7 @@ async function runEvolutionLoop({
   verifyCommand = null,
   spendCapUsd = 1.0,
   allowedModels = [],
+  allowedPaths = null,
   confirmed = false,
   acceptanceCriteria = '',
   signal = null,
@@ -841,17 +842,38 @@ async function runEvolutionLoop({
   }
 
   const runId = `evo_${Date.now().toString(36)}`
-  const evalRes = await runObjectiveEvaluation({
-    prompt: String(goal).trim(),
-    models,
-    verifyCommand: effectiveVerify,
-    cwd: workspaceDir,
-    updateScores: false,
-    signal,
-    db,
-  })
+  const capUsd = Number(launch.spendCapUsd) || 1.0
+  let spentUsd = 0
+  let spendCapHit = false
+  const rawModels = []
 
-  const rawModels = Array.isArray(evalRes?.models) ? evalRes.models : []
+  // Run candidates respecting spendCapUsd hard stop at 100%
+  for (const m of models) {
+    if (signal && signal.aborted) break
+    if (spentUsd >= capUsd) {
+      spendCapHit = true
+      break
+    }
+    const singleEval = await runObjectiveEvaluation({
+      prompt: String(goal).trim(),
+      models: [m],
+      verifyCommand: effectiveVerify,
+      cwd: workspaceDir,
+      updateScores: false,
+      signal,
+      db,
+    })
+    const entries = Array.isArray(singleEval?.models) ? singleEval.models : []
+    for (const entry of entries) {
+      rawModels.push(entry)
+      spentUsd += Math.max(0, Number(entry?.cost) || 0)
+    }
+    if (spentUsd >= capUsd) {
+      spendCapHit = true
+      break
+    }
+  }
+
   const candidates = rawModels.map((m, idx) => {
     const patchText = String(m?.rawResponse || '')
     const lines = patchText.split(/\r?\n/)
@@ -863,40 +885,59 @@ async function runEvolutionLoop({
       deletedLines += sm[1] ? sm[1].split(/\r?\n/).length : 0
       addedLines += sm[2] ? sm[2].split(/\r?\n/).length : 0
     }
-    const changedFiles = Array.isArray(m?.filesModified) ? m.filesModified.length : 0
+    const filesMod = Array.isArray(m?.filesModified) ? m.filesModified : []
+    const boundary = checkPatchBoundary(filesMod, allowedPaths)
+    const changedFiles = filesMod.length
     return {
       candidateId: `c${idx}_${String(m?.modelId || idx).replace(/[^a-zA-Z0-9_-]/g, '_')}`,
       modelId: m?.modelId ?? null,
       modelName: m?.modelName ?? null,
-      verifyPassed: m?.passed === true,
-      blindReviewBlocked: false,
+      verifyPassed: m?.passed === true && boundary.ok,
+      blindReviewBlocked: !boundary.ok,
+      boundaryViolation: !boundary.ok,
+      outOfBoundaryFiles: boundary.violations,
       addedLines,
       deletedLines,
       changedFiles,
       costUsd: Math.max(0, Number(m?.cost) || 0),
       latencyMs: Math.max(0, Number(m?.latencyMs) || 0),
       rawResponse: patchText,
-      filesModified: m?.filesModified || [],
+      filesModified: filesMod,
     }
   })
 
-  // Archive winning/available baseline commit ref into isolated shadow bare repo if sessionId given
+  // Archive each candidate's actual applied patch inside a throwaway temp dir (never host workspaceDir)
   const archivedRefs = []
   if (sessionId != null && shadowGit.isAvailable()) {
-    try {
-      for (const c of candidates) {
-        if (c.filesModified.length > 0) {
-          const cp = shadowGit.commitCheckpoint(sessionId, workspaceDir, {
-            affectedPaths: c.filesModified.map((f) => path.resolve(workspaceDir, f)),
-            message: `${runId}_${c.candidateId}`,
-          })
-          if (cp && cp.ok && cp.commitHash) {
-            const arch = shadowGit.archiveCandidateRef(sessionId, workspaceDir, runId, c.candidateId, cp.commitHash)
-            if (arch && arch.ok) archivedRefs.push(arch)
+    const os = require('os')
+    for (const c of candidates) {
+      if (c.filesModified.length === 0 || !c.rawResponse) continue
+      const tmpCand = fs.mkdtempSync(path.join(os.tmpdir(), 'aether-evo-archive-'))
+      try {
+        for (const rel of c.filesModified) {
+          const srcAbs = path.resolve(workspaceDir, rel)
+          const relCheck = path.relative(workspaceDir, srcAbs)
+          if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) continue
+          if (fs.existsSync(srcAbs) && fs.statSync(srcAbs).isFile()) {
+            const dstAbs = path.join(tmpCand, relCheck)
+            fs.mkdirSync(path.dirname(dstAbs), { recursive: true })
+            fs.copyFileSync(srcAbs, dstAbs)
           }
         }
+        const applied = extractAndApplyPatches(tmpCand, c.rawResponse)
+        const paths = (applied.filesModified || c.filesModified).map((f) => path.resolve(tmpCand, f))
+        const cp = shadowGit.commitCheckpoint(sessionId, tmpCand, {
+          affectedPaths: paths,
+          message: `${runId}_${c.candidateId}`,
+        })
+        if (cp && cp.ok && cp.commitHash) {
+          const arch = shadowGit.archiveCandidateRef(sessionId, tmpCand, runId, c.candidateId, cp.commitHash)
+          if (arch && arch.ok) archivedRefs.push(arch)
+        }
+      } catch {} finally {
+        try { fs.rmSync(tmpCand, { recursive: true, force: true }) } catch {}
       }
-    } catch {}
+    }
   }
 
   const selection = selectEvolutionWinner(candidates)
@@ -906,7 +947,10 @@ async function runEvolutionLoop({
     goal: String(goal).trim(),
     acceptanceCriteria: String(acceptanceCriteria || '').trim(),
     verifyCommand: effectiveVerify,
-    spendCapUsd: launch.spendCapUsd,
+    spendCapUsd: capUsd,
+    spentUsd: Number(spentUsd.toFixed(6)),
+    spendCapHit,
+    aborted: Boolean(signal && signal.aborted),
     allowedModels: launch.allowedModels,
     winner: selection.winner,
     ranked: selection.ranked,
@@ -916,11 +960,35 @@ async function runEvolutionLoop({
   }
 }
 
+/**
+ * Check whether modified files stay inside a declared task boundary (`allowedPaths`).
+ * Each entry in `allowedPaths` may be a relative file path (exact match) or a
+ * directory prefix (matches `entry/...`, with or without trailing slash).
+ * Returns `{ ok, violations }`. When `allowedPaths` is empty/absent, returns `{ ok: true, violations: [] }`.
+ */
+function checkPatchBoundary(filesModified = [], allowedPaths = null) {
+  if (!Array.isArray(allowedPaths) || allowedPaths.length === 0) {
+    return { ok: true, violations: [] }
+  }
+  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+  const rules = allowedPaths.map(norm).filter(Boolean)
+  if (rules.length === 0) return { ok: true, violations: [] }
+  const violations = []
+  for (const raw of (Array.isArray(filesModified) ? filesModified : [])) {
+    const f = norm(raw)
+    if (!f) continue
+    const allowed = rules.some((rule) => f === rule || f.startsWith(`${rule}/`))
+    if (!allowed) violations.push(f)
+  }
+  return { ok: violations.length === 0, violations }
+}
+
 module.exports = {
   runObjectiveEvaluation,
   runEvolutionLoop,
   runVerifyCommandDetailed,
   extractAndApplyPatches,
+  checkPatchBoundary,
   cleanDiffHeaderPath,
   extractTargetFilePath,
 }

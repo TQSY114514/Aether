@@ -113,7 +113,11 @@ async function _runSubagent({
     log.warn('Failed to record subagent task in agent_task:', err?.message)
   }
 
-  const reasoningOpts = buildReasoningParams(model.model_name, 'medium')
+  const effectiveEffort = ['off', 'minimal', 'low', 'medium', 'high', 'max'].includes(String(cfg.effort || '').toLowerCase())
+    ? String(cfg.effort).toLowerCase()
+    : 'medium'
+  const thinkingEnabled = cfg.thinkingEnabled !== false && effectiveEffort !== 'off'
+  const reasoningOpts = buildReasoningParams(model.model_name, effectiveEffort, thinkingEnabled, 4096)
   const opts = { ...reasoningOpts, max_tokens: 4096 }
 
   // Create iteration budget
@@ -161,12 +165,12 @@ async function _runSubagent({
     if (Array.isArray(cfg.allowedTools)) {
       try {
         const mcp = require('../mcp/manager')
-        childTools = mcp.getMergedToolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true })
+        childTools = mcp.getMergedToolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true, db })
           .filter(t => cfg.allowedTools.includes(t?.function?.name))
       } catch {
         try {
           const registry = require('../tools/registry')
-          childTools = registry.toolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true })
+          childTools = registry.toolsPayload(childAgentMode, { cacheStable: true, includeExtendedLedger: true, db })
             .filter(t => cfg.allowedTools.includes(t?.function?.name))
         } catch {
           childTools = []
@@ -283,7 +287,9 @@ async function _runSubagent({
   } catch {}
 
   const isCancelled = !timedOut && (mergedSignal.aborted || timeoutCtrl.signal.aborted)
-  const taskStatus = isCancelled ? 'cancelled' : wasTimeout ? 'timeout' : hasError ? 'error' : 'done'
+  // agent_task.status CHECK allows ('pending','queued','running','plan','paused','done','cancelled','error').
+  // Persist timeout as 'error' with explicit timeout message so rows never stay stuck in 'running'.
+  const taskStatus = isCancelled ? 'cancelled' : wasTimeout ? 'error' : hasError ? 'error' : 'done'
 
   if (taskId && typeof db.updateAgentTask === 'function') {
     try {

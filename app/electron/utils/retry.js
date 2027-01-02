@@ -10,9 +10,12 @@ const MAX_CRED_RETRIES = 3
 
 function isRetryable(err) {
   if (!err) return false
+  if (err.name === 'AbortError' || err.code === 'ABORT_ERR') return false
   const status = Number(err?.status) || 0
   if (status === 429 || (status >= 500 && status < 600)) return true
-  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|fetch failed|network/i.test(String(err?.message || ''))
+  const code = String(err?.code || '')
+  if (/^(?:ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|ERR_STREAM_PREMATURE_CLOSE)$/.test(code)) return true
+  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|ETIMEDOUT|EAI_AGAIN|EPIPE|fetch failed|network|unexpected EOF|terminated|socket hang up|premature close|stream closed/i.test(String(err?.message || ''))
 }
 
 /**

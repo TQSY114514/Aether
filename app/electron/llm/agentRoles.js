@@ -394,10 +394,13 @@ function buildToolFilter(roleName, workspaceRoot) {
   const withLedger = (list) => {
     if (!Array.isArray(list)) return list
     const key = String(roleName || '').toLowerCase()
-    if (LEDGER_ENABLED_ROLES.has(key) && !list.includes('report_finding')) {
-      return [...list, 'report_finding']
+    const next = list.slice()
+    if (LEDGER_ENABLED_ROLES.has(key) && !next.includes('report_finding')) {
+      next.push('report_finding')
     }
-    return list
+    if (!next.includes('send_agent_message')) next.push('send_agent_message')
+    if (!next.includes('read_inbox')) next.push('read_inbox')
+    return next
   }
   if (Array.isArray(role.allowTools)) return withLedger(role.allowTools)
   if (role.stage || role.capability) {

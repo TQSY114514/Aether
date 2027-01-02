@@ -63,7 +63,7 @@ describe('buildReasoningParams', () => {
     const res = buildReasoningParams('claude-3-7-sonnet', 'medium', true)
     expect(res.reasoning_effort).toBe('medium')
     expect(res.thinking).toEqual({ type: 'enabled', budget_tokens: 8192 })
-    expect(buildReasoningParams('claude-3-7-sonnet', 'medium', false)).toEqual({})
+    expect(buildReasoningParams('claude-3-7-sonnet', 'medium', false)).toEqual({ thinking: { type: 'disabled' } })
 
     // Clamps when maxTokens is smaller than default budget
     const clamped = buildReasoningParams('claude-3-7-sonnet', 'high', true, { maxTokens: 4000 })

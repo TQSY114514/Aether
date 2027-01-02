@@ -1181,6 +1181,9 @@ async function scanSecrets(opts) {
  */
 async function estimateTokens(text) {
   const s = String(text || '')
+  // Benchmark showed NDJSON stdio overhead (~0.4ms) outweighs Rust savings on tiny strings;
+  // large payloads (~160KB+) run ~2.7x faster in native Rust.
+  if (s.length < 4096) return estimateTokensFallback(s)
   const res = await invokeBinary('estimate_tokens', { text: s })
   if (res && res.ok) return res
   return estimateTokensFallback(s)
