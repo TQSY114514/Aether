@@ -113,10 +113,11 @@ async function _runSubagent({
     log.warn('Failed to record subagent task in agent_task:', err?.message)
   }
 
-  const effectiveEffort = ['minimal', 'low', 'medium', 'high', 'max'].includes(String(cfg.effort || '').toLowerCase())
+  const effectiveEffort = ['off', 'minimal', 'low', 'medium', 'high', 'max'].includes(String(cfg.effort || '').toLowerCase())
     ? String(cfg.effort).toLowerCase()
     : 'medium'
-  const reasoningOpts = buildReasoningParams(model.model_name, effectiveEffort)
+  const thinkingEnabled = cfg.thinkingEnabled !== false && effectiveEffort !== 'off'
+  const reasoningOpts = buildReasoningParams(model.model_name, effectiveEffort, thinkingEnabled, 4096)
   const opts = { ...reasoningOpts, max_tokens: 4096 }
 
   // Create iteration budget

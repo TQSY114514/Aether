@@ -21,6 +21,7 @@ function withTimeout(signal) {
 }
 const { retryPromise, retryStream } = require('../utils/retry')
 const { applyAnthropicCache } = require('./cachePolicy')
+const { fetchWithRefusedParamsFallback } = require('./refusedParams')
 
 function headers(provider) {
   // Anthropic uses x-api-key + anthropic-version, NOT Bearer.
@@ -137,10 +138,13 @@ function mapToolChoice(choice) {
 
 // Build the thinking configuration for Anthropic requests based on model capabilities.
 // Claude 3.x: legacy { type: 'enabled', budget_tokens: N } with budget < max_tokens.
-// Claude 4.x+: adaptive thinking — no budget_tokens, just { type: 'adaptive' }.
+// Claude 4.x+: adaptive thinking — { type: 'adaptive' } (paired with output_config.effort).
+// When reasoningEffort === 'off': explicit { type: 'disabled' }.
 function buildThinkingConfig(modelName, reasoningEffort, maxTokens) {
-  const budgets = { low: 1280, medium: 4096, high: 16000 }
-  const b = budgets[reasoningEffort]
+  const eff = String(reasoningEffort || '').toLowerCase()
+  if (eff === 'off') return { type: 'disabled' }
+  const budgets = { minimal: 1024, low: 1280, medium: 4096, high: 16000, max: 32000 }
+  const b = budgets[eff]
   if (!b) return null
   // Claude 4+ appears either as `claude-4…` or (canonical) as
   // `claude-<family>-<gen>-…` like `claude-sonnet-4-20250514`. Match the family
@@ -150,6 +154,26 @@ function buildThinkingConfig(modelName, reasoningEffort, maxTokens) {
   // Claude 3.x: budget must be strictly less than max_tokens.
   if (b < maxTokens) return { type: 'enabled', budget_tokens: b }
   return null
+}
+
+function applyThinkingOptions(body, modelName, options = {}) {
+  const rawEffort = options.thinking?.type === 'disabled'
+    ? 'off'
+    : options.reasoning_effort
+  if (!rawEffort) return
+  const eff = String(rawEffort).toLowerCase()
+  const thinkingCfg = buildThinkingConfig(modelName, eff, body.max_tokens || 4096)
+  if (!thinkingCfg) return
+  body.thinking = thinkingCfg
+  if (thinkingCfg.type !== 'disabled') {
+    body.temperature = 1
+    delete body.top_p
+  }
+  const isClaude4Plus = /claude-(?:[4-9]|(?:sonnet|opus|haiku)-[4-9])/.test(modelName)
+  if (isClaude4Plus && thinkingCfg.type === 'adaptive') {
+    const mapped = eff === 'minimal' ? 'low' : (eff === 'low' || eff === 'medium' || eff === 'high' || eff === 'max' ? eff : 'medium')
+    body.output_config = { effort: mapped }
+  }
 }
 
 // Parse a tool_use block from an Anthropic content_block event stream into the
@@ -196,21 +220,17 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
     const tc = mapToolChoice(options.tool_choice)
     if (tc) body.tool_choice = tc
   }
-  // Claude thinking: relay reasoning_effort → thinking configuration.
-  if (options.reasoning_effort) {
-    const thinkingCfg = buildThinkingConfig(model.model_name, options.reasoning_effort, body.max_tokens || 4096)
-    if (thinkingCfg) { body.thinking = thinkingCfg; body.temperature = 1; delete body.top_p }
-  }
+  // Claude thinking: relay reasoning_effort / disabled thinking → thinking configuration.
+  applyThinkingOptions(body, model.model_name, options)
 
   const gen = (async function* () {
     const idle = createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     try {
-      const res = await fetch(`${baseUrl(provider)}/messages`, {
-        method: 'POST',
-        headers: headers(provider),
-        body: JSON.stringify(body),
-        signal: idle.signal,
-      })
+      const { res } = await fetchWithRefusedParamsFallback(
+        `${baseUrl(provider)}/messages`,
+        { method: 'POST', headers: headers(provider), signal: idle.signal },
+        body
+      )
       try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
       if (!res.ok) {
         const errBody = await res.text().catch(() => '')
@@ -374,9 +394,11 @@ async function completeChat({ provider, model, messages, signal, options = {} })
   applyAnthropicCache(body)
   if (options.temperature != null) body.temperature = options.temperature
   if (options.top_p != null) body.top_p = options.top_p
-  const res = await fetch(`${baseUrl(provider)}/messages`, {
-    method: 'POST', headers: headers(provider), body: JSON.stringify(body), signal: withTimeout(signal),
-  })
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/messages`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    body
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
@@ -416,18 +438,17 @@ async function completeChatMessage({ provider, model, messages, signal, options 
     const tc = mapToolChoice(options.tool_choice)
     if (tc) body.tool_choice = tc
   }
-  if (options.reasoning_effort) {
-    const thinkingCfg = buildThinkingConfig(model.model_name, options.reasoning_effort, body.max_tokens || 4096)
-    if (thinkingCfg) { body.thinking = thinkingCfg; body.temperature = 1; delete body.top_p }
-  }
+  applyThinkingOptions(body, model.model_name, options)
 
   const idle = useStream
     ? createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     : null
   try {
-    const res = await fetch(`${baseUrl(provider)}/messages`, {
-      method: 'POST', headers: headers(provider), body: JSON.stringify(body), signal: idle ? idle.signal : withTimeout(signal),
-    })
+    const { res } = await fetchWithRefusedParamsFallback(
+      `${baseUrl(provider)}/messages`,
+      { method: 'POST', headers: headers(provider), signal: idle ? idle.signal : withTimeout(signal) },
+      body
+    )
     try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
     if (!res.ok) {
       const errBody = await res.text().catch(() => '')

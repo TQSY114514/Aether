@@ -16,7 +16,6 @@ const fs = require('fs')
 const path = require('path')
 const subAgent = require('./subAgent')
 const agentRoles = require('./agentRoles')
-const { buildReasoningParams } = require('./reasoning')
 const log = require('../logger')
 
 // ── Fallback built-in templates (synced with .aether/workflows/*.json) ───

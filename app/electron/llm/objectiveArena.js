@@ -800,6 +800,7 @@ async function runEvolutionLoop({
   verifyCommand = null,
   spendCapUsd = 1.0,
   allowedModels = [],
+  allowedPaths = null,
   confirmed = false,
   acceptanceCriteria = '',
   signal = null,
@@ -884,20 +885,24 @@ async function runEvolutionLoop({
       deletedLines += sm[1] ? sm[1].split(/\r?\n/).length : 0
       addedLines += sm[2] ? sm[2].split(/\r?\n/).length : 0
     }
-    const changedFiles = Array.isArray(m?.filesModified) ? m.filesModified.length : 0
+    const filesMod = Array.isArray(m?.filesModified) ? m.filesModified : []
+    const boundary = checkPatchBoundary(filesMod, allowedPaths)
+    const changedFiles = filesMod.length
     return {
       candidateId: `c${idx}_${String(m?.modelId || idx).replace(/[^a-zA-Z0-9_-]/g, '_')}`,
       modelId: m?.modelId ?? null,
       modelName: m?.modelName ?? null,
-      verifyPassed: m?.passed === true,
-      blindReviewBlocked: false,
+      verifyPassed: m?.passed === true && boundary.ok,
+      blindReviewBlocked: !boundary.ok,
+      boundaryViolation: !boundary.ok,
+      outOfBoundaryFiles: boundary.violations,
       addedLines,
       deletedLines,
       changedFiles,
       costUsd: Math.max(0, Number(m?.cost) || 0),
       latencyMs: Math.max(0, Number(m?.latencyMs) || 0),
       rawResponse: patchText,
-      filesModified: m?.filesModified || [],
+      filesModified: filesMod,
     }
   })
 
@@ -955,11 +960,35 @@ async function runEvolutionLoop({
   }
 }
 
+/**
+ * Check whether modified files stay inside a declared task boundary (`allowedPaths`).
+ * Each entry in `allowedPaths` may be a relative file path (exact match) or a
+ * directory prefix (matches `entry/...`, with or without trailing slash).
+ * Returns `{ ok, violations }`. When `allowedPaths` is empty/absent, returns `{ ok: true, violations: [] }`.
+ */
+function checkPatchBoundary(filesModified = [], allowedPaths = null) {
+  if (!Array.isArray(allowedPaths) || allowedPaths.length === 0) {
+    return { ok: true, violations: [] }
+  }
+  const norm = (p) => String(p || '').replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '')
+  const rules = allowedPaths.map(norm).filter(Boolean)
+  if (rules.length === 0) return { ok: true, violations: [] }
+  const violations = []
+  for (const raw of (Array.isArray(filesModified) ? filesModified : [])) {
+    const f = norm(raw)
+    if (!f) continue
+    const allowed = rules.some((rule) => f === rule || f.startsWith(`${rule}/`))
+    if (!allowed) violations.push(f)
+  }
+  return { ok: violations.length === 0, violations }
+}
+
 module.exports = {
   runObjectiveEvaluation,
   runEvolutionLoop,
   runVerifyCommandDetailed,
   extractAndApplyPatches,
+  checkPatchBoundary,
   cleanDiffHeaderPath,
   extractTargetFilePath,
 }

@@ -20,6 +20,7 @@
 const { baseUrl, normalizeUsage } = require('../utils/llmShared')
 const { retryPromise, retryStream } = require('../utils/retry')
 const _credentialPool = require('./credentialPool')
+const { fetchWithRefusedParamsFallback } = require('./refusedParams')
 
 function pickKey(provider) {
   if (provider.id != null) {
@@ -174,12 +175,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
     let streamDone = false
     const fnCallMap = new Map()
     try {
-      const res = await fetch(`${baseUrl(provider)}/responses`, {
-        method: 'POST',
-        headers: headers(provider),
-        body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: true, ...bodyOpts }),
-        signal: idle.signal,
-      })
+      const reqBody = { model: model.model_name, input: toResponsesInput(messages), stream: true, ...bodyOpts }
+      const { res } = await fetchWithRefusedParamsFallback(
+        `${baseUrl(provider)}/responses`,
+        { method: 'POST', headers: headers(provider), signal: idle.signal },
+        reqBody
+      )
       try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
       if (!res.ok) {
         const errBody = await res.text().catch(() => '')
@@ -286,12 +287,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
 
 // Non-streaming completion. Returns the full text content string.
 async function completeChat({ provider, model, messages, signal, options = {} }) {
-  const res = await fetch(`${baseUrl(provider)}/responses`, {
-    method: 'POST',
-    headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }),
-    signal: withTimeout(signal),
-  })
+  const reqBody = { model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/responses`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    reqBody
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
@@ -306,12 +307,12 @@ async function completeChat({ provider, model, messages, signal, options = {} })
 // Non-streaming returning { content, tool_calls, usage, reasoning } so the tool
 // loop can inspect tool_calls AND log real server-reported token usage.
 async function completeChatMessage({ provider, model, messages, signal, options = {} }) {
-  const res = await fetch(`${baseUrl(provider)}/responses`, {
-    method: 'POST',
-    headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }),
-    signal: withTimeout(signal),
-  })
+  const reqBody = { model: model.model_name, input: toResponsesInput(messages), stream: false, ...stripInternalOptions(options) }
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/responses`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    reqBody
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')

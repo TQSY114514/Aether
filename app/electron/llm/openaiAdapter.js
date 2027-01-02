@@ -142,6 +142,7 @@ const { retryPromise, retryStream } = require('../utils/retry')
 const _credentialPool = require('./credentialPool')
 const { classifyProviderEndpoint } = require('./providerTopology')
 const { DEFAULT_REQUEST_TIMEOUT_MS, createIdleTimeout, withRequestTimeout } = require('./streamTimeout')
+const { fetchWithRefusedParamsFallback } = require('./refusedParams')
 
 // Non-streaming request timeout; streaming paths use resettable createIdleTimeout.
 const REQUEST_TIMEOUT_MS = DEFAULT_REQUEST_TIMEOUT_MS
@@ -214,12 +215,12 @@ function streamChat({ provider, model, messages, signal, options = {} }) {
   const gen = (async function* () {
     const idle = createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     try {
-      const res = await fetch(`${baseUrl(provider)}/chat/completions`, {
-        method: 'POST',
-        headers: headers(provider),
-        body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: true, ...restOpts }),
-        signal: idle.signal,
-      })
+      const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: true, ...restOpts }
+      const { res } = await fetchWithRefusedParamsFallback(
+        `${baseUrl(provider)}/chat/completions`,
+        { method: 'POST', headers: headers(provider), signal: idle.signal },
+        reqBody
+      )
       try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
       if (!res.ok) {
         const errBody = await res.text().catch(() => '')
@@ -315,12 +316,12 @@ function parseSSELine(line) {
 // Non-streaming completion. Returns the full message content string (empty on
 // no-content). Throws on non-2xx.
 async function completeChat({ provider, model, messages, signal, options = {} }) {
-  const res = await fetch(`${baseUrl(provider)}/chat/completions`, {
-    method: 'POST',
-    headers: headers(provider),
-    body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: false, ...options }),
-    signal: withTimeout(signal),
-  })
+  const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: false, ...options }
+  const { res } = await fetchWithRefusedParamsFallback(
+    `${baseUrl(provider)}/chat/completions`,
+    { method: 'POST', headers: headers(provider), signal: withTimeout(signal) },
+    reqBody
+  )
   try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
   if (!res.ok) {
     const errBody = await res.text().catch(() => '')
@@ -388,12 +389,12 @@ async function _completeChatMessage({ provider, model, messages, signal, options
     ? createIdleTimeout(signal, { idleMs: options.idleTimeoutMs, maxMs: options.maxTimeoutMs })
     : null
   try {
-    const res = await fetch(`${baseUrl(provider)}/chat/completions`, {
-      method: 'POST',
-      headers: headers(provider),
-      body: JSON.stringify({ model: model.model_name, messages: normalizeMessages(messages), stream: useStream, ...restOpts }),
-      signal: idle ? idle.signal : withTimeout(signal),
-    })
+    const reqBody = { model: model.model_name, messages: normalizeMessages(messages), stream: useStream, ...restOpts }
+    const { res } = await fetchWithRefusedParamsFallback(
+      `${baseUrl(provider)}/chat/completions`,
+      { method: 'POST', headers: headers(provider), signal: idle ? idle.signal : withTimeout(signal) },
+      reqBody
+    )
     try { require('./providerQuota').recordQuotaFromResponse(provider?.id, res?.headers) } catch {}
     if (!res.ok) {
       const errBody = await res.text().catch(() => '')

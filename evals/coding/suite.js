@@ -74,7 +74,7 @@ module.exports = [
           "const csv = 'name,score\\nalice,10\\nbob,2.5\\ncarol,7'",
           'assert.strictEqual(sumColumn(csv, "score"), 19.5)',
           "assert.ok(Number.isNaN(sumColumn(csv, 'name')))",
-          "assert.ok(Number.isNaN(sumColumn(csv, 'missing')) === false || true)",
+          "const missingSum = sumColumn(csv, 'missing'); assert.ok(Number.isNaN(missingSum) || missingSum === 0)",
           "console.log('OK')",
         ].join('\n'),
       },

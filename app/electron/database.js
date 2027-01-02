@@ -1312,6 +1312,23 @@ function deleteSession(id) {
       try {
         db.prepare("DELETE FROM subagent_mailbox WHERE root_session_id = ?").run(String(targetId));
       } catch {}
+      try {
+        db.prepare("DELETE FROM subagent_tombstones WHERE root_session_id = ? OR subagent_id = ?").run(String(targetId), String(targetId));
+      } catch {}
+      try {
+        const tasks = db.prepare("SELECT id, config FROM scheduled_task").all();
+        const sidNum = Number(targetId);
+        const sidStr = String(targetId);
+        for (const t of tasks) {
+          let cfg = null;
+          try { cfg = JSON.parse(t.config || "null"); } catch { cfg = null; }
+          if (!cfg || typeof cfg !== "object") continue;
+          const ref = cfg.sessionId ?? cfg.targetSessionId ?? cfg.session_id;
+          if (ref != null && (String(ref) === sidStr || (Number.isFinite(sidNum) && Number(ref) === sidNum))) {
+            db.prepare("DELETE FROM scheduled_task WHERE id = ?").run(t.id);
+          }
+        }
+      } catch {}
       db.prepare("DELETE FROM session WHERE id = ?").run(targetId);
     }
     deleteSingle(sid);
