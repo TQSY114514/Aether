@@ -47,13 +47,14 @@ function killTree(pid) {
   if (!pid) return
   try {
     if (process.platform === 'win32') {
-      spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+      killer.on('error', () => { try { process.kill(pid, 'SIGKILL') } catch {} })
+      killer.on('close', (code) => { if (code && code !== 0) { try { process.kill(pid, 'SIGKILL') } catch {} } })
     } else {
-      // POSIX: 杀进程组
+      // POSIX: 杀进程组，再对主进程补一发
       try { process.kill(-pid, 'SIGKILL') } catch {}
+      try { process.kill(pid, 'SIGKILL') } catch {}
     }
-    // 主进程本身也补一发
-    try { process.kill(pid, 'SIGKILL') } catch {}
   } catch {}
 }
 
