@@ -1500,7 +1500,7 @@ const TOOLS = [
     }
     return `Updated session plan with ${todos.length} step(s).`
   }},
-  { name: 'dispatch_subagent', description: 'Dispatch a specialized sub-agent by role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier) with role-scoped tools, or run parallel sub-tasks. Live progress renders inline in SubagentDeck.', risk: 'dangerous', parameters: { type: 'object', properties: { role: { type: 'string', description: 'Sub-agent role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier)' }, task: { type: 'string', description: 'Clear, self-contained task instruction for the sub-agent' }, tasks: { type: 'array', description: 'Optional list of parallel sub-tasks (each a string or { role, task, write_paths, read_only })', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, task: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' } }, read_only: { type: 'boolean' } }, required: ['task'] }] } }, maxIterations: { type: 'number', description: 'Optional iteration cap (default 40)' } }, required: ['role'] }, run: async (args, ctx) => {
+  { name: 'dispatch_subagent', description: 'Dispatch a specialized sub-agent by role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier) with role-scoped tools, or run parallel sub-tasks. Live progress renders inline in SubagentDeck.', risk: 'dangerous', noRetry: true, parameters: { type: 'object', properties: { role: { type: 'string', description: 'Sub-agent role (explore, build, implementer, review, research, debug, oracle, librarian, hunter, verifier)' }, task: { type: 'string', description: 'Clear, self-contained task instruction for the sub-agent' }, tasks: { type: 'array', description: 'Optional list of parallel sub-tasks (each a string or { role, task, write_paths, read_only })', items: { anyOf: [{ type: 'string' }, { type: 'object', properties: { role: { type: 'string' }, task: { type: 'string' }, write_paths: { type: 'array', items: { type: 'string' } }, read_only: { type: 'boolean' } }, required: ['task'] }] } }, maxIterations: { type: 'number', description: 'Optional iteration cap (default 40)' } }, required: ['role'] }, run: async (args, ctx) => {
     if (!ctx) return 'no context'
     const supervisor = require('../llm/subagentSupervisor')
     if (typeof supervisor.isAtMaxSubagentDepth === 'function' && supervisor.isAtMaxSubagentDepth(ctx.subagentId, ctx.sessionId)) {
@@ -1522,6 +1522,7 @@ const TOOLS = [
         model: ctx.model,
         signal: ctx.signal,
         options: ctx.options || {},
+        workspaceRoot: getWorkspaceRoot(ctx.sessionId) || process.cwd(),
         agentMode: ctx.agentMode === 'plan' ? 'plan' : (roleDesc.readOnly ? 'plan' : 'auto'),
         parentSessionId: ctx.sessionId,
         onSubagentEvent: ctx.onSubagentEvent,
@@ -1538,7 +1539,17 @@ const TOOLS = [
         if (err?.code === 'WHOLE_WORKSPACE_CONFLICT' || err?.code === 'WRITE_PATH_OVERLAP') {
           results = []
           for (let i = 0; i < normTasks.length; i++) {
-            const single = await SA.runParallel([normTasks[i]], shared)
+            if (shared.signal?.aborted) {
+              results.push({ success: false, error: 'aborted' })
+              continue
+            }
+            const singleShared = {
+              ...shared,
+              onSubagentEvent: typeof ctx.onSubagentEvent === 'function'
+                ? (evt) => ctx.onSubagentEvent(evt ? { ...evt, index: i } : evt)
+                : ctx.onSubagentEvent,
+            }
+            const single = await SA.runParallel([normTasks[i]], singleShared)
             results.push(single[0])
           }
         } else {

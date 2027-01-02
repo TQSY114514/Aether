@@ -76,13 +76,13 @@ function resolveSubagentTools(role, cwd, agentMode, db) {
   try {
     const mcp = require('../mcp/manager')
     if (typeof mcp.getMergedToolsPayload === 'function') {
-      fullPayload = mcp.getMergedToolsPayload(mode, { cacheStable: true, db, includeExtendedLedger: true })
+      fullPayload = mcp.getMergedToolsPayload(mode, { cacheStable: true, db, includeExtendedLedger: true, includeLegacyTools: true })
     }
   } catch {}
   if (!fullPayload || fullPayload.length === 0) {
     try {
       const registry = require('../tools/registry')
-      fullPayload = registry.toolsPayload(mode, { cacheStable: true, db, includeExtendedLedger: true })
+      fullPayload = registry.toolsPayload(mode, { cacheStable: true, db, includeExtendedLedger: true, includeLegacyTools: true })
     } catch {}
   }
   if (!Array.isArray(fullPayload)) return true
@@ -759,7 +759,7 @@ async function spawnSupervisedSubagent(opts = {}, deps = {}) {
   } else if (Array.isArray(resolvedTools) && resolvedTools.length > 0 && typeof resolvedTools[0] === 'string') {
     try {
       const registry = require('../tools/registry')
-      const full = registry.toolsPayload(effectiveAgentMode, { cacheStable: true, db, includeExtendedLedger: true })
+      const full = registry.toolsPayload(effectiveAgentMode, { cacheStable: true, db, includeExtendedLedger: true, includeLegacyTools: true })
       resolvedTools = full.filter((t) => resolvedTools.includes(t?.function?.name))
     } catch {
       resolvedTools = true

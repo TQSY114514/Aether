@@ -99,16 +99,25 @@ describe('Wave 2 tool surface slimming', () => {
     }
   })
 
-  it('treats [BLOCKED] string returns as tool errors without retrying in runToolWithTimeout', async () => {
+  it('treats exact [BLOCKED] runner denials as tool errors without misclassifying read_file content', async () => {
     const { runToolWithTimeout } = require('../electron/llm/toolLoopUtils')
     let calls = 0
+    const denial = '[BLOCKED] Tool "inspect_app_bundle" is disabled by feature flag "tools.reverseEngineering".'
     const out = await runToolWithTimeout(
-      { name: 'mock_blocked', run: async () => { calls++; return '[BLOCKED] Tool disabled' } },
+      { name: 'inspect_app_bundle', run: async () => { calls++; return denial } },
       {},
       {},
     )
-    expect(out.error).toBe('[BLOCKED] Tool disabled')
+    expect(out.error).toBe(denial)
     expect(out.result).toBeUndefined()
     expect(calls).toBe(1)
+
+    const readOut = await runToolWithTimeout(
+      { name: 'read_file', run: async () => denial },
+      {},
+      {},
+    )
+    expect(readOut.error).toBeUndefined()
+    expect(readOut.result).toBe(denial)
   })
 })

@@ -351,7 +351,10 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
       Promise.resolve()
         .then(() => tool.run(args, attemptCtx))
         .then((result) => {
-          if (typeof result === 'string' && result.startsWith('[BLOCKED]')) {
+          const isRunnerDenial =
+            typeof result === 'string' &&
+            /^\[BLOCKED\] (?:Tool "|Extended tool "|max_subagent_depth_exceeded\b)/.test(result)
+          if (isRunnerDenial && tool?.name !== 'read_file' && tool?.name !== 'grep_search' && tool?.name !== 'web_fetch' && tool?.name !== 'web_search') {
             finish({ error: result })
           } else {
             finish({ result })
@@ -361,7 +364,7 @@ async function runToolWithTimeout(tool, args, ctx, signal) {
     })
     lastResult = result
     if (!result.error) return result
-    if (typeof result.error === 'string' && result.error.startsWith('[BLOCKED]')) return result
+    if (typeof result.error === 'string' && /^\[BLOCKED\] (?:Tool "|Extended tool "|max_subagent_depth_exceeded\b)/.test(result.error)) return result
     if (tool?.noRetry) return result
     if ((tool?.name === 'run_command' || tool?.name === 'exec') && /timed?\s*out|timeout|aborted/i.test(String(result.error))) {
       return result
