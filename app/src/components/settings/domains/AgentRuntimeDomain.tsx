@@ -44,11 +44,25 @@ export default function AgentRuntimeDomain() {
       {/* Core Agent Execution & Workspace Settings */}
       <AgentSettings />
 
-      {/* High-Risk Action & Tool Permission Rules (Global or Session-Scoped) */}
-      <PermissionRulesSettings />
-
-      {/* Dry-run command evaluator against current rules and mode */}
-      <PermissionRulesDryRun />
+      {/* Advanced per-tool permission rules & dry-run (collapsed by default — most users stick to Ask/Auto/Plan modes) */}
+      <details
+        className="group rounded-[10px] border"
+        style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}
+      >
+        <summary
+          className="flex cursor-pointer list-none items-center justify-between px-4 py-3 text-xs font-medium select-none rounded-[10px] hover:bg-[var(--bg-secondary)] transition-colors duration-[var(--dur-fast)] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]"
+          style={{ color: 'var(--text-secondary)' }}
+        >
+          <span>{t('settings.permissions.advanced_toggle')}</span>
+          <span className="text-[11px] font-normal" style={{ color: 'var(--text-muted)' }}>
+            {t('settings.permissions.advanced_hint')}
+          </span>
+        </summary>
+        <div className="space-y-4 px-4 pb-4 pt-2 border-t" style={{ borderColor: 'var(--border)' }}>
+          <PermissionRulesSettings />
+          <PermissionRulesDryRun />
+        </div>
+      </details>
 
       {/* Timeouts & Session Budget Limits */}
       <div className="rounded-[10px] border p-4" style={{ borderColor: 'var(--border)', backgroundColor: 'var(--content-bg)' }}>

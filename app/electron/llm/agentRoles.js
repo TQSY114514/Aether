@@ -10,11 +10,12 @@ const fs = require('fs')
 const path = require('path')
 const { parseFrontmatter } = require('./skills')
 
-const SUBAGENT_SYSTEM_PROMPT = `You are a sub-agent spawned by the parent agent to handle a delegated task.
-You have your own isolated context — previous conversation history is not available.
-Focus solely on the task described. Use available tools as needed.
-When done, provide a clear, concise summary of your findings or actions as your final response.
-Do NOT call the task tool — nested sub-agents are not allowed.`
+const SUBAGENT_SYSTEM_PROMPT = `You are a sub-agent handling a delegated task in an isolated context (no prior chat history).
+Focus strictly on the assigned task and return a concise summary of findings or changes.`
+
+const ROLE_ALIASES = {
+  explorer: 'explore',
+}
 
 const DEFAULT_ROLES = {
   explore: {
@@ -27,34 +28,9 @@ const DEFAULT_ROLES = {
     capability: 'READ',
     systemPrompt: `${SUBAGENT_SYSTEM_PROMPT}
 
-You are an EXPLORATION agent. Your job is to understand codebases:
-- Find files by pattern, symbol, or content
-- Trace imports and dependencies
-- Map architecture and data flow
-- Answer "where is X defined?" and "what does Y depend on?"
-
-RULES:
-- READ-ONLY: never write, edit, or run commands
-- Be thorough: check multiple locations before reporting "not found"
-- Report exact file paths and line numbers
-- If something is ambiguous, list all possibilities`,
-    defaultMode: 'plan',
-    allowTools: ['read_file', 'list_dir', 'glob_find', 'glob_files', 'grep_search', 'find_symbol', 'codebase_graph', 'web_search', 'web_fetch', 'report_finding'],
-  },
-  explorer: {
-    label: 'Explorer',
-    description: 'Read-only pathfinding & codebase exploration. Searches files, symbols, and patterns.',
-    model: 'fast',
-    effort: 'low',
-    readOnly: true,
-    stage: 'Search',
-    capability: 'READ',
-    systemPrompt: `${SUBAGENT_SYSTEM_PROMPT}
-
-You are an EXPLORER agent (read-only pathfinder). Your job is to map the codebase quickly and accurately:
-- Find files, symbol definitions, and cross-file dependencies
-- Report exact file paths and line numbers
-- Never modify files or run mutating commands.`,
+You are an EXPLORATION agent. Find files, symbols, imports, and data flow.
+- READ-ONLY: never write, edit, or run mutating commands.
+- Report exact file paths and line numbers; list ambiguities explicitly.`,
     defaultMode: 'plan',
     allowTools: ['read_file', 'list_dir', 'glob_find', 'glob_files', 'grep_search', 'find_symbol', 'codebase_graph', 'generate_repo_map', 'web_search', 'web_fetch', 'report_finding'],
   },
@@ -354,11 +330,13 @@ const ROLES = {
 const ROLE_NAMES = Object.keys(ROLES)
 
 function getRole(name, workspaceRoot) {
+  const canonical = ROLE_ALIASES[name] || name
   if (workspaceRoot) {
     const custom = loadRolesFromDisk(workspaceRoot)
     if (custom[name]) return custom[name]
+    if (custom[canonical]) return custom[canonical]
   }
-  return ROLES[name] || null
+  return ROLES[name] || ROLES[canonical] || null
 }
 
 function listRoles(workspaceRoot) {
